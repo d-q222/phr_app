@@ -818,3 +818,29 @@ def test_flag_strip_does_not_call_every_record_a_test():
 
     assert "Test" not in titles
     assert "Record" in titles
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "2026-01-02",
+        "2026-01-02T08:00",
+        "2026-01-02 08:00:00.5",
+        "2026-01-02T00:30:00+14:00",
+        "2026-01-02T08:00:00Z",
+        "9999-12-31",
+        "2023-02-29",
+        "2026-01-02T24:00:00",
+        "01/02/2026",
+        "junk",
+        "",
+        None,
+    ],
+)
+def test_to_timestamp_matches_pandas_to_datetime(value):
+    expected = pd.to_datetime(value, errors="coerce")
+    actual = condition_charts.to_timestamp(value)
+
+    assert type(actual) is type(expected)
+    if not pd.isna(expected):
+        assert (actual, actual.unit, actual.tzinfo) == (expected, expected.unit, expected.tzinfo)
