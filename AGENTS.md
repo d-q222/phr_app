@@ -39,6 +39,9 @@ Keep responsibilities separated:
 - `insights.py`: rule-based and AI-assisted health insight generation with safety constraints.
 - `ai_chat.py`: selected-profile AI chat context, provider calls, errors, and Streamlit chat UI.
 - `ai_config.py`: AI provider configuration, model candidates, token/context limits, and secrets.
+- `condition_*.py`: Tracked Conditions config, services, charts and UI.
+- `backend/`: FastAPI + SQLAlchemy migration skeleton; the Streamlit app is still the running one
+  (see `backend/README.md`).
 
 For the body-map feature, prefer these focused modules unless the codebase has already evolved:
 
@@ -236,7 +239,7 @@ Primary full check:
 ./scripts/verify.sh
 ```
 
-Equivalent fallback:
+Tests only (`verify.sh` also runs the ruff and compile gates, so this does not replace it):
 
 ```bash
 .venv/bin/python -m pytest -q
