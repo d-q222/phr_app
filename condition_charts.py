@@ -24,6 +24,7 @@ reserved-status-palette rule requires.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping, Sequence
 from math import isfinite
 
@@ -172,6 +173,24 @@ def _row_id(value: object) -> int:
     return 0
 
 
+# Stored dates are almost always ISO 8601, which `pd.Timestamp` parses to the same value as
+# `pd.to_datetime` at a small fraction of the per-value cost.
+_ISO_TIMESTAMP = re.compile(
+    r"\d{4}-\d{2}-\d{2}([T ]\d{2}:\d{2}(:\d{2}(\.\d{1,6})?)?(Z|[+-]\d{2}:\d{2})?)?", re.ASCII
+)
+
+
+def to_timestamp(value: object, errors: str = "coerce") -> pd.Timestamp:
+    """`pd.to_datetime` for one stored value, with a fast path for ISO 8601 text."""
+
+    if isinstance(value, str) and _ISO_TIMESTAMP.fullmatch(value):
+        try:
+            return pd.Timestamp(value)
+        except ValueError:
+            pass  # an impossible date: let pandas apply `errors`
+    return pd.to_datetime(value, errors=errors)
+
+
 def _coerce_point(date_value: object, raw_value: object) -> tuple[pd.Timestamp, float] | None:
     """Parse one dated numeric reading, returning None for anything unusable.
 
@@ -194,7 +213,7 @@ def _coerce_point(date_value: object, raw_value: object) -> tuple[pd.Timestamp, 
         return None
     try:
         value = float(raw_value)
-        parsed = pd.to_datetime(date_value, errors="raise")
+        parsed = to_timestamp(date_value, errors="raise")
     except (TypeError, ValueError, OverflowError):
         return None
     if pd.isna(parsed) or not isfinite(value):
@@ -314,7 +333,7 @@ def flag_history(records_by_table: Mapping[str, Sequence[dict]]) -> pd.DataFrame
             continue
         flag_column = FLAG_FIELDS.get(table)
         for record in rows:
-            date_value = pd.to_datetime(record.get(date_column), errors="coerce")
+            date_value = to_timestamp(record.get(date_column))
             if pd.isna(date_value):
                 continue
             # The same wall-clock reduction `_coerce_point` applies, for the same reason: now that
@@ -355,7 +374,7 @@ def monthly_counts(records_by_table: Mapping[str, Sequence[dict]]) -> pd.DataFra
             continue
         label = _TABLE_LABELS.get(table, table)
         for record in records:
-            parsed = pd.to_datetime(record.get(date_column), errors="coerce")
+            parsed = to_timestamp(record.get(date_column))
             if pd.isna(parsed):
                 continue
             key = (parsed.to_period("M").to_timestamp(), label)
@@ -425,7 +444,7 @@ def severity_frame(rows: Sequence[dict]) -> pd.DataFrame:
 
     entries = []
     for record in rows:
-        parsed = pd.to_datetime(record.get("entry_date"), errors="coerce")
+        parsed = to_timestamp(record.get("entry_date"))
         severity = record.get("severity")
         if pd.isna(parsed) or severity in (None, ""):
             continue

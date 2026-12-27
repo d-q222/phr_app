@@ -209,7 +209,7 @@ def _most_recent_record_date(records_by_table: Mapping[str, Sequence[dict]]) -> 
         if date_column is None:
             continue
         for row in rows:
-            parsed = pd.to_datetime(row.get(date_column), errors="coerce")
+            parsed = condition_charts.to_timestamp(row.get(date_column))
             if pd.isna(parsed):
                 continue
             if parsed.tzinfo is not None:
