@@ -1,7 +1,7 @@
 import { useState, type MouseEvent, type ReactNode } from "react";
 import { download, upload, type Person, type Schemas } from "../api/client";
 import { useApp } from "../people";
-import { Dialog, messageOf, Notice, PageTitle, useIsShown } from "../ui";
+import { Dialog, isLocked, LateFailure, messageOf, Notice, PageTitle, useIsShown } from "../ui";
 import "./app-pages.css";
 
 const EVERYONE_LOCKED = "Unlock every locked profile first. This covers everyone's records.";
@@ -35,10 +35,10 @@ function Outcome({ result }: { result: Schemas["Imported"] }) {
   );
 }
 
-type ImporterProps = { title: string; button: string; accept: string; path: string; replaceable?: boolean; blocked?: boolean };
+type ImporterProps = { title: string; button: string; accept: string; path: string; replaceable?: boolean; blocked?: boolean; personId?: number };
 
-function Importer({ title, button, accept, path, replaceable, blocked }: ImporterProps) {
-  const { reloadPeople, announce } = useApp();
+function Importer({ title, button, accept, path, replaceable, blocked, personId }: ImporterProps) {
+  const { reloadPeople, recordsReplaced, announce } = useApp();
   const [file, setFile] = useState<File | null>(null);
   const [round, setRound] = useState(0);
   const [replace, setReplace] = useState(false);
@@ -56,16 +56,17 @@ function Importer({ title, button, accept, path, replaceable, blocked }: Importe
     try {
       const imported = await upload(replace ? `${path}?clear_existing=true` : path, file!);
       // This may replace or lock the open profile and take this page away, so the result goes above it.
-      if (replaceable || !isShown()) announce(<Outcome result={imported} />);
+      if (replaceable || !isShown()) announce(<Outcome result={imported} />, personId);
       else setResult(imported);
       // A new input, so the same file cannot be imported twice by another click.
       setFile(null);
       setReplace(false);
       setRound(round + 1);
-      reloadPeople();
+      if (replace) recordsReplaced();
+      else reloadPeople();
     } catch (failure) {
-      if (isShown()) setError(messageOf(failure));
-      else announce(<Notice tone="problem">The import failed. {messageOf(failure)}</Notice>);
+      if (isShown() && !isLocked(failure)) setError(messageOf(failure));
+      else announce(<LateFailure error={failure} what="An import" />, isLocked(failure) ? null : personId);
     }
     setBusy(false);
   }
@@ -150,8 +151,8 @@ export function Files({ person }: { person: Person }) {
       {!demo && (
         <section aria-label="Import CSV">
           <h2>Import CSV for {person.name}</h2>
-          <Importer title="Labs CSV" button="Import labs" accept=".csv,text/csv" path={`/api/people/${person.id}/import/labs`} />
-          <Importer title="Wearables CSV" button="Import wearables" accept=".csv,text/csv" path={`/api/people/${person.id}/import/wearables`} />
+          <Importer title="Labs CSV" button="Import labs" accept=".csv,text/csv" path={`/api/people/${person.id}/import/labs`} personId={person.id} />
+          <Importer title="Wearables CSV" button="Import wearables" accept=".csv,text/csv" path={`/api/people/${person.id}/import/wearables`} personId={person.id} />
         </section>
       )}
       <section aria-label="Sample files">

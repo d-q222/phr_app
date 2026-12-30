@@ -190,3 +190,145 @@ def test_odd_flags_and_due_dates_are_not_reported_as_nothing(home):  # noqa: F81
     assert [row["title"] for row in client.get(f"/api/people/{alice}/dashboard").json()["undated_reminders"]] == ["Call"]
     assert client.get(f"/api/people/{bob}/dashboard").json()["undated_reminders"] == []
     assert "Sodium" in client.get(f"/api/people/{alice}/emergency-snapshot").text
+
+
+# What a second review found.
+
+
+def _install(tmp_path, name, people, stamp="2025-05-05T10:00:00"):
+    """Another copy of the app, whose people and records also count from 1."""
+    path = tmp_path / f"{name}.db"
+    db.init_db(path)
+    for person, labs in people.items():
+        owner = services.create_person({"name": person}, db_path=path)
+        db.update_record("people", owner, {"created_at": stamp}, db_path=path)
+        for lab in labs:
+            services.create_item("lab_results", owner, {"test_name": lab, "lab_date": "2026-01-01"}, db_path=path)
+    return path
+
+
+def _labs_of(path):
+    names = {person["id"]: person["name"] for person in services.list_people(db_path=path)}
+    found = {name: [] for name in names.values()}
+    for lab in db.export_all_tables(db_path=path)["lab_results"]:
+        found[names[lab["person_id"]]].append(lab["test_name"])
+    return {name: sorted(labs) for name, labs in found.items()}
+
+
+def test_a_restore_never_writes_over_what_it_has_just_added(tmp_path):
+    here = _install(tmp_path, "here", {"Alice": ["a1", "a2", "a3"]}, stamp="2024-01-01T00:00:00")
+    there = _install(tmp_path, "there", {"Bob": ["b1", "b2"], "Carol": ["c1", "c2", "c3", "c4"]})
+    backup = imports_exports.export_json_backup(db_path=there)
+    expected = {"Alice": ["a1", "a2", "a3"], "Bob": ["b1", "b2"], "Carol": ["c1", "c2", "c3", "c4"]}
+    for _ in range(3):  # and restoring it again adds nothing
+        imports_exports.import_json_backup(backup, db_path=here)
+        assert _labs_of(here) == expected
+
+
+def test_one_persons_backup_arrives_whole(tmp_path):
+    here = _install(tmp_path, "here", {"Alice": ["a1", "a2", "a3"]}, stamp="2024-01-01T00:00:00")
+    there = _install(tmp_path, "there", {"Zed": [], "Maya": ["m1", "m2", "m3", "m4", "m5", "m6"]})
+    imports_exports.import_json_backup(imports_exports.export_json_backup(db_path=there, person_id=2), db_path=here)
+    assert _labs_of(here) == {"Alice": ["a1", "a2", "a3"], "Maya": ["m1", "m2", "m3", "m4", "m5", "m6"]}
+
+
+def test_two_copies_that_grew_apart_keep_both_records(tmp_path):
+    first = _install(tmp_path, "first", {"Alice": ["shared"]})
+    second = tmp_path / "second.db"
+    db.init_db(second)
+    imports_exports.import_json_backup(imports_exports.export_json_backup(db_path=first), db_path=second)
+    for path, name, stamp in ((first, "only first", "2025-06-01T00:00:00"), (second, "only second", "2025-06-02T00:00:00")):
+        lab = services.create_item("lab_results", 1, {"test_name": name, "lab_date": "2026-02-02"}, db_path=path)
+        db.update_record("lab_results", lab, {"created_at": stamp}, db_path=path, person_id=1)
+    imports_exports.import_json_backup(imports_exports.export_json_backup(db_path=second), db_path=first)
+    assert _labs_of(first) == {"Alice": ["only first", "only second", "shared"]}
+
+
+def test_identical_records_are_not_merged(tmp_path):
+    path = _install(tmp_path, "here", {"Alice": ["same", "same"]})
+    copy = _install(tmp_path, "copy", {"Zoe": []}, stamp="2020-01-01T00:00:00")
+    for _ in range(2):
+        imports_exports.import_json_backup(imports_exports.export_json_backup(db_path=path), db_path=copy)
+        assert _labs_of(copy) == {"Zoe": [], "Alice": ["same", "same"]}
+
+
+@pytest.mark.parametrize("second", [PATIENT, PATIENT | {"meta": {"versionId": "2"}, "gender": "female"}])
+def test_a_patient_listed_twice_is_one_person(home, second):  # noqa: F811
+    client, _, _, _ = home
+    before = len(_names(client))
+    allergy = {"resourceType": "AllergyIntolerance", "code": {"text": "Dust"}, "patient": {"reference": "Patient/p1"}}
+    answer = client.post("/api/import/fhir", content=_bundle(PATIENT, second, allergy)).json()
+    assert (answer["counts"]["people"], answer["counts"]["allergies"], answer["skipped"]) == (1, 1, [])
+    assert len(_names(client)) == before + 1
+
+
+def test_two_servers_patients_with_one_id_stay_apart(home):  # noqa: F811
+    client, _, _, _ = home
+    entries = [{"fullUrl": f"http://{host}/Patient/p1", "resource": PATIENT | {"name": [{"text": host}]}} for host in ("a", "b")]
+    answer = client.post("/api/import/fhir", content=json.dumps({"resourceType": "Bundle", "entry": entries})).json()
+    assert answer["counts"]["people"] == 2
+
+
+@pytest.mark.parametrize(
+    ("actor", "kept"),
+    [({"display": "Dr. Lee"}, 1), ({"reference": "Practitioner/9"}, 1), ({"reference": "Patient/other"}, 0), ({"display": "Sam", "type": "Patient"}, 0), ({"reference": "urn:uuid:unknown"}, 0)],
+)
+def test_a_doctor_on_an_appointment_is_not_another_patient(home, actor, kept):  # noqa: F811
+    client, _, _, _ = home
+    visit = {"resourceType": "Appointment", "status": "booked", "description": "Checkup", "start": "2026-05-01T09:00:00Z", "participant": [{"actor": actor}]}
+    assert client.post("/api/import/fhir", content=_bundle(PATIENT, visit)).json()["counts"]["appointments"] == kept
+
+
+@pytest.mark.parametrize(("written", "number"), [("1,200", 1200.0), ("5.6 (fasting)", 5.6), ("<0.01", 0.01), ("Positive", None)])
+def test_a_written_result_keeps_its_unit_and_number_through_fhir(home, tmp_path, written, number):  # noqa: F811
+    client, alice, _, db_path = home
+    services.create_item("lab_results", alice, {"test_name": "Odd", "result_value": written, "numeric_value": number, "unit": "mg/dL", "lab_date": "2026-01-01"}, db_path=db_path)
+    other = tmp_path / "other.db"
+    db.init_db(other)
+    imports_exports.import_fhir_bundle(client.get(f"/api/people/{alice}/export/fhir").text, db_path=other)
+    [lab] = [row for row in db.export_all_tables(db_path=other)["lab_results"] if row["test_name"] == "Odd"]
+    assert (lab["result_value"], lab["numeric_value"], lab["unit"]) == (written, number, "mg/dL")
+
+
+@pytest.mark.sqlite_only
+def test_a_critical_result_is_found_whatever_its_date_or_flag_looks_like(home):  # noqa: F811
+    client, alice, _, db_path = home
+    labs = [("K", "Normal", "sometime last year"), ("K", "Critical", "2026-05-01"), ("Na", "Normal", "2025-01-01"), ("Na", "HH", "04/28/2026"), ("Na", "Critical", "April 2026")]
+    for name, flag, day in labs:
+        services.create_item("lab_results", alice, {"test_name": name, "flag": flag, "lab_date": day}, db_path=db_path)
+    snapshot = client.get(f"/api/people/{alice}/emergency-snapshot").text
+    assert all(text in snapshot for text in ("2026-05-01: K", "04/28/2026: Na", "April 2026: Na"))
+    summary = client.get(f"/api/people/{alice}/provider-summary?start=2026-05-01&end=2026-05-31").text
+    assert "04/28/2026: Na" in summary and "April 2026: Na" in summary and "2025-01-01: Na" not in summary
+
+
+@pytest.mark.sqlite_only
+@pytest.mark.parametrize("status", ["", None, "active", "Active"])
+def test_a_medication_with_no_status_is_still_on_the_active_list(home, status):  # noqa: F811
+    client, alice, _, db_path = home
+    db.create_record("medications", {"person_id": alice, "name": "Warfarin", "status": status}, db_path=db_path)
+    assert "Warfarin" in client.get(f"/api/people/{alice}/emergency-snapshot").text
+
+
+def test_blanking_a_status_does_not_restart_a_medication(home):  # noqa: F811
+    client, alice, _, _ = home
+    made = client.post(url(alice, "medications"), json={"name": "Warfarin", "status": "Stopped"}).json()
+    assert client.patch(url(alice, "medications", made["id"]), json={"status": ""}).status_code == 422
+    assert "Warfarin" not in client.get(f"/api/people/{alice}/emergency-snapshot").text
+
+
+@pytest.mark.parametrize(("before", "after", "number"), [("5.6", "5.6 (fasting)", 5.6), ("1200", "1,200", 1200), ("5.6", "<5.6", None), ("5.6", "7.2", 7.2), ("5.6", "5.6-7.2", None)])
+def test_a_correction_keeps_the_number_only_where_it_still_holds(home, before, after, number):  # noqa: F811
+    client, alice, _, _ = home
+    made = client.post(url(alice, "lab_results"), json=VALID["lab_results"] | {"result_value": before, "numeric_value": float(before)}).json()
+    assert client.patch(url(alice, "lab_results", made["id"]), json={"result_value": after}).json()["numeric_value"] == number
+
+
+@pytest.mark.parametrize(("code", "flag"), [("H", "High"), ("LL", "Critical"), ("N", "Normal")])
+def test_the_standard_flag_codes_are_understood(home, code, flag):  # noqa: F811
+    client, _, _, db_path = home
+    lab = {"resourceType": "Observation", "code": {"text": "Potassium"}, "effectiveDateTime": "2026-01-01", "valueQuantity": {"value": 6.2},
+           "category": [{"coding": [{"code": "laboratory"}]}], "interpretation": [{"coding": [{"code": code}]}], "subject": {"reference": "Patient/7"}}
+    entry = [{"fullUrl": "http://ehr.example/Patient/7", "resource": {"resourceType": "Patient", "name": [{"text": "Pat"}]}}, {"resource": lab}]
+    assert client.post("/api/import/fhir", content=json.dumps({"resourceType": "Bundle", "entry": entry})).json()["skipped"] == []
+    assert flag in [row["flag"] for row in db.export_all_tables(db_path=db_path)["lab_results"] if row["test_name"] == "Potassium"]

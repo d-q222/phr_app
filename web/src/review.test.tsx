@@ -112,7 +112,7 @@ test("a save that fails after its form was closed still says so", async () => {
   await userEvent.click(screen.getByText("Save changes"));
   await userEvent.click(screen.getByText("Cancel"));
   release();
-  expect(await screen.findByRole("alert")).toHaveTextContent("A change was not saved. The database is busy. Try again.");
+  expect(await screen.findByRole("alert")).toHaveTextContent("Lisinopril may not have been saved. The database is busy. Try again.");
 });
 
 test("a failed check in the background keeps what is being typed, until the page has been quiet too long", async () => {
@@ -130,7 +130,7 @@ test("a failed check in the background keeps what is being typed, until the page
   expect(screen.getByLabelText("Notes")).toHaveValue("still here");
   // Only looking does not count as use, or a second tab would hold the profile open for ever.
   const checks = sent.filter((call) => call.path.startsWith("/api/people?")).map((call) => call.path.endsWith("in_use=true"));
-  expect(checks).toEqual([false, true]);
+  expect(checks).toEqual([false, true, false]);
   await minutes(16);
   expect(screen.getByRole("alert")).toHaveTextContent("Records could not be loaded.");
 });
@@ -179,6 +179,131 @@ test("periods, means and changes are right for small and scattered results", () 
   expect(firstLatest(points)[0]!.change).toBe(0.002);
 });
 
+test("a very small mean stays inside its range", () => {
+  const labs = [5e-7, 7e-7].map((numeric_value, index) => ({ id: index, test_name: "X", lab_date: `2026-01-0${index + 1}`, numeric_value }));
+  expect(valueRanges(trendPoints({ lab_results: labs }), "month")[0]!.average).toBeCloseTo(6e-7, 12);
+});
+
+/** Hold one kind of request until it is released. */
+function slowly(method: string) {
+  let release = () => {};
+  const wait = new Promise<void>((resolve) => (release = resolve));
+  const answer = globalThis.fetch;
+  vi.stubGlobal("fetch", async (input: Request | string, init?: RequestInit) => {
+    if ((typeof input === "string" ? init?.method : input.method) === method) await wait;
+    return answer(input as Request, init);
+  });
+  return () => release();
+}
+
+test("after another tab replaces everything, no page goes on with old records", async () => {
+  let rows = [{ ...DRUG, id: 1, name: "Aspirin" }];
+  fakeApi({ [`GET ${RECORDS}`]: () => rows });
+  openApp("#/1/medications");
+  await userEvent.click(await screen.findByRole("button", { name: /Edit Aspirin/ }));
+  rows = [{ ...DRUG, id: 1, name: "Warfarin" }];
+  const other = new BroadcastChannel("people-changed");
+  other.postMessage("replaced");
+  expect(await screen.findByRole("button", { name: /Edit Warfarin/ })).toBeInTheDocument();
+  expect(document.querySelector("dialog")).toBeNull();
+  expect(screen.getByText(/Everything was replaced from a backup in another window/)).toBeInTheDocument();
+  other.close();
+});
+
+test("a new name in another tab keeps what is being typed here", async () => {
+  let people = [ALEX];
+  fakeApi({ "GET /api/people": () => people, [`GET ${RECORDS}`]: [DRUG] });
+  openApp("#/1/medications");
+  await userEvent.click(await screen.findByRole("button", { name: "Add medication" }));
+  await userEvent.type(screen.getByLabelText("Notes"), "typed");
+  people = [{ ...ALEX, name: "Alexandra" }];
+  const other = new BroadcastChannel("people-changed");
+  other.postMessage("people");
+  expect(await screen.findByRole("link", { name: "Alexandra", hidden: true })).toBeInTheDocument();
+  expect(screen.getByLabelText("Notes")).toHaveValue("typed");
+  other.close();
+});
+
+test("a save the lock refused says what happened, without naming anyone", async () => {
+  let locked = false;
+  fakeApi({
+    "GET /api/people": () => [{ ...ALEX, has_password: true, locked, name: locked ? "Protected profile" : ALEX.name }],
+    [`GET ${RECORDS}`]: [DRUG],
+    [`PATCH ${RECORDS}/7`]: () => ((locked = true), refusal(423, "This profile is locked")),
+  });
+  openApp("#/1/medications");
+  await userEvent.click(await screen.findByRole("button", { name: /Edit Lisinopril/ }));
+  await userEvent.type(screen.getByLabelText("Notes"), "a");
+  await userEvent.click(screen.getByText("Save changes"));
+  expect(await screen.findByLabelText("Password")).toBeInTheDocument();
+  expect(screen.getByText(/The profile locked before a change was saved/)).toBeInTheDocument();
+  expect(document.body).not.toHaveTextContent(/Alex|Lisinopril/);
+});
+
+test("a late result says whose it is, and goes when that person locks", async () => {
+  let locked = false;
+  fakeApi({
+    "GET /api/people": () => [locked ? { id: 1, name: "Protected profile", has_password: true, locked } : ALEX, MAYA],
+    "GET /api/people/2/records/medications": [],
+    [`GET ${RECORDS}`]: [DRUG],
+    [`PATCH ${RECORDS}/7`]: refusal(500, "x"),
+  });
+  const release = slowly("PATCH");
+  openApp("#/1/medications");
+  await userEvent.click(await screen.findByRole("button", { name: /Edit Lisinopril/ }));
+  await userEvent.type(screen.getByLabelText("Notes"), "a");
+  await userEvent.click(screen.getByText("Save changes"));
+  act(() => void (globalThis.location.hash = "#/2/medications"));
+  await screen.findByText(/Nothing recorded yet/);
+  release();
+  expect(await screen.findByText("For Alex Rivera")).toBeInTheDocument();
+  locked = true;
+  const other = new BroadcastChannel("people-changed");
+  other.postMessage("people");
+  await waitFor(() => expect(screen.queryByText("For Alex Rivera")).toBeNull());
+  expect(document.body).not.toHaveTextContent("Lisinopril");
+  other.close();
+});
+
+test("the first address names a person, so a lock cannot swap in somebody else", async () => {
+  let people = [ALEX, MAYA];
+  fakeApi({ "GET /api/people": () => people, "GET /api/people/1/dashboard": refusal(423, "This profile is locked") });
+  openApp("");
+  await waitFor(() => expect(globalThis.location.hash).toBe("#/1/dashboard"));
+  people = [MAYA, { id: 1, name: "Protected profile", has_password: true, locked: true, relationship: null }] as typeof people;
+  const other = new BroadcastChannel("people-changed");
+  other.postMessage("people");
+  expect(await screen.findByLabelText("Password")).toBeInTheDocument();
+  other.close();
+});
+
+test("a delete dialog closed by a lock does not come back by itself", async () => {
+  let locked = false;
+  fakeApi({ "GET /api/people": () => [ALEX, locked ? { id: 2, name: "Protected profile", has_password: true, locked } : MAYA] });
+  openApp("#/family");
+  await userEvent.click(within(await screen.findByRole("listitem", { name: "Maya Rivera" })).getByRole("button", { name: "Delete" }));
+  const other = new BroadcastChannel("people-changed");
+  locked = true;
+  other.postMessage("people");
+  await waitFor(() => expect(document.querySelector("dialog")).toBeNull());
+  locked = false;
+  other.postMessage("people");
+  await screen.findByRole("listitem", { name: "Maya Rivera" });
+  expect(document.querySelector("dialog")).toBeNull();
+  other.close();
+});
+
+test("focus stays on the page when the button in use leaves with its record", async () => {
+  let rows = [DRUG];
+  fakeApi({ [`GET ${RECORDS}`]: () => rows, [`DELETE ${RECORDS}/7`]: () => ((rows = []), undefined) });
+  openApp("#/1/medications");
+  await userEvent.click(await screen.findByRole("button", { name: /Edit Lisinopril/ }));
+  await userEvent.click(screen.getByText("Delete"));
+  await userEvent.click(screen.getByText("Yes, delete it"));
+  await screen.findByText(/Nothing recorded yet/);
+  await waitFor(() => expect(document.getElementById("content")).toHaveFocus());
+});
+
 test("focus goes back to the button that opened a form", async () => {
   fakeApi({ [`GET ${RECORDS}`]: [DRUG] });
   openApp("#/1/medications");
@@ -210,7 +335,8 @@ test("a refused export says so, and an allowed one is saved under its own name",
 });
 
 test("bracketed notes and unusual flags are not lost", () => {
-  render(<Report>{"- note\n\n[Latex]: rash\n\n[a link](http://x.example)"}</Report>);
+  render(<Report>{"- Metoprolol [ER](succinate) 25 mg\n\n[Latex]: rash\n\n[a link](http://x.example)"}</Report>);
+  expect(document.body).toHaveTextContent("Metoprolol [ER](succinate) 25 mg");
   expect(document.body).toHaveTextContent("[Latex]: rash");
   expect(document.querySelector("a")).toBeNull();
   expect(["H", "HH", "high", "Critical"].every(isFlagged)).toBe(true);

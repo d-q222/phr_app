@@ -2,7 +2,7 @@ import { useMemo, useState, type ReactNode } from "react";
 import { api, send, type HealthRecord, type RecordType } from "../api/client";
 import { dayOf, formatDate } from "../format";
 import { useApp } from "../people";
-import { Load, messageOf, Notice, PageTitle, Table, useIsShown, useLoad, type Column } from "../ui";
+import { Load, messageOf, Notice, PageTitle, Table, isLocked, LateFailure, useIsLate, useLoad, type Column } from "../ui";
 import { RecordForm } from "./RecordForm";
 
 const ROWS_AT_FIRST = 100;
@@ -33,7 +33,7 @@ type Props = { personId: number; type: RecordType; intro: string; heading?: Reac
 /** The page for any kind of record: list, filter, add, edit and delete. Its fields come from the API. */
 export function RecordPage({ personId, type, intro, heading, extras, onChange }: Props) {
   const { demo, announce } = useApp();
-  const isShown = useIsShown();
+  const isLate = useIsLate();
   const [filters, setFilters] = useState(NO_FILTERS);
   const [editing, setEditing] = useState<{ record: HealthRecord | null } | null>(null);
   const [showAll, setShowAll] = useState(false);
@@ -62,8 +62,8 @@ export function RecordPage({ personId, type, intro, heading, extras, onChange }:
       await send(api.PATCH("/api/people/{person_id}/records/{table}/{record_id}", { params: { path: target }, body: { status } }));
       finished(`${titleOf(type, record)} marked ${status.toLowerCase()}.`);
     } catch (error) {
-      if (isShown()) setNotice({ tone: "problem", text: messageOf(error) });
-      else announce(<Notice tone="problem">A change was not saved. {messageOf(error)}</Notice>);
+      if (isLate(error)) announce(<LateFailure error={error} what={titleOf(type, record)} />, isLocked(error) ? null : personId);
+      else setNotice({ tone: "problem", text: messageOf(error) });
     }
   }
 

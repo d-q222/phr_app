@@ -48,7 +48,10 @@ export function dayNumber(day: string): number {
 }
 
 // As in models.py.
-const UNFLAGGED = new Set(["", "normal", "n", "unknown", "negative", "not detected", "within range", "within normal range"]);
+const UNFLAGGED = new Set([
+  ...["", "normal", "n", "unknown", "negative", "not detected", "within range", "within normal range"],
+  ...["active", "completed", "final", "preliminary", "pending", "corrected"],
+]);
 
 /** Whether the source itself flagged this result, in its own spelling. The app never decides that from the number. */
 export function isFlagged(flag: Value | undefined): boolean {

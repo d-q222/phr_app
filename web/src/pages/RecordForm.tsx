@@ -2,7 +2,7 @@ import { useState, type FormEvent } from "react";
 import { api, ApiError, send, type Field, type HealthRecord, type Problem, type RecordType } from "../api/client";
 import { dayOf, today } from "../format";
 import { useApp } from "../people";
-import { Dialog, messageOf, Notice, useIsShown } from "../ui";
+import { Dialog, isLocked, LateFailure, messageOf, Notice, useIsLate } from "../ui";
 import { titleOf } from "./RecordPage";
 
 type Form = Record<string, string>;
@@ -77,7 +77,7 @@ export function RecordForm({ personId, type, record, onDone, onClose }: Props) {
   const [busy, setBusy] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const path = { person_id: personId, table: type.table };
-  const isShown = useIsShown();
+  const isLate = useIsLate();
   const { announce } = useApp();
   const itemPath = "/api/people/{person_id}/records/{table}/{record_id}" as const;
 
@@ -87,7 +87,7 @@ export function RecordForm({ personId, type, record, onDone, onClose }: Props) {
       await action();
       onDone(message);
     } catch (error) {
-      if (!isShown()) return announce(<Notice tone="problem">A change was not saved. {messageOf(error)}</Notice>);
+      if (isLate(error)) return announce(<LateFailure error={error} what={titleOf(type, record ?? (form as HealthRecord))} />, isLocked(error) ? null : personId);
       setProblems(error instanceof ApiError && error.problems.length ? error.problems : [{ field: null, message: messageOf(error) }]);
       setBusy(false);
       setConfirming(false);

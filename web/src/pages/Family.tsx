@@ -3,7 +3,7 @@ import { api, ApiError, send, type Field, type Person, type Problem } from "../a
 import { formatDate } from "../format";
 import { useApp } from "../people";
 import { hrefFor } from "../route";
-import { Dialog, messageOf, Notice, PageTitle, useIsShown } from "../ui";
+import { Dialog, messageOf, Notice, PageTitle, LateFailure, useIsLate } from "../ui";
 import { FieldInput, unfinishedDates } from "./RecordForm";
 import "./app-pages.css";
 
@@ -26,7 +26,7 @@ function problemsOf(error: unknown): Problem[] {
 function useSubmit(onDone: () => void) {
   const [problems, setProblems] = useState<Problem[]>([]);
   const [busy, setBusy] = useState(false);
-  const isShown = useIsShown();
+  const isLate = useIsLate();
   const { announce } = useApp();
   async function submit(action: () => Promise<unknown>) {
     setBusy(true);
@@ -35,7 +35,7 @@ function useSubmit(onDone: () => void) {
       await action();
       onDone();
     } catch (error) {
-      if (!isShown()) return announce(<Notice tone="problem">A change was not saved. {messageOf(error)}</Notice>);
+      if (isLate(error)) return announce(<LateFailure error={error} what="A change to a profile" />);
       setProblems(problemsOf(error));
       setBusy(false);
     }
@@ -49,7 +49,7 @@ function PersonForm({ person, onDone, onCancel }: { person: Person | null; onDon
   const [original] = useState(() => Object.fromEntries(FIELDS.map((item) => [item.name, person?.[item.name as Key] ?? ""])) as Record<Key, string>);
   const [form, setForm] = useState(original);
   const { busy, submit, setProblems, notice, problemFor } = useSubmit(() => {
-    onDone(person ? "Changes saved." : `${form.name} added.`);
+    onDone(person ? "Changes saved." : "Profile added.");
     if (!person) setForm(original);
   });
 
@@ -176,10 +176,12 @@ function Confirm({ children, yes, no, action, onDone, onCancel }: { children: Re
 type Open = { kind: "add" } | { kind: "edit" | "password" | "remove-password" | "delete"; person: Person };
 
 export function Family() {
-  const { people, demo, reloadPeople } = useApp();
+  const { people, demo, reloadPeople, announce } = useApp();
   const [asked, setOpen] = useState<Open | null>(null);
   // A dialog about someone holds their details, so it goes when they are locked or gone.
   const open = asked && ("person" in asked ? people.some((person) => person.id === asked.person.id && !person.locked) : true) ? asked : null;
+  if (asked && !open) setOpen(null); // or it would come back by itself when the profile is unlocked
+  const isLate = useIsLate();
   const [notice, setNotice] = useState<{ tone: "good" | "problem"; text: string } | null>(null);
   const close = () => setOpen(null);
 
@@ -194,7 +196,8 @@ export function Family() {
       await send(api.POST("/api/people/{person_id}/lock", { params: { path: { person_id: person.id } } }));
       done("The profile is locked.");
     } catch (error) {
-      setNotice({ tone: "problem", text: messageOf(error) });
+      if (isLate(error)) announce(<Notice tone="problem">The profile may still be open. {messageOf(error)}</Notice>, person.id);
+      else setNotice({ tone: "problem", text: messageOf(error) });
     }
   }
 

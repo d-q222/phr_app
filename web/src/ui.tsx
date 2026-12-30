@@ -25,6 +25,26 @@ export function useLoad<T>(load: () => Promise<T>, dependencies: unknown[]): Loa
   return { ...state, reload };
 }
 
+export const isLocked = (error: unknown) => error instanceof ApiError && error.status === 423;
+
+/** What to say about a change whose form is no longer there to say it. */
+export function LateFailure({ error, what = "A change" }: { error: unknown; what?: string }) {
+  if (isLocked(error)) return <Notice tone="problem">The profile locked before a change was saved. Unlock it and enter the change again.</Notice>;
+  // Without an answer nobody knows, and saying "not saved" invites a second copy.
+  const isSure = error instanceof ApiError && error.status > 0 && error.status < 500;
+  return (
+    <Notice tone="problem">
+      {what} {isSure ? "was not saved" : "may not have been saved"}. {messageOf(error)}
+    </Notice>
+  );
+}
+
+/** Whether a failure belongs above the page: its form has gone, or is about to go with the locked record. */
+export function useIsLate(): (error: unknown) => boolean {
+  const isShown = useIsShown();
+  return useCallback((error) => !isShown() || isLocked(error), [isShown]);
+}
+
 /** False once the component has left the screen. A reply that arrives then needs somewhere else to be said. */
 export function useIsShown(): () => boolean {
   const shown = useRef(false);

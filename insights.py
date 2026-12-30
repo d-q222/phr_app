@@ -213,7 +213,7 @@ def compact_context_for_ai(context: dict) -> dict:
     appointments = context.get("appointments", [])
     reminders = context.get("reminders", [])
 
-    active_medications = [row for row in medications if row.get("status") == "Active"]
+    active_medications = [row for row in medications if services.is_active(row)]
     abnormal_labs = [row for row in labs if is_source_flagged(row.get("flag"))]
     recent_cutoff = (date.today() - timedelta(days=30)).isoformat()
     recent_symptoms = [row for row in entries if row.get("entry_date", "") >= recent_cutoff]
@@ -399,7 +399,7 @@ def generate_rule_based_insights(context: dict, focus_area: str | None = None) -
     appointments = context.get("appointments", [])
     wearables = context.get("wearables", [])
 
-    active_med_count = len([m for m in medications if m.get("status") == "Active"])
+    active_med_count = len([m for m in medications if services.is_active(m)])
     today = date.today().isoformat()
     overdue = [r for r in reminders if r.get("due_date", "") < today and r.get("status") not in {"Completed", "Dismissed"}]
     abnormal = [lab for lab in labs if is_source_flagged(lab.get("flag"))]

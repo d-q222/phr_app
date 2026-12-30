@@ -153,7 +153,8 @@ export type FirstLatest = { record: string; unit: string; first: Point; latest: 
 /** Round no more coarsely than the readings were written, so a mean never leaves their range. */
 function roundLike(value: number, readings: number[], extra = 0): number {
   const places = Math.max(2, ...readings.map((reading) => (String(reading).split(".")[1]?.length ?? 0) + extra));
-  return Number(value.toFixed(Math.min(places, 12)));
+  const rounded = Number(value.toFixed(Math.min(places, 12)));
+  return Math.abs(rounded - value) > Math.abs(value) * 0.05 ? Number(value.toPrecision(3)) : rounded;
 }
 
 export function firstLatest(points: Point[]): FirstLatest[] {

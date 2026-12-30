@@ -87,6 +87,16 @@ def parse_plain_decimal(value: object) -> float | None:
     return parsed if isfinite(parsed) else None
 
 
+def number_after_edit(written: object, number: float | None) -> float | None:
+    """The number for a corrected written result. The old one stays only where the new text still gives it alone,
+    as "5.6 (fasting)" and "1,200" do and "<5.6" does not."""
+    text = re.sub(r"(?<=[0-9]),(?=[0-9]{3}(?![0-9]))", "", str(written or ""))
+    found = re.findall(r"[0-9]+(?:\.[0-9]+)?", text)
+    if number is not None and len(found) == 1 and float(found[0]) == number and not re.search(r"[<>\u2264\u2265~-]", text):
+        return number
+    return parse_plain_decimal(written)
+
+
 def valid_severity(value: object) -> list[str]:
     if is_blank(value):
         return []
@@ -185,7 +195,7 @@ def validate_wearable(data: dict) -> list[str]:
 
 # What the validators above take a blank status to mean. Stored as blank, a medication would drop out
 # of the active list and the emergency snapshot.
-_STATUS_WHEN_BLANK = {"medications": "Active", "reminders": "Upcoming"}
+STATUS_WHEN_BLANK = {"medications": "Active", "reminders": "Upcoming"}
 
 
 def clean_payload(table: str, payload: dict, *, derive_numeric_value: bool = True) -> dict:
@@ -213,6 +223,6 @@ def clean_payload(table: str, payload: dict, *, derive_numeric_value: bool = Tru
             cleaned["severity"] = None
         elif table == "health_entries":
             cleaned["severity"] = int(float(cleaned["severity"]))
-    if table in _STATUS_WHEN_BLANK and "status" in cleaned and is_blank(cleaned["status"]):
-        cleaned["status"] = _STATUS_WHEN_BLANK[table]
+    if table in STATUS_WHEN_BLANK and "status" in cleaned and is_blank(cleaned["status"]):
+        cleaned["status"] = STATUS_WHEN_BLANK[table]
     return cleaned

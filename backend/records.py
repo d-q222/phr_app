@@ -284,9 +284,12 @@ def edit_record(table: Table, record_id: RecordId, body: Record, person: OpenPer
     _only_known(table, body)
     existing = _own_record(table, record_id, person, db_path)
     _refuse_record(table, new_problems(_VALIDATORS[table], existing, body, _labels(table)))
+    if table in validation.STATUS_WHEN_BLANK and "status" in body and validation.is_blank(body["status"]):
+        # A new record may leave it out. Here it would turn a stopped medication into an active one.
+        _refuse_record(table, [f"{_labels(table)['status']} is required."])
     data = validation.clean_payload(table, body, derive_numeric_value=False)
     if data.get("result_value", existing.get("result_value")) != existing.get("result_value") and "numeric_value" not in data:
-        data["numeric_value"] = validation.parse_plain_decimal(data["result_value"])  # the old number was for the old result
+        data["numeric_value"] = validation.number_after_edit(data["result_value"], existing.get("numeric_value"))
     services.update_item(table, person_id=person["id"], record_id=record_id, data=data, db_path=db_path)
     return _own_record(table, record_id, person, db_path)
 

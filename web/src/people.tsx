@@ -9,10 +9,15 @@ export type AppData = {
   demo: boolean;
   /** Load the profiles again after one is added, changed, locked or unlocked. */
   reloadPeople: () => void;
+  /** Say that every record was replaced, here and in the other tabs. */
+  recordsReplaced: () => void;
   /** Read the AI settings again after a key is saved. */
   reloadAi: () => Promise<void>;
-  /** Show something above the page until it is closed, even if the page underneath is replaced. */
-  announce: (message: ReactNode) => void;
+  /**
+   * Show something above the page until it is closed, even if the page underneath is replaced. With a
+   * person it says whose record it is about, and goes when their profile locks.
+   */
+  announce: (message: ReactNode, personId?: number | null) => void;
 };
 
 export const AppContext = createContext<AppData | null>(null);

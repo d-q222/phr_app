@@ -26,6 +26,8 @@ SUPPORTED_FHIR_VERSIONS = ["R4", "R5"]
 FHIR_MIME_TYPE = "application/fhir+json"
 DOSE_EXTENSION_URL = "urn:phr:fhir:StructureDefinition:medication-dose"
 FREQUENCY_EXTENSION_URL = "urn:phr:fhir:StructureDefinition:medication-frequency"
+LAB_NUMBER_EXTENSION_URL = "urn:phr:fhir:StructureDefinition:lab-number"
+LAB_UNIT_EXTENSION_URL = "urn:phr:fhir:StructureDefinition:lab-unit"
 # Read on import only, never written on export. Profile notes are free text that can carry health
 # detail, and `_patient_resource` has never emitted them; adding them to export would newly place
 # that text into every exported file, which is a privacy change this feature does not need.
@@ -294,17 +296,17 @@ def import_bundle(payload_text: str, clear_existing: bool = False, db_path: Path
         skipped = []
         patient_map: dict[str, int | None] = {}
 
-        for resource in resources:
-            if resource.get("resourceType") != "Patient":
-                continue
+        for patient in _patients(resources):
+            resource = patient[-1]
             person_id = services.create_person(
                 _person_from_patient(resource), db_path=db_path, connection=connection
             )
             imported["people"] += 1
-            for key in _reference_keys(resource):
+            for key in set().union(*map(_reference_keys, patient)):
                 # Two patients under one reference: it says nothing about which is meant.
                 patient_map[key] = None if key in patient_map else person_id
 
+        others = {resource["_fullUrl"] for resource in resources if resource.get("_fullUrl") and resource.get("resourceType") != "Patient"}
         only_person_id = person_id if imported["people"] == 1 else None
         for resource in resources:
             resource_type = resource.get("resourceType")
@@ -314,7 +316,7 @@ def import_bundle(payload_text: str, clear_existing: bool = False, db_path: Path
             if refusal:
                 skipped.append({"resourceType": resource_type or "Unknown", "id": resource.get("id"), "reason": refusal})
                 continue
-            person_id = _resolve_patient_id(resource, patient_map, only_person_id)
+            person_id = _resolve_patient_id(resource, patient_map, only_person_id, others)
             if person_id is None:
                 skipped.append({"resourceType": resource_type or "Unknown", "id": resource.get("id"), "reason": "No matching Patient resource."})
                 continue
@@ -456,6 +458,9 @@ def _lab_observation_resource(lab: dict) -> dict:
         resource["valueQuantity"] = _quantity(lab["numeric_value"], lab.get("unit"))
     elif lab.get("result_value"):
         resource["valueString"] = str(lab["result_value"])
+        # A written result has no place for these, so they travel beside it as this app's own.
+        beside = {LAB_NUMBER_EXTENSION_URL: number, LAB_UNIT_EXTENSION_URL: lab.get("unit")}
+        resource["extension"] = [{"url": url, "valueString": str(value)} for url, value in beside.items() if value not in (None, "")]
     return _strip_empty(resource)
 
 
@@ -674,6 +679,9 @@ def _reference_keys(patient: dict) -> set[str]:
     keys = {_identifier_key(identifier) for identifier in patient.get("identifier", []) if identifier.get("value")}
     if patient.get("_fullUrl"):
         keys.add(patient["_fullUrl"])
+        relative = _PATIENT_REFERENCE.search(patient["_fullUrl"])
+        if relative:
+            keys.add(relative[1])
     if patient.get("id"):
         keys.add(f"Patient/{patient['id']}")
     return keys
@@ -686,10 +694,32 @@ def _identifier_key(identifier: dict) -> str:
 _PATIENT_REFERENCE = re.compile(r"(?:^|/)(Patient/[^/]+)(?:/_history/[^/]+)?$")
 
 
-def _resolve_patient_id(resource: dict, patient_map: dict[str, int | None], only_person_id: int | None) -> int | None:
+def _patients(resources: list[dict]) -> list[list[dict]]:
+    """The patients in a bundle, each as its entries in order: one may be listed twice, or in several versions."""
+    found: list[list[dict]] = []
+    for resource in resources:
+        if resource.get("resourceType") == "Patient":
+            same = next((patient for patient in found if _is_same_patient(patient[-1], resource)), None)
+            if same is None:
+                found.append([resource])
+            else:
+                same.append(resource)
+                same.sort(key=lambda entry: str((entry.get("meta") or {}).get("lastUpdated") or ""))
+    return found
+
+
+def _is_same_patient(one: dict, other: dict) -> bool:
+    here, there = (re.sub(r"/_history/[^/]+$", "", str(entry.get("_fullUrl") or "")) for entry in (one, other))
+    if here and here == there:
+        return True
+    # Two servers can both have a patient 1, so without one address the id needs the same details beside it.
+    return bool(one.get("id")) and one.get("id") == other.get("id") and all(one.get(key) == other.get(key) for key in ("name", "birthDate"))
+
+
+def _resolve_patient_id(resource: dict, patient_map: dict[str, int | None], only_person_id: int | None, others: set[str]) -> int | None:
     """Whose record this is, or None. A bundle about one patient need not say so in each resource, but a
     resource that does name someone belongs to that person or to nobody here."""
-    named = _patient_references(resource)
+    named = _patient_references(resource, others)
     if not named:
         return only_person_id
     for reference in named:
@@ -706,9 +736,21 @@ def _resolve_patient_id(resource: dict, patient_map: dict[str, int | None], only
     return None
 
 
-def _patient_references(resource: dict) -> list[dict]:
+def _patient_references(resource: dict, others: set[str]) -> list[dict]:
     named = [resource[key] for key in ("patient", "subject", "for") if resource.get(key)]
-    return named or [participant["actor"] for participant in resource.get("participant", []) if participant.get("actor")]
+    actors = [participant["actor"] for participant in resource.get("participant", []) if participant.get("actor")]
+    return named or [actor for actor in actors if _may_be_patient(actor, others)]
+
+
+def _may_be_patient(actor: dict, others: set[str]) -> bool:
+    """An appointment also lists the doctor and the room, by a reference or only by name."""
+    if actor.get("type"):
+        return actor["type"] == "Patient"
+    reference = actor.get("reference")
+    if not reference:
+        return bool(actor.get("identifier"))
+    kind = re.search(r"(?:^|/)([A-Z][A-Za-z]+)/[^/]+(?:/_history/[^/]+)?$", reference)
+    return reference not in others and (kind is None or kind[1] == "Patient")
 
 
 def _text(value: object) -> str | None:
@@ -945,6 +987,14 @@ def _observation_from_resource(resource: dict) -> tuple[str, dict]:
     return "health_entries", _health_entry_from_observation(resource)
 
 
+# The codes hospitals send, by their definitions in HL7's ObservationInterpretation list.
+_FLAG_CODES = {"N": "Normal", "H": "High", "HU": "High", "L": "Low", "LU": "Low", "A": "Abnormal", "AA": "Critical", "HH": "Critical", "LL": "Critical"}
+
+
+def _flag_from_fhir(text: str | None) -> str | None:
+    return _FLAG_CODES.get(text or "", text)
+
+
 def _lab_from_observation(resource: dict) -> dict:
     quantity = resource.get("valueQuantity") or {}
     reference = resource.get("referenceRange", [{}])[0] if resource.get("referenceRange") else {}
@@ -953,15 +1003,15 @@ def _lab_from_observation(resource: dict) -> dict:
     return {
         "test_name": _text_from_codeable(resource.get("code")) or "Unknown test",
         "result_value": resource.get("valueString") or (str(quantity.get("value")) if quantity.get("value") is not None else None),
-        "numeric_value": normalize_optional_number(quantity.get("value")) if quantity.get("value") is not None else None,
-        "unit": quantity.get("unit"),
+        "numeric_value": normalize_optional_number(quantity["value"]) if quantity.get("value") is not None else _extension_value(resource, LAB_NUMBER_EXTENSION_URL),
+        "unit": quantity.get("unit") or _extension_value(resource, LAB_UNIT_EXTENSION_URL),
         "reference_low": normalize_optional_number(low) if low is not None else None,
         "reference_high": normalize_optional_number(high) if high is not None else None,
         # No `interpretation` means no source flag, so the field stays empty. It used to fall back
         # to "Unknown", which is a real member of `models.LAB_FLAGS` -- a value a source can
         # actually record -- so a round trip through FHIR silently converted "nobody flagged this"
         # into "the source flagged this Unknown", and the charts then drew it as a recorded flag.
-        "flag": (_text_from_codeable(resource.get("interpretation", [{}])[0]) if resource.get("interpretation") else None),
+        "flag": _flag_from_fhir(_text_from_codeable(resource["interpretation"][0])) if resource.get("interpretation") else None,
         "lab_date": _date_part(resource.get("effectiveDateTime")),
         "notes": _notes_text(resource.get("note")),
     }
@@ -1009,7 +1059,7 @@ def _appointment_from_resource(resource: dict) -> dict:
         if not actor.get("reference", "").startswith("Patient/") and actor.get("display"):
             provider = actor["display"]
     return {
-        "appointment_date": _date_part(requested_period.get("start")),
+        "appointment_date": _date_part(requested_period.get("start") or resource.get("start")),
         "title": resource.get("description") or "FHIR appointment",
         "provider": provider,
         "location": resource.get("supportingInformation", [{}])[0].get("display") if resource.get("supportingInformation") else None,

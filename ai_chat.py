@@ -14,6 +14,7 @@ import ai_safety
 import db
 import insights
 import services
+from models import is_source_flagged
 
 PRIVACY_NOTICE = (
     "This sends the selected patient’s relevant health context and your message to Zhipu AI. "
@@ -166,7 +167,7 @@ def _fit_packet_to_budget(packet: dict, byte_limit: int = CHAT_CONTEXT_BYTE_LIMI
 
 def _recent_labs(person_id: int, db_path: Path | str) -> list[dict]:
     labs = services.list_items("lab_results", person_id, order_by="lab_date", descending=True, db_path=db_path)
-    abnormal = [row for row in labs if row.get("flag") in {"Critical", "Abnormal", "High", "Low"}]
+    abnormal = [row for row in labs if is_source_flagged(row.get("flag"))]
     normal = [row for row in labs if row not in abnormal]
     return (abnormal + normal)[: CHAT_CONTEXT_LIMITS["recent_labs"]]
 

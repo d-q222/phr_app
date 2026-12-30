@@ -2,13 +2,13 @@ import { useState, type SyntheticEvent } from "react";
 import Markdown from "react-markdown";
 import { Notice } from "./ui";
 
-/** "[Latex]: rash" in a note is what someone wrote, not a link definition to hide. */
+/** "[Latex]: rash" in a note and "Metoprolol [ER](succinate)" are what someone wrote, not links. */
 function keepBrackets(this: { data: () => object }) {
   const data = this.data() as { micromarkExtensions?: object[] };
-  (data.micromarkExtensions ??= []).push({ disable: { null: ["definition"] } });
+  (data.micromarkExtensions ??= []).push({ disable: { null: ["definition", "labelEnd"] } });
 }
 
-/** Written text from the server or the AI. Links and images become plain words; raw HTML stays text. */
+/** Written text from the server or the AI. Links, images and raw HTML stay as they were written. */
 export function Report({ children }: { children: string }) {
   return (
     <div className="report">

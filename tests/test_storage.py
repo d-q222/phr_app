@@ -344,7 +344,7 @@ def test_a_result_with_an_odd_date_stays_in_dated_views(tmp_path):
         return [row["test_name"] for row in services.list_items("lab_results", person, filters, "lab_date", db_path=path)]
 
     assert names(lab_date__gte="2026-01-01") == ["someday", "20260428", "TSH"]
-    assert names(lab_date__gte="2026-04-28", lab_date__lte="2026-04-30") == ["20260428"]
+    assert names(lab_date__gte="2026-04-28", lab_date__lte="2026-04-30") == ["someday", "20260428"]
     assert names(lab_date="2026-04-28") == ["20260428"]
     assert names(flag="HH") == ["20250101"]
     assert names(flag="Critical") == ["20260428"]

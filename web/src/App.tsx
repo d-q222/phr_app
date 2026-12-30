@@ -9,24 +9,47 @@ import { messageOf, Notice } from "./ui";
 const LOCK_AFTER_MS = 15 * 60_000;
 const CHECK_EVERY_MS = 60_000;
 
+type Announcement = { message: ReactNode; personId: number | null };
+
 export function App() {
   const [data, setData] = useState<Pick<AppData, "people" | "recordTypes" | "ai" | "demo"> | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [announcement, announce] = useState<ReactNode>(null);
+  const [announcement, setAnnouncement] = useState<Announcement | null>(null);
+  const announce = useCallback((message: ReactNode, personId: number | null = null) => setAnnouncement(message ? { message, personId } : null), []);
+  /** Goes up when every record is replaced, so that no page goes on with ids that now mean something else. */
+  const [edition, setEdition] = useState(0);
 
   const asked = useRef(0);
+  const answered = useRef(0);
   /** Failing to ask clears the screen, unless nothing suggests that a profile was locked. */
   const loadPeople = useCallback((inUse: boolean, mayFail = false) => {
     const turn = ++asked.current;
+    // Older news than what is on the screen is dropped. A newer question that failed is no news.
+    const isNews = () => turn > answered.current && Boolean((answered.current = turn));
     send(api.GET("/api/people", { params: { query: { in_use: inUse } } })).then(
-      (people) => turn === asked.current && setData((current) => current && { ...current, people }),
-      (failure: unknown) => turn === asked.current && !mayFail && setError(messageOf(failure)),
+      (people) => isNews() && setData((current) => current && { ...current, people }),
+      (failure: unknown) => !mayFail && isNews() && setError(messageOf(failure)),
     );
   }, []);
-  const tellOtherTabs = useOtherTabs(loadPeople);
+  const hear = useCallback(
+    (news: unknown) => {
+      if (news === "replaced") {
+        setEdition((current) => current + 1);
+        announce("Everything was replaced from a backup in another window, so this page was opened again.");
+      }
+      loadPeople(false);
+    },
+    [loadPeople, announce],
+  );
+  const tellOtherTabs = useOtherTabs(hear);
   const reloadPeople = useCallback(() => {
     loadPeople(true);
-    tellOtherTabs();
+    tellOtherTabs("people");
+  }, [loadPeople, tellOtherTabs]);
+  const recordsReplaced = useCallback(() => {
+    setEdition((current) => current + 1);
+    loadPeople(true);
+    tellOtherTabs("replaced");
   }, [loadPeople, tellOtherTabs]);
 
   const reloadAi = useCallback(async () => {
@@ -45,7 +68,7 @@ export function App() {
 
   useLockWhenQuiet(data?.people ?? [], loadPeople);
 
-  const context = useMemo(() => data && { ...data, reloadPeople, reloadAi, announce }, [data, reloadPeople, reloadAi]);
+  const context = useMemo(() => data && { ...data, reloadPeople, recordsReplaced, reloadAi, announce }, [data, reloadPeople, recordsReplaced, reloadAi, announce]);
   if (error)
     return (
       <main className="start">
@@ -60,21 +83,21 @@ export function App() {
   if (!context) return <main className="start quiet">Loading</main>;
   return (
     <AppContext value={context}>
-      <Shell announcement={announcement} />
+      <Shell announcement={announcement} edition={edition} />
     </AppContext>
   );
 }
 
 /** Two tabs show the same records, so locking, unlocking or importing in one is seen by the other at once. */
-function useOtherTabs(loadPeople: (inUse: boolean) => void): () => void {
+function useOtherTabs(hear: (news: unknown) => void): (news: "people" | "replaced") => void {
   const channel = useRef<BroadcastChannel | null>(null);
   useEffect(() => {
     if (typeof BroadcastChannel === "undefined") return;
     const open = (channel.current = new BroadcastChannel("people-changed"));
-    open.onmessage = () => loadPeople(false);
+    open.onmessage = (event) => hear(event.data);
     return () => open.close();
-  }, [loadPeople]);
-  return useCallback(() => channel.current?.postMessage(null), []);
+  }, [hear]);
+  return useCallback((news) => channel.current?.postMessage(news), []);
 }
 
 /**
@@ -87,7 +110,11 @@ function useLockWhenQuiet(people: Person[], loadPeople: (inUse: boolean, mayFail
     if (!isOpen) return;
     let lastUsed = Date.now();
     let lastAsked = Date.now();
-    const used = () => (lastUsed = Date.now());
+    const used = () => {
+      const wasQuiet = Date.now() - lastUsed > CHECK_EVERY_MS;
+      lastUsed = Date.now();
+      if (wasQuiet) ask(); // the lock may be seconds away
+    };
     const ask = () => {
       const inUse = lastUsed > lastAsked;
       lastAsked = Date.now();
@@ -107,11 +134,19 @@ function useLockWhenQuiet(people: Person[], loadPeople: (inUse: boolean, mayFail
   }, [isOpen, loadPeople]);
 }
 
-function Shell({ announcement }: { announcement: ReactNode }) {
+function Shell({ announcement, edition }: { announcement: Announcement | null; edition: number }) {
   const { people, demo, announce } = useApp();
   const route = useRoute();
   const isAboutPerson = route.personId !== null || !route.page;
   const person = people.find((item) => item.id === route.personId) ?? (isAboutPerson && route.personId === null ? people[0] : undefined);
+  // What is said about someone goes when their profile locks, like the rest of their record.
+  const about = people.find((item) => item.id === announcement?.personId && !item.locked);
+  const first = people[0]?.id;
+  useEffect(() => {
+    // The list can change order, so an address that names nobody would drift from person to person.
+    if (route.personId === null && !route.page && first !== undefined) globalThis.location.replace(hrefFor(first, "dashboard"));
+  }, [route, first]);
+  useKeepFocus();
   // "AI settings" is about nobody. The menu still leads back to whoever was open, never to the first person.
   const [lastOpen, setLastOpen] = useState<number | null>(null);
   if (person && person.id !== lastOpen) setLastOpen(person.id);
@@ -139,13 +174,14 @@ function Shell({ announcement }: { announcement: ReactNode }) {
       <div className="folder">
         <PageMenu target={person ?? people.find((item) => item.id === lastOpen) ?? people[0]} isOpen={Boolean(person)} page={isAboutPerson ? personPage : route.page} />
         <main id="content" tabIndex={-1}>
-          {announcement && (
+          {announcement && (announcement.personId === null || about) && (
             <div className="announcement">
-              {announcement}
+              {about && <p>For {about.name}</p>}
+              {announcement.message}
               <button onClick={() => announce(null)}>Close this message</button>
             </div>
           )}
-          <CurrentPage key={person ? `${person.id} ${person.name}` : "none"} person={person} page={isAboutPerson ? personPage : route.page} unknownPerson={route.personId !== null && !person} />
+          <CurrentPage key={`${person?.id ?? "none"} ${edition}`} person={person} page={isAboutPerson ? personPage : route.page} unknownPerson={route.personId !== null && !person} />
         </main>
       </div>
       <footer>
@@ -153,6 +189,23 @@ function Shell({ announcement }: { announcement: ReactNode }) {
       </footer>
     </div>
   );
+}
+
+/** When the button in use leaves the page with its record, start again at the page and not at the top of the window. */
+function useKeepFocus() {
+  useEffect(() => {
+    let last: Element | null = null;
+    const remember = () => (last = document.activeElement);
+    const watcher = new MutationObserver(() => {
+      if (last && !last.isConnected && document.activeElement === document.body) document.getElementById("content")?.focus({ preventScroll: true });
+    });
+    document.addEventListener("focusin", remember);
+    watcher.observe(document.body, { childList: true, subtree: true });
+    return () => {
+      document.removeEventListener("focusin", remember);
+      watcher.disconnect();
+    };
+  }, []);
 }
 
 const nameOf = (person: Person) => (person.locked ? `Locked profile ${person.id}` : person.name);
@@ -183,7 +236,7 @@ function PageMenu({ target, isOpen, page }: { target?: Person; isOpen: boolean; 
         ))}
       </nav>
       <label className="page-picker">
-        Page
+        Page{target && !isOpen && ` for ${nameOf(target)}`}
         <select
           value={page}
           onChange={(event) => {

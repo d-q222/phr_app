@@ -100,9 +100,15 @@ def list_items(
     return db.list_records(table, person_id, filters, order_by, descending, limit, db_path=db_path)
 
 
+def is_active(medication: dict) -> bool:
+    """Older files can say "active", or nothing, which every form here has always meant as active."""
+    return (str(medication.get("status") or "").strip() or "Active").lower() == "active"
+
+
 def active_medications(person_id: int, db_path: Path | str | None = None) -> list[dict]:
     db_path = db.DB_PATH if db_path is None else db_path
-    return list_items("medications", person_id, {"status": "Active"}, order_by="name", descending=False, db_path=db_path)
+    rows = list_items("medications", person_id, order_by="name", descending=False, db_path=db_path)
+    return [row for row in rows if is_active(row)]
 
 
 def tracked_conditions(person_id: int, db_path: Path | str | None = None) -> list[dict]:
@@ -119,11 +125,13 @@ def tracked_conditions(person_id: int, db_path: Path | str | None = None) -> lis
 def latest_labs(person_id: int, db_path: Path | str | None = None) -> list[dict]:
     db_path = db.DB_PATH if db_path is None else db_path
     labs = list_items("lab_results", person_id, order_by="id", descending=True, db_path=db_path)
-    labs = sorted(labs, key=lambda lab: (lab.get("lab_date") or "", int(lab.get("id") or 0)), reverse=True)
+    # A date nobody can read may be the newest or the oldest. It hides no other result, and none hides it.
+    undated = [lab for lab in labs if db.dayless(lab.get("lab_date"))]
+    dated = [lab for lab in labs if not db.dayless(lab.get("lab_date"))]
     latest_by_test = {}
-    for lab in labs:
-        latest_by_test.setdefault(lab["test_name"].lower(), lab)
-    return list(latest_by_test.values())
+    for lab in sorted(dated, key=lambda lab: (lab["lab_date"], int(lab.get("id") or 0)), reverse=True):
+        latest_by_test.setdefault(str(lab["test_name"]).lower(), lab)
+    return [*latest_by_test.values(), *undated]
 
 
 def abnormal_labs(person_id: int, db_path: Path | str | None = None) -> list[dict]:

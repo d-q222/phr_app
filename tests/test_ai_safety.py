@@ -387,6 +387,80 @@ def test_a_spoken_date_is_judged_by_that_days_flag():
     assert ai_safety.find_unsafe_claims("Potassium was normal on 20 April.", evidence) == [ai_safety.UNSUPPORTED_LAB_CLAIM]
 
 
+POTASSIUM = [
+    {"test_name": "Potassium", "result_value": "6.2", "unit": "mmol/L", "flag": "Critical", "lab_date": "2026-04-20"},
+    {"test_name": "Potassium", "result_value": "4.7", "unit": "mmol/L", "flag": "Normal", "lab_date": "2026-04-21"},
+    {"test_name": "Sodium", "result_value": "140", "unit": "mmol/L", "flag": "Normal", "lab_date": "2026-04-20"},
+]
+
+
+@pytest.mark.parametrize(
+    "claim",
+    [
+        "Potassium was flagged normal on 20 April.",
+        "Potassium was flagged normal on Apr. 20, 2026.",
+        "Potassium was flagged normal on 4/20/2026.",
+        "Potassium was flagged normal on 2026/04/20.",
+        "Potassium was flagged normal on 4/20.",
+        "Potassium was flagged normal on 20-Apr-2026.",
+        "Potassium was flagged normal on April 21 and 20.",
+        "Potassium was flagged normal on 20-21 April.",
+        "Potassium was flagged normal on 20 and 21 April.",
+        "Potassium was flagged normal in April.",
+        "Potassium was flagged normal on 2026-04-20 and 2026-04-21.",
+        "Potassium was flagged normal on 2026-04-20 and critical on 2026-04-21.",
+        "On 2026-04-20 potassium was flagged normal.",
+        "Sodium and potassium were flagged normal on 2026-04-20.",
+        "All labs on 20 April were normal.",
+        "Your results are normal.",
+        "Potassium was 6.2 mmol/L on 2026-04-20, flagged normal, and 4.7 mmol/L on 2026-04-21, flagged critical.",
+        "Potassium was 6.2 mmol/L, flagged normal.",
+        "Potassium was flagged normal on the 20th.",
+        "Potassium was flagged normal on 20. April.",
+        "Potassium was 4.7 mmol/L on 20 April.",
+        "Potassium was 4.7 mmol/L on 2026-04-20 and 6.2 mmol/L on 2026-04-21.",
+        "Sodium was 140 mmol/L on 2026-04-21.",
+    ],
+)
+def test_a_claim_must_hold_on_every_day_it_names(claim):
+    evidence = ai_safety.build_evidence(POTASSIUM, [], {"labs": POTASSIUM})
+    assert ai_safety.find_unsafe_claims(claim, evidence)
+
+
+@pytest.mark.parametrize(
+    "claim",
+    [
+        "Potassium was flagged critical on Apr. 20, 2026.",
+        "Potassium was flagged critical on 2026-04-20 and normal on 2026-04-21.",
+        "Potassium was 6.2 mmol/L on 2026-04-20 and 4.7 mmol/L on 2026-04-21.",
+        "Potassium was 6.2 mmol/L (flagged critical) on 20 April and 4.7 mmol/L (flagged normal) on 21 April.",
+        "On 2026-04-21 potassium was flagged normal.",
+        "Potassium was 6.2 mmol/L on 2026-04-20, flagged critical, and 4.7 mmol/L on 2026-04-21, flagged normal.",
+        "Potassium was 6.2 mmol/L on 2026-04-20 and flagged normal at 4.7 mmol/L on 2026-04-21.",
+        "Sodium and potassium were recorded on 2026-04-20.",
+        "Potassium is flagged normal.",
+        "Potassium was 6.2 mmol/L, flagged critical.",
+        "Potassium was 4.7 mmol/L, flagged normal.",
+        "Sodium was 140 mmol/L on 2026-04-20.",
+    ],
+)
+def test_a_true_claim_about_a_day_is_shown(claim):
+    evidence = ai_safety.build_evidence(POTASSIUM, [], {"labs": POTASSIUM})
+    assert ai_safety.find_unsafe_claims(claim, evidence) == []
+
+
+def test_a_result_with_an_unreadable_date_still_counts_against_normal():
+    labs = [*POTASSIUM[1:], {"test_name": "Potassium", "result_value": "6.9", "flag": "Critical", "lab_date": "April 2026"}]
+    evidence = ai_safety.build_evidence(labs, [], {"labs": labs})
+    assert ai_safety.find_unsafe_claims("Potassium is flagged normal.", evidence) == [ai_safety.UNSUPPORTED_LAB_CLAIM]
+
+
+def test_may_is_not_always_a_month():
+    records = {"health_entries": [{"title": "Headache", "severity": 7}, {"title": "Severity 7"}]}
+    evidence = ai_safety.build_evidence([], [], records)
+    assert ai_safety.find_unsafe_claims("Your symptom severity of 7 may be worth discussing with your clinician.", evidence) == []
+
+
 def test_a_whole_number_matches_however_the_record_spells_it():
     labs = [{"test_name": "LDL Cholesterol", "reference_high": 100.0, "lab_date": "2026-03-12"}]
     evidence = ai_safety.build_evidence(labs, [], {"labs": labs})

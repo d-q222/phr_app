@@ -14,7 +14,7 @@ import threading
 from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager, nullcontext
 from contextvars import ContextVar
-from datetime import datetime
+from datetime import date, datetime
 from functools import lru_cache
 from pathlib import Path
 
@@ -412,6 +412,15 @@ def _select(table: str):
     return select(*(type_coerce(c, Text).label(c.name) if isinstance(c.type, (Date, DateTime)) else c for c in columns))
 
 
+def dayless(written: object) -> bool:
+    """Whether a date's own source wrote something that is not a calendar day."""
+    try:
+        date.fromisoformat(str(written))
+    except ValueError:
+        return True
+    return False
+
+
 _COMPARE = {"gte": operator.ge, "lte": operator.le, "": operator.eq}
 
 
@@ -438,6 +447,8 @@ def _filter(table: str, key: str, value: object):
         condition = true() if RULES[table].get(name) in (typed_values.DATE, typed_values.TIMESTAMP) else false()
 
     def test(written: object) -> bool:
+        if kind and name != "timestamp" and stored is not None and RULES[table].get(name) == typed_values.DATE and dayless(written):
+            return True  # nobody can say that "April 2026" or "04/28/2026" falls outside a range
         if stored is not None and isinstance(written, (int, float)):
             return compare(written, stored)
         text = str(written)[: len(str(value))] if kind == "lte" else str(written)  # "2025-12" ends with December
@@ -522,40 +533,67 @@ def export_all_tables(db_path: Path | str | None = None) -> dict:
     return {table: list_records(table, order_by="id", descending=False, db_path=db_path) for table in TABLES}
 
 
-def _restore_row(connection: Connection, table: str, row: dict, moved: dict[object, int]) -> None:
-    """Insert a backup row, or update the record it was copied from.
+class _Restore:
+    """Match a backup's rows with the records that were here before it, and nothing it has added itself.
 
     Ids count from 1 in every install, so the same id can mean another person here. Such a profile is
-    added as a new one, and ``moved`` maps its old id to its new one for the records that follow.
+    added under a new id, and ``moved`` maps its old id to that one for the records that follow.
     """
-    columns = _TABLE[table].c
-    row = dict(row)
-    owner = row.get("person_id")
-    if table != "people" and owner in moved:
-        row["person_id"] = moved[owner]
-        row.pop("id", None)
-    values, set_aside = _storable(table, row, REQUIRED[table])
-    if not values:
-        return
-    record_id = values.get("id")
-    if record_id is not None:
-        found = connection.execute(select(_TABLE[table]).where(columns.id == record_id)).mappings().first()
-        if found is not None:
-            if _is_same_record(table, typed_values.as_written(found), typed_values.as_written(values | {"unreadable_values": typed_values.pack(set_aside)})):
-                _update(connection, table, [columns.id == record_id], values, set_aside)
-                return
-            del values["id"]
-    new_id = _insert(connection, table, values, set_aside)
-    if table == "people" and record_id is not None and new_id != record_id:
-        moved[row["id"]] = new_id
+
+    def __init__(self, connection: Connection) -> None:
+        self.connection = connection
+        self.moved: dict[object, int] = {}
+
+    def start(self, table: str) -> None:
+        rows = [typed_values.as_written(row) for row in self.connection.execute(select(_TABLE[table])).mappings()]
+        self.here = {row["id"]: row for row in rows}
+        self.taken = set(self.here)
+        self.by_stamp: dict[object, list[int]] = {}
+        for row in rows:
+            self.by_stamp.setdefault(row["created_at"], []).append(row["id"])
+
+    def add(self, table: str, row: dict) -> None:
+        row = dict(row)
+        if table != "people" and row.get("person_id") in self.moved:
+            row["person_id"] = self.moved[row["person_id"]]
+            row.pop("id", None)
+        values, set_aside = _storable(table, row, REQUIRED[table])
+        if not values:
+            return
+        old_id = values.get("id")
+        match = self._match(table, typed_values.as_written(values | {"unreadable_values": typed_values.pack(set_aside)}))
+        if match is not None:
+            del self.here[match]  # each record here answers to one row of the backup
+            _update(self.connection, table, [_TABLE[table].c.id == match], values | {"id": match}, set_aside)
+        else:
+            if old_id in self.taken:
+                del values["id"]
+            match = _insert(self.connection, table, values, set_aside)
+            self.taken.add(match)
+        if table == "people" and old_id is not None and match != old_id:
+            self.moved[row["id"]] = match
+
+    def _match(self, table: str, incoming: dict) -> int | None:
+        """The record this row was copied from: under its own id, or under the one an earlier restore gave it."""
+        found = self.here.get(incoming.get("id"))
+        if found is not None and _is_same_record(table, found, incoming):
+            return found["id"]
+        if not incoming.get("created_at"):
+            return None
+        same = ("name",) if table == "people" else [key for key in incoming if key not in {"id", "updated_at"}]
+        for record_id in self.by_stamp.get(incoming["created_at"], []):
+            here = self.here.get(record_id)
+            if here is not None and all(here[key] == incoming.get(key) for key in same):
+                return record_id
+        return None
 
 
 def _is_same_record(table: str, here: dict, incoming: dict) -> bool:
-    if table != "people":
-        return incoming.get("person_id", here["person_id"]) == here["person_id"]
+    if table != "people" and incoming.get("person_id", here["person_id"]) != here["person_id"]:
+        return False
     if incoming.get("created_at"):
         return incoming["created_at"] == here["created_at"]
-    return incoming.get("name") == here["name"]
+    return table != "people" or incoming.get("name") == here["name"]
 
 
 def import_all_tables(
@@ -573,15 +611,16 @@ def import_all_tables(
         if clear_existing:
             for table in reversed(TABLES):
                 connection.execute(delete(_TABLE[table]))
-        moved: dict[object, int] = {}
+        restore = _Restore(connection)
         for table in TABLES:
             rows = payload.get(table, [])
             if not isinstance(rows, list):
                 raise ValueError(f"Backup table '{table}' must be a list of records.")
+            restore.start(table)
             for row in rows:
                 if not isinstance(row, dict):
                     raise ValueError(f"Backup table '{table}' contains a non-object record.")
-                _restore_row(connection, table, row, moved)
+                restore.add(table, row)
             if connection.dialect.name == "postgresql" and rows:
                 # Rows restored with their own ids do not advance the id sequence.
                 sequence = func.pg_get_serial_sequence(table, "id")
