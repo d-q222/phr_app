@@ -9,6 +9,7 @@ from collections import Counter
 from datetime import date, timedelta
 
 import ai_config
+import ai_safety
 import db
 import services
 
@@ -592,8 +593,17 @@ def generate_ai_insight_result(context: dict, focus_area: str | None = None) -> 
             "warning": "AI safety-checked insights unavailable because the provider request failed. Showing rule-based report instead.",
             "provider_details": str(exc),
         }
-    text = _with_disclaimer(text)
-    warning = None
+    # The disclaimer is appended only after the check: it must never be what makes a report showable.
+    evidence = ai_safety.build_evidence(context.get("labs", []), context.get("medications", []), context)
+    review = ai_safety.review_reply(text, evidence)
+    if review.text is None:
+        return {
+            "report": generate_rule_based_insights(context, focus_area),
+            "used_fallback": True,
+            "warning": "The AI report was withheld because it went beyond what this app can safely say. Showing rule-based report instead.",
+        }
+    text = _with_disclaimer(review.text)
+    warning = ai_safety.omission_note(review) or None
     if model != ai_config.ZHIPU_MODEL:
-        warning = f"BigModel was busy for {ai_config.ZHIPU_MODEL}, so the app used fallback model {model}."
+        warning = f"{warning + ' ' if warning else ''}BigModel was busy for {ai_config.ZHIPU_MODEL}, so the app used fallback model {model}."
     return {"report": text, "used_fallback": False, "warning": warning}

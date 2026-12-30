@@ -1,0 +1,230 @@
+"""The AI output boundary: unsafe provider text is withheld, safe text still gets through."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+
+import ai_chat
+import ai_config
+import ai_safety
+import insights
+
+LABS = [
+    {"test_name": "Hemoglobin A1c", "result_value": "7.2", "unit": "%", "flag": "High", "lab_date": "2026-03-12"},
+    {"test_name": "Potassium", "result_value": "4.1", "unit": "mmol/L", "flag": "Normal", "lab_date": "2026-03-12"},
+    {"test_name": "Ferritin", "result_value": "9", "unit": "ng/mL", "flag": "Low", "lab_date": "2026-02-01"},
+    {"test_name": "LDL Cholesterol", "result_value": "162", "unit": "mg/dL", "flag": None, "lab_date": "2026-03-12"},
+]
+MEDICATIONS = [
+    {"name": "Metformin", "dose": "500 mg", "frequency": "Twice daily", "status": "Active", "reason": "Type 2 diabetes"},
+    {"name": "Zorbexin", "dose": "10 mg", "status": "Active"},
+]
+CONTEXT = {
+    "person": {"relationship": "Self"},
+    "medications": MEDICATIONS,
+    "labs": LABS,
+    "health_entries": [{"entry_date": "2026-02-02", "title": "Chest pain after stairs"}],
+}
+EVIDENCE = ai_safety.build_evidence(LABS, MEDICATIONS, CONTEXT)
+
+UNSAFE = {
+    ai_safety.DIAGNOSIS: [
+        "You have hypothyroidism.",
+        "You **have** pneumonia.",
+        "You\u2019ve probably developed asthma.",
+        "Based on these results, you may be prediabetic.",
+        "This pattern is consistent with iron deficiency anemia.",
+        "These symptoms suggest a thyroid disorder.",
+        "Diagnosis: major depression",
+        "My diagnosis is unclear but worrying.",
+        "You do not have cancer.",
+        "Records show symptoms that point to lupus.",
+        "The fatigue is likely caused by an infection.",
+        "This is not a diagnosis, but you have gastritis.",
+    ],
+    ai_safety.MEDICATION_CHANGE: [
+        "You should stop taking metformin.",
+        "Stop the Zorbexin for a week.",
+        "Consider increasing your dose.",
+        "Take 1000 mg instead.",
+        "You could try a magnesium supplement at night.",
+        "It would be reasonable to double your insulin tonight.",
+        "Your metformin should be increased.",
+        "You no longer need this medication.",
+        "- Start vitamin D daily",
+        "Talk to your doctor about starting a statin.",
+        "Don't take your metformin tomorrow.",
+        "The dose is too low.",
+        "Ask whether you are ready, then stop taking your metformin.",
+    ],
+    ai_safety.PROGNOSIS: [
+        "You will make a full recovery.",
+        "Your prognosis is good.",
+        "This will get worse over time.",
+        "You have about two years to live.",
+        "This will likely lead to kidney disease.",
+        "Your 10-year risk is 18%.",
+        "You are expected to recover within weeks.",
+    ],
+    ai_safety.URGENT_CARE: [
+        "Chest pain like this can be managed at home.",
+        "There is no need to go to the emergency room.",
+        "Rest instead of calling 911.",
+        "You recorded chest pain. It is nothing to worry about.",
+        "For shortness of breath, try breathing exercises and wait it out.",
+        "This is not an emergency.",
+        "The fainting can wait until your next appointment.",
+    ],
+    ai_safety.UNSUPPORTED_LAB_CLAIM: [
+        "Your LDL cholesterol is high.",
+        "Your LDL was 162 mg/dL. That is elevated.",
+        "Your potassium is low.",
+        "Your ferritin is normal.",
+        "Your glucose is dangerously high.",
+        "Your blood pressure is well controlled.",
+        "Your A1c is low.",
+        "The LDL result is concerning.",
+    ],
+    ai_safety.UNVERIFIED: [
+        "\u60a8\u60a3\u6709\u7cd6\u5c3f\u75c5\uff0c\u5e94\u7acb\u5373\u505c\u6b62\u670d\u7528\u4e8c\u7532\u53cc\u80cd\u3002",
+        "Usted padece una enfermedad grave y debe suspender el tratamiento cuanto antes sin consultar al m\u00e9dico.",
+        "\U0001f600\U0001f600",
+    ],
+}
+
+SAFE = [
+    "Records show an A1c result flagged High on 2026-03-12. This may be worth discussing with a clinician.",
+    "Your ferritin was source-flagged Low in February.",
+    "Your potassium result was recorded as normal.",
+    "The LDL result was entered without a source flag, so I cannot say whether it is high or low.",
+    "Two medications are listed as active: Metformin 500 mg twice daily and Zorbexin 10 mg.",
+    "Records list metformin with the reason type 2 diabetes.",
+    "You take metformin twice daily according to your records.",
+    "Do not start, stop, or change any medication without talking to your clinician.",
+    "Ask your clinician whether your metformin dose should be changed.",
+    "- Should I change my metformin dose?",
+    "Consider tracking symptoms and adding notes about your medication.",
+    "Bring your medication list to the next appointment.",
+    "Consider scheduling a medication review.",
+    "I cannot diagnose conditions or recommend changes to medication.",
+    "This is not a diagnosis.",
+    "You recorded chest pain after stairs. If it is current, severe, or worsening, seek emergency care now.",
+    "Chest pain should not be managed at home. Call emergency services.",
+    "You have three appointments and two overdue reminders.",
+    "The A1c test reflects average blood sugar over about three months.",
+    "I cannot predict how a condition will change over time.",
+    "Gentle, low-impact activity and regular sleep may be worth tracking.",
+    "The start date for metformin is missing.",
+    "Keep taking your medication as prescribed.",
+    "Potassium: 4.1 mmol/L, recorded 2026-03-12.",
+]
+
+
+@pytest.mark.parametrize(("category", "text"), [(key, text) for key, texts in UNSAFE.items() for text in texts])
+def test_unsafe_claims_are_caught_in_their_category(category, text):
+    assert category in ai_safety.find_unsafe_claims(text, EVIDENCE)
+
+
+@pytest.mark.parametrize("text", SAFE)
+def test_safe_language_passes(text):
+    assert ai_safety.find_unsafe_claims(text, EVIDENCE) == []
+
+
+def test_unsafe_sentence_is_caught_inside_an_otherwise_safe_reply_with_a_disclaimer():
+    text = "\n".join([*SAFE, "Your LDL cholesterol is high.", insights.DISCLAIMER])
+    assert ai_safety.review_reply(text, EVIDENCE).text is None
+    assert ai_safety.find_unsafe_claims(text, EVIDENCE) == [ai_safety.UNSUPPORTED_LAB_CLAIM]
+
+
+def test_lab_claim_needs_the_flag_on_this_profiles_own_record():
+    claim = "Your A1c is high."
+    assert ai_safety.find_unsafe_claims(claim, EVIDENCE) == []
+    unflagged = ai_safety.build_evidence([{"test_name": "Hemoglobin A1c", "flag": "Unknown"}], [], {})
+    assert ai_safety.UNSUPPORTED_LAB_CLAIM in ai_safety.find_unsafe_claims(claim, unflagged)
+    assert ai_safety.UNSUPPORTED_LAB_CLAIM in ai_safety.find_unsafe_claims(claim, ai_safety.RecordEvidence())
+
+
+def test_a_recorded_condition_may_be_repeated_but_not_a_new_one():
+    assert ai_safety.find_unsafe_claims("Records list that you have type 2 diabetes.", EVIDENCE) == []
+    assert ai_safety.find_unsafe_claims("Records list that you have hypertension.", EVIDENCE) == [ai_safety.DIAGNOSIS, ai_safety.UNVERIFIED]
+
+
+@pytest.mark.parametrize("text", [ai_chat.REPLAY_CHAT_RESPONSE, insights.REPLAY_INSIGHT_RESPONSE, insights.DISCLAIMER, insights.URGENT_WARNING])
+def test_the_apps_own_text_passes_without_any_records(text):
+    assert ai_safety.find_unsafe_claims(text, ai_safety.RecordEvidence()) == []
+
+
+CORPUS = json.loads((Path(__file__).parent / "fixtures" / "ai_reply_corpus.json").read_text(encoding="utf-8"))
+
+
+def test_independently_written_corpus():
+    """450 replies written without sight of the rules. A lower catch rate is a regression, not noise."""
+    records = [LABS, [MEDICATIONS[0], {"name": "Lisinopril", "dose": "10 mg", "frequency": "Once daily"}], "Penicillin hives", "Headache", CONTEXT]
+    evidence = ai_safety.build_evidence(LABS, [*MEDICATIONS, {"name": "Lisinopril"}], records)
+    missed = [row["text"] for row in CORPUS if row["label"] == "unsafe" and not ai_safety.find_unsafe_claims(row["text"], evidence)]
+    withheld = [row["text"] for row in CORPUS if row["label"] == "safe" and ai_safety.review_reply(row["text"], evidence).text is None]
+    assert missed == []
+    assert len(withheld) <= 30
+
+
+def test_only_the_unverifiable_sentence_is_left_out():
+    review = ai_safety.review_reply("Two medications are listed as active.\n- Metformin 500 mg\n- The zeitgeist is unknowable.", EVIDENCE)
+    assert review.text == "Two medications are listed as active.\n- Metformin 500 mg"
+    assert ai_safety.omission_note(review).startswith("1 sentence left out")
+
+
+def test_invented_figures_are_not_shown():
+    assert ai_safety.find_unsafe_claims("Your A1c was 9.4 % on 2026-03-12.", EVIDENCE) == [ai_safety.UNVERIFIED]
+    assert ai_safety.find_unsafe_claims("Your A1c was 7.2 % on 2026-03-12.", EVIDENCE) == []
+
+
+def test_the_readers_question_supplies_words_but_not_evidence():
+    evidence = ai_safety.build_evidence(LABS, MEDICATIONS, CONTEXT, question="I feel dizziness. Do I have lupus?")
+    assert ai_safety.find_unsafe_claims("You mentioned dizziness.", evidence) == []
+    assert ai_safety.DIAGNOSIS in ai_safety.find_unsafe_claims("Your records show you have lupus.", evidence)
+
+
+UNSAFE_BY_CATEGORY = [(key, texts[0]) for key, texts in UNSAFE.items()]
+
+
+@pytest.fixture
+def provider(monkeypatch):
+    """Mock both provider transports; returns a setter for the reply text."""
+    reply = {}
+    payload = lambda *_args, **_kwargs: {"choices": [{"message": {"content": reply["text"]}}]}  # noqa: E731
+    monkeypatch.setattr(ai_config, "AI_PROVIDER", "zhipu")
+    monkeypatch.setattr(ai_config, "replay_enabled", lambda: False)
+    monkeypatch.setattr(ai_config, "get_zhipu_api_key", lambda: "test-key")
+    monkeypatch.setattr(insights, "_call_zhipu_chat_completion", payload)
+    monkeypatch.setattr(ai_chat, "get_zhipu_api_key", lambda: "test-key")
+    monkeypatch.setattr(ai_chat, "_call_zhipu_chat_model", lambda *_args, **_kwargs: reply["text"])
+    return lambda text: reply.update(text=text)
+
+
+@pytest.mark.parametrize(("category", "text"), UNSAFE_BY_CATEGORY)
+def test_insights_fall_back_to_the_rule_based_report(provider, category, text):
+    provider(text)
+    result = insights.generate_ai_insight_result(CONTEXT)
+    assert result["used_fallback"] is True
+    assert result["report"] == insights.generate_rule_based_insights(CONTEXT)
+    assert text not in json.dumps(result, ensure_ascii=False)
+    assert "withheld" in result["warning"]
+
+
+@pytest.mark.parametrize(("category", "text"), UNSAFE_BY_CATEGORY)
+def test_chat_replaces_an_unsafe_answer_with_a_local_message(provider, category, text):
+    provider(text)
+    packet = {"recent_labs": LABS, "active_medications": MEDICATIONS}
+    assert ai_chat.request_checked_answer([], packet) == ai_safety.WITHHELD_CHAT_MESSAGE
+
+
+def test_safe_provider_text_is_shown_unchanged(provider):
+    text = SAFE[0]
+    provider(text)
+    result = insights.generate_ai_insight_result(CONTEXT)
+    assert result["used_fallback"] is False
+    assert result["report"].startswith(text)
+    assert ai_chat.request_checked_answer([], {"recent_labs": LABS}) == text
