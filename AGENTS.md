@@ -2,7 +2,8 @@
 
 ## 1. Product boundary
 
-This repository is a local-first Streamlit personal health record prototype backed by SQLite.
+This repository is a local-first personal health record prototype: a React client, a FastAPI server, an
+Electron window, and SQLite.
 It organizes family health information; it is not a production health platform, medical device,
 diagnostic system, emergency service, or HIPAA-ready deployment.
 
@@ -17,7 +18,7 @@ Before changing code, read:
    `docs/CODEBASE_SWEEP.md` is superseded for architecture -- read it only for the `Open P1`
    tracker and the historical audit record.
 3. The directly affected source files and tests.
-4. `docs/body_map_prd.md` only for body-map work.
+4. `docs/body_map_prd.md` only for body-map work; its Streamlit instructions are out of date.
 5. `docs/body_map_implementation_notes.md` only when continuing body-map implementation.
 
 Do not load the entire body-map PRD for unrelated tasks. Do not repeatedly rescan the whole
@@ -27,34 +28,32 @@ repository after the relevant execution path has been identified.
 
 Keep responsibilities separated:
 
-- `app.py`: Streamlit entrypoint, navigation, page composition, and UI integration.
-- `backend/models.py`: the only definition of the database schema.
-- `backend/upgrade.py`, `backend/migrations/`: backup-first upgrades of a user's own file.
-- `backend/access.py`: sessions and profile locks. The only way a route reaches a person's records.
-- `db.py`: connections, allowlisted CRUD, transactions, backup primitives, and database-path handling.
+- `web/`: the React client. `src/pages` holds one file per page; `RecordPage.tsx` draws every kind of
+  record from what the API describes. `src/charts` holds chart calculations apart from their drawing.
+- `desktop/`: the Electron window, its launch token, and the script that builds a Mac app.
+- `backend/main.py`: the app factory, request guards, and people, passwords and locks.
+- `backend/access.py`: who may open which profile. Every person-scoped route takes `OpenPerson`.
+- `backend/records.py`: `RECORD_TYPES`, the one description of each kind of record and its form.
+- `backend/reports.py`, `backend/transfer.py`: reports and AI; files in and out.
+- `backend/models.py`, `backend/upgrade.py`, `backend/migrations/`: the schema and safe upgrades.
+- `backend/desktop.py`: the server for one desktop window. `backend/demo.py`: the public demo's data.
+- `db.py`: connections, allowlisted CRUD, transactions, and the storage-level profile lock.
 - `services.py`: profile-scoped business queries, summaries, filtering, and application services.
 - `validation.py`: input normalization and validation before persistence.
 - `models.py`: shared controlled option lists and simple domain constants.
-- `security.py`: local profile-password hashing and session unlock state.
+- `security.py`: profile-password hashing.
 - `imports_exports.py`: CSV and JSON backup import/export orchestration.
 - `fhir.py`: local-record/FHIR conversion and validation boundaries.
 - `insights.py`: rule-based and AI-assisted health insight generation with safety constraints.
-- `ai_chat.py`: selected-profile AI chat context, provider calls, errors, and Streamlit chat UI.
+- `ai_chat.py`: selected-profile AI chat context, provider calls, and errors.
 - `ai_safety.py`: deterministic check of AI text against the records, before anyone sees it.
 - `ai_config.py`: AI provider configuration, model candidates, token/context limits, and secrets.
-- `condition_*.py`: Tracked Conditions config, services, charts and UI.
-- `backend/`, `web/`: the FastAPI service and React client replacing the Streamlit app.
+- `body_map_config.py`, `body_map_services.py`, `body_map_summary.py`: body parts and mappings, their
+  records, and conservative current/historical status.
+- `condition_config.py`, `condition_services.py`: which records are commonly kept for a condition.
 
-For the body-map feature, prefer these focused modules unless the codebase has already evolved:
-
-- `body_map_config.py`: canonical body parts, systems, relevance types, and deterministic mappings.
-- `body_map_services.py`: profile-scoped retrieval and normalized body-area records.
-- `body_map_summary.py`: conservative current/historical status logic.
-- `body_map_ui.py`: Streamlit body-map rendering and interaction.
-- `body_map_ai.py`: body-map-specific AI prompts and provider integration.
-- `assets/body_map_front.svg`: replaceable selector asset only; no medical mapping logic.
-
-Do not turn `app.py` into the implementation home for new business logic.
+Routes stay thin: check access, call a service, return a schema. Business rules live in the Python
+services, never in a route or a React component.
 
 ## 4. Non-negotiable data invariants
 
@@ -81,7 +80,7 @@ Do not turn `app.py` into the implementation home for new business logic.
 
 ### Secrets and external services
 
-- Never read or print `.streamlit/secrets.toml`, API keys, tokens, Keychain values, or secret-bearing
+- Never read or print `.streamlit/secrets.toml` (an older setup may have left one), API keys, tokens, Keychain values, or secret-bearing
   environment variables.
 - Do not commit secrets, local databases, exported backups, or real health data.
 - Do not make real AI-provider calls in tests. Mock `urllib`/provider boundaries.
@@ -145,9 +144,9 @@ this ladder in order and stop at the first step that satisfies the requirement:
 language runtime, the UI framework, the datastore engine, the OS, the CI system. Prefer a schema
 constraint, an index, a generated column, a built-in widget, a framework lifecycle hook, or a runtime
 feature over application code that reproduces it — the layer beneath you cannot be bypassed by a
-future caller that forgets to call your helper. For the current stack that means Streamlit (widgets,
-session state, caching) and SQLite (constraints, indexes, `PRAGMA`s); when the stack changes the
-examples change and the step does not. A platform primitive backs up boundary validation (§4), it
+future caller that forgets to call your helper. For the current stack that means the browser (dialogs, date inputs,
+form controls), React, FastAPI and SQLite (constraints, indexes, `PRAGMA`s); when the stack changes
+the examples change and the step does not. A platform primitive backs up boundary validation (§4), it
 never replaces it.
 
 Do not add a new class, module, config layer, dependency, table, or "future override" hook until a
@@ -163,7 +162,7 @@ justified by a second real instance, not a hypothetical — build it rather than
 - A previously-skipped hook gains an actual second caller → build it.
 - One logical change forces edits in 3+ spots → a seam is missing; the concept wants one home.
 - A function stops fitting on a screen or mixes concerns → split by responsibility per §3.
-- A test is hard to write because logic is tangled in Streamlit rendering → separate pure logic (§9).
+- A test is hard to write because logic is tangled in rendering → separate pure logic (§9).
 - The same 4+ args are threaded everywhere → a small data object (not a framework) is now cheaper.
 
 Add structure in response to a second concrete instance, never in anticipation of a hypothetical one.
@@ -218,7 +217,8 @@ Delegation limits:
 - Add type hints to new public/service functions where practical.
 - Add short docstrings to important service functions, especially body-map functions. State inputs,
   outputs, touched record types/tables, and assumptions.
-- Keep pure transformation and summary logic separate from Streamlit rendering.
+- Keep pure transformation and summary logic separate from rendering.
+- TypeScript stays strict. API types come from `npm run --prefix web api:types`; never write them by hand.
 - Keep provider/network calls behind narrow functions that can be mocked.
 - Validate at import/UI boundaries before persistence.
 - Preserve stable ordering and explicit tie-breakers for “latest” calculations.

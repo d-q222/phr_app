@@ -13,7 +13,7 @@ cross-cutting architecture.
 
 Respect AGENTS.md, especially selected-profile isolation, database-path scoping, medical safety,
 secret handling, and test requirements. Reuse existing db/services/validation/provider boundaries.
-Do not make unrelated refactors or dependency upgrades. Do not place business logic in app.py when a
+Do not make unrelated refactors or dependency upgrades. Do not place business logic in a route or a React component when a
 service or pure module is appropriate. Do not make real provider calls.
 
 Add or update focused tests for the bounded behavior. Return a concise implementation summary,

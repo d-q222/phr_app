@@ -7,13 +7,7 @@ import time
 import urllib.error
 import urllib.request
 from datetime import date, timedelta
-from hashlib import sha1
 from pathlib import Path
-
-try:
-    import streamlit as st
-except ImportError:  # the API runs without it
-    st = None
 
 import ai_config
 import ai_safety
@@ -24,19 +18,6 @@ import services
 PRIVACY_NOTICE = (
     "This sends the selected patient’s relevant health context and your message to Zhipu AI. "
     "Do not include information you do not want sent to the API."
-)
-
-REPLAY_CHAT_RESPONSE = (
-    "Based on the records in this profile, here is what I can see.\n\n"
-    "Two medications are listed as active. One lab result from 12 March carries a source flag from "
-    "the lab itself; the others are recorded without one, so I am showing them as entered rather "
-    "than interpreting them.\n\n"
-    "A few things you may want to raise with a clinician:\n"
-    "- What the flagged result from 12 March means in the context of your history\n"
-    "- Whether the two active medications should still both be listed\n"
-    "- Whether any of the undated entries need a date filled in\n\n"
-    "I cannot tell you whether any of these values are normal for you, and I cannot suggest changes "
-    "to medication. Those are questions for a qualified healthcare professional."
 )
 
 EXAMPLE_QUESTIONS = [
@@ -313,12 +294,6 @@ def call_zhipu_chat(
     temperature: float = DEFAULT_CHAT_TEMPERATURE,
     max_tokens: int = DEFAULT_CHAT_MAX_TOKENS,
 ) -> str:
-    if ai_config.replay_enabled():
-        # Demo replay. This is the one place the real provider path is bypassed: no API key is
-        # required, which is the entire point, because the hosted demo has none. The response is
-        # recorded, not generated, and render_ai_chatbot labels it as such before displaying it.
-        return REPLAY_CHAT_RESPONSE
-
     api_key = get_zhipu_api_key()
     if not api_key:
         raise MissingAPIKeyError("Zhipu AI API key is not configured.")
@@ -440,99 +415,3 @@ def answer_question(person_id: int, question: str, history: list[dict], db_path:
         },
     ]
     return request_checked_answer(messages, packet, question)
-
-
-def _history_key(person_id: int, db_path: Path | str) -> str:
-    db_scope = sha1(str(db_path).encode("utf-8")).hexdigest()[:12]
-    return f"ai_chat_history_{db_scope}_{person_id}"
-
-
-def _render_message(role: str, content: str) -> None:
-    if hasattr(st, "chat_message"):
-        with st.chat_message(role):
-            st.markdown(content)
-    else:
-        speaker = "Assistant" if role == "assistant" else "You"
-        st.markdown(f"**{speaker}:** {content}")
-
-
-def _example_questions(draft_key: str) -> None:
-    selection_key = f"example_question_{draft_key}"
-    selected = st.pills(
-        "Example questions",
-        EXAMPLE_QUESTIONS,
-        format_func=lambda question: f"💬 {question.rstrip('.?')}",
-        key=selection_key,
-        width="content",
-    )
-    if selected and st.session_state.get(f"{selection_key}_applied") != selected:
-        st.session_state[draft_key] = selected
-        st.session_state[f"{selection_key}_applied"] = selected
-        st.rerun()
-
-
-def render_ai_chatbot(person_id: int, db_path: Path | str | None = None) -> None:
-    db_path = db.DB_PATH if db_path is None else db_path
-    person = services.get_person(person_id, db_path=db_path)
-    if not person:
-        st.error("No selected profile was found. Select or create a profile before using AI Chat.")
-        return
-
-    history_key = _history_key(person_id, db_path)
-    draft_key = f"{history_key}_draft"
-    st.session_state.setdefault(history_key, [])
-    st.session_state.setdefault(draft_key, "")
-
-    replay = ai_config.replay_enabled()
-    if replay:
-        st.info("Demo mode: replies below are recorded sample text. No AI provider is called and no data leaves this app.")
-    else:
-        st.warning(f"⚠️ {PRIVACY_NOTICE}")
-    consent_key = f"{history_key}_ai_consent"
-    consent_label = (
-        "I understand this is a recorded demo reply and no data is sent."
-        if replay
-        else "I understand selected profile context will be sent to Zhipu AI."
-    )
-    ai_consent = st.checkbox(consent_label, key=consent_key)
-    _example_questions(draft_key)
-
-    if st.button("🧹 Clear chat", key=f"clear_{history_key}"):
-        st.session_state[history_key] = []
-        st.rerun()
-
-    packet = _patient_context_packet(person_id, db_path=db_path)
-    if not _has_health_data(packet):
-        st.info("No health data is available for this selected profile yet. Add records before using AI Chat.")
-        return
-
-    for message in st.session_state[history_key]:
-        _render_message(message["role"], message["content"])
-
-    prompt = (
-        st.chat_input("Ask about the selected profile's health records", key=draft_key)
-        if hasattr(st, "chat_input")
-        else st.text_input("Ask about the selected profile's health records", key=draft_key)
-    )
-    if not prompt:
-        return
-    if not ai_consent:
-        st.error("Confirm AI context sharing before sending a chat message.")
-        return
-
-    user_message = {"role": "user", "content": prompt}
-    st.session_state[history_key].append(user_message)
-    _render_message("user", prompt)
-
-    try:
-        with st.spinner("Asking Zhipu AI..."):
-            answer = answer_question(person_id, prompt, st.session_state[history_key][:-1], db_path=db_path)
-    except AIChatError as exc:
-        st.error(exc.message)
-        if exc.detail:
-            with st.expander("Provider details"):
-                st.code(exc.detail)
-        return
-
-    st.session_state[history_key].append({"role": "assistant", "content": answer})
-    _render_message("assistant", answer)

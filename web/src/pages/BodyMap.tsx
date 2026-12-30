@@ -69,7 +69,7 @@ function Organ({ id, parts, selected, onSelect, children, ...rest }: Choice & { 
   );
 }
 
-/** assets/body_map_front.svg redrawn: the same shapes and ids. */
+/** The figure. Each id is a body part from body_map_config.py. */
 function Figure(shared: Choice) {
   return (
     <svg className="body-figure" viewBox="140 22 240 692" role="group" aria-label="Front view body map">

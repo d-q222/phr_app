@@ -2,7 +2,7 @@
 
 This file lives at the repository root for two reasons:
 
-1. It puts the repo root on ``sys.path``, so ``import app`` / ``import db`` resolve
+1. It puts the repo root on ``sys.path``, so ``import db`` resolves
    under a bare ``pytest`` invocation, not only ``python -m pytest``.
 2. It installs the autouse guards below, which enforce the ``tests/AGENTS.md`` rule
    that the suite must never read or write the real ``data/phr.db``.
@@ -87,8 +87,6 @@ def guard_real_database(tmp_path, monkeypatch, request):
     failure at the end of the session.
     """
     monkeypatch.setattr(db, "DB_PATH", tmp_path / "phr.db")
-    # `app.main` assigns this module global, so an AppTest run leaks it into the next test.
-    monkeypatch.setattr(db, "DEMO_ONLY_MODE", False)
 
     if POSTGRES_URL:
         if request.node.get_closest_marker("sqlite_only"):

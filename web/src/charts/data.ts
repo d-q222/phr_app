@@ -1,4 +1,4 @@
-// What the charts draw, ported from condition_charts.py. Nothing here interprets a number.
+// What the charts draw. Nothing here interprets a number.
 import type { HealthRecord, Value } from "../api/client";
 import { dayNumber, dayOf, formatDate } from "../format";
 

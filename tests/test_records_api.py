@@ -10,13 +10,13 @@ import pytest
 from fastapi.testclient import TestClient
 
 import ai_chat
-import app as streamlit_app
+import ai_config
 import db
 import insights
 import services
-from backend import records
 from backend.config import Settings, load_settings
 from backend.main import create_app
+from backend.records import RECORD_TYPES
 from tests.test_api import LOCAL
 from tests.test_basic import _two_profiles_with_allergies
 
@@ -66,17 +66,6 @@ def test_no_route_answers_for_a_locked_profile(home):
             response = client.request(method, filled, json=None if method in {"get", "delete"} else body)
             assert response.status_code == 423, (method, path, response.text)
     assert client.get(url(bob, "allergies")).status_code == 200
-
-
-def test_record_pages_match_the_forms_they_replace():
-    for kind in records.RECORD_TYPES:
-        old = streamlit_app.FIELD_CONFIGS[kind.table]
-        assert kind.title.casefold() == old["title"].casefold()
-        assert kind.order_by == old["order_by"]
-        assert {field.name for field in kind.fields} == {name for name, _ in old["fields"]}
-        for field in kind.fields:
-            options = dict(old["fields"])[field.name]
-            assert field.options == (options if isinstance(options, list) else [])
 
 
 @pytest.mark.parametrize("table", TABLES)
@@ -266,7 +255,7 @@ def test_a_bad_file_changes_nothing(home, content):
 
 def test_the_demo_shows_reports_and_refuses_free_text(monkeypatch):
     monkeypatch.setenv("PHR_DEMO", "1")
-    monkeypatch.setenv("AI_REPLAY", "1")
+    monkeypatch.setattr(ai_config.urllib.request, "urlopen", lambda *_a, **_k: pytest.fail("the demo must not call a provider"))
     with TestClient(create_app(load_settings())) as client:
         person = client.get("/api/people").json()[0]["id"]
         base = f"/api/people/{person}"
@@ -277,3 +266,10 @@ def test_the_demo_shows_reports_and_refuses_free_text(monkeypatch):
         assert client.post(url(person, "allergies"), json=VALID["allergies"]).status_code == 403
         assert client.put("/api/ai/key", json={"api_key": "x"}).status_code == 403
         assert client.post("/api/ai/test").status_code == 403
+
+
+def test_a_new_lab_form_starts_with_no_flag():
+    """A form that starts on "Normal" would record a finding nobody made."""
+    [labs] = [kind for kind in RECORD_TYPES if kind.table == "lab_results"]
+    [flag] = [field for field in labs.fields if field.name == "flag"]
+    assert flag.options[0] == ""

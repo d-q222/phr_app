@@ -1,83 +1,62 @@
-# PHR api spec v1
+# API v1
 
-## Enums
-- status: "active" | "resolved" | "monitoring"
-- body_system: "cardiac" | "respiratory" | "digestive" | "neurological"
-  | "musculoskeletal" | "skin" | ...   ← must match body-map region ids
-- sex: "male" | "female" | "other"
-- flag: "low" | "medium" | "high"
-- source: "cardiologist" | "primary doctor" | ...
-## Patients:
-### GET /patients
-List all the patients.
-Auth: required (registered user in family)
-Query params: sex (optional, enum), relationship (optional, string)
-Response 200: {"total": int, "items": [{"id": int, "name": str, "sex": str, "relationship": str, "date_of_birth": date, "emergency_contact": str|null, "notes": str|null, "profile_password_enabled": int, "profile_password_hash": str|null, "profile_password_hint": str|null, "created_at": date, "updated_at": date}]}
-Errors: 401 (no/bad token), 404 (no patients), 422 (wrong query params)
-### GET /patients/{patient_id}
-List one patient info.
-Auth: required (registered user in family)
-Response 200: {"id": int, "name": str, "sex": str, "relationship": str, "date_of_birth": date, "emergency_contact": str|null, "notes": str|null, "profile_password_enabled": int, "profile_password_hash": str|null, "profile_password_hint": str|null, "created_at": date, "updated_at": date}
-Errors: 401 (no/bad token), 404 (patient doesn't exist), 422 (wrong query params)
-### POST /patients
-Add a patient.
-Auth: required (PHR admin)
-Request: {"name": str, "sex": str, "relationship": str, "date_of_birth": date, "emergency_contact": str|null, "notes": str|null, "profile_password_enabled": int, "profile_password_hash": str|null, "profile_password_hint": str|null, "created_at": date, "updated_at": date}
-Response 201: same + "id"
-Errors: 403 (not admin) 401 (no/bad token), 422 (invalid body)
-### PUT /patients/{patient_id}
-Update patient info.
-Auth: required (family member)
-Request: { "name": str, "sex": str, "relationship": str, "date_of_birth": date, "emergency_contact": str|null, "notes": str|null, "profile_password_enabled": int, "profile_password_hash": str|null, "profile_password_hint": str|null, "created_at": date, "updated_at": date}
-Response 200: same + "id"
-Errors: 401, 403, 404, 422 (invalid body)
-## Conditions:
-### GET /patients/{patient_id}/conditions 
-List tracked conditions for one patient. 
-Auth: required (family member) 
-Query params: body_system (optional, enum), limit (int, default 50), offset (int, default 0) 
-Response 200: { "total": int, "items": [ { "id": int, "condition_name": str, "body_system": enum, "status": enum, "noted_date": date|null, "person_id": int, "source": enum|null, "notes": str|null, "created_at": date, "updated_at": date} ] } 
-Errors: 401 (no/bad token), 404 (patient not found)
-### POST /patients/{patient_id}/conditions 
-Write tracked conditions for one patient. 
-Auth: required (family member) 
-Request: {"condition_name": str, "body_system": enum, "status": enum, "noted_date": date|null, "person_id": int, "source": enum|null, "notes": str|null, "created_at": date, "updated_at": date}
+The routes, parameters and shapes are generated from the code. Do not write them out here.
 
-Response 201: same + "id"
-Errors: 401 (no/bad token), 404 (patient not found), 422 (bad body)
-### GET /patients/{patient_id}/conditions/{condition_id}
-Get one condition
-Auth: required (family member)
-Response 200: {"id": int, "condition_name": str, "body_system": enum, "status": enum, "noted_date": date|null, "person_id": int, "source": enum|null, "notes": str|null, "created_at": date, "updated_at": date}
-Errors: 401 (no/bad token), 404 (patient not found, condition not found)
-### PUT /patients/{patient_id}/conditions/{condition_id}
-Update one condition
-Auth: required (family member)
-Request: {"condition_name": str, "body_system": enum, "status": enum, "noted_date": date|null, "person_id": int, "source": enum|null, "notes": str|null, "created_at": date, "updated_at": date}
-Response 200: same + "id"
-Errors: 401 (no/bad token), 404 (patient not found, condition not found) 422 (bad body)
+- Running server: `/api/docs` (page) and `/api/openapi.json`.
+- Committed copy: `web/openapi.json`, written by `scripts/export_openapi.py`.
+- Client types: `web/src/api/schema.ts`. Regenerate both with `npm run --prefix web api:types`.
 
-## Lab Results:
-### GET /patients/{patient_id}/lab_results
-Get one patient's lab results.
-Auth: required (family member)
-Query params: body_system (optional, enum), flag (optional, enum), limit (int, default 50), offset (int, default 0) 
-Response 200: {"total": int, "items": [{"person_id": int, "test_name": str, "flag": enum, "lab_date": date, "result_value": str, "numeric_value": int, "unit": text, "reference_low": int, "reference_high": int, "notes": str, "created_at": date, "updated_at": date}]}
-Errors: 401 (no/bad token), 404 (patient not found)
-### POST /patients/{patient_id}/lab_results 
-Write lab result for one patient. 
-Auth: required (family member) 
-Request: {"person_id": int, "test_name": str, "flag": enum, "lab_date": date, "result_value": str, "numeric_value": int, "unit": text, "reference_low": int, "reference_high": int, "notes": str, "created_at": date, "updated_at": date}
-Response 201: same + "id"
-Errors: 401 (no/bad token),404 (patient not found), 422 (bad body)
-### GET /patients/{patient_id}/lab_results/{lab_id}
-Get one lab
-Auth: required (family member)
-Response 200: {"id": int, "person_id": int, "test_name": str, "flag": enum, "lab_date": date, "result_value": str, "numeric_value": int, "unit": text, "reference_low": int, "reference_high": int, "notes": str, "created_at": date, "updated_at": date}
-Errors: 401 (no/bad token), 404 (patient not found, lab result not found)
-### PUT /patients/{patient_id}/lab_results/{lab_id}
-Update one lab result
-Auth: required (family member)
-Request: {"person_id": int, "test_name": str, "flag": enum|null, "lab_date": date, "result_value": str, "numeric_value": int, "unit": str|null, "reference_low": int, "reference_high": int, "notes": str|null, "created_at": date, "updated_at": date}
-Response 200: same + "id"}
-Errors: 401 (no/bad token), 404 (patient not found, lab result not found) 422 (bad body)
+The desktop server also requires its launch token on every request, the docs included.
+
+This file holds only what the generated spec cannot say.
+
+## Status codes
+
+| Code | Meaning |
+|---|---|
+| 400 | Host other than `127.0.0.1` or `localhost` (not in the demo) |
+| 403 | Wrong password, missing launch token, write from another site, or write in the demo |
+| 404 | No such profile or record, or the record belongs to someone else |
+| 413 | Uploaded file over 100 MB |
+| 422 | Bad input, unknown field or table, missing AI consent, or an import that changed nothing |
+| 423 | Profile is locked, or an all-profile action while any profile is locked |
+| 429 | Too many password tries: 5 per profile in 30 seconds |
+| 502 | The AI provider failed (chat only; insights falls back) |
+| 503 | Database busy; retry |
+
+There is no 401: there are no accounts.
+
+`detail` is a string, or a list. A refused form lists `{"field": ..., "message": ...}`, with a null
+field for the whole form. FastAPI's own input errors use `msg` and `loc`.
+
+## Locking
+
+- `POST /api/people/{person_id}/unlock` sets the session cookie. A session ends after 15 quiet
+  minutes or 8 hours.
+- `POST .../lock` locks the profile in this browser only.
+- Setting a password locks the profile in every browser, including the caller's.
+- `GET /api/people` always lists a locked profile, with only `id`, `locked`, `has_password`, the hint
+  and the name "Protected profile".
+- `/api/export/...` and the FHIR and backup imports need every protected profile unlocked.
+
+## Records
+
+- `{table}` is one of those in `GET /api/record-types`, which also gives fields and sort order.
+- `POST` and `PATCH` accept only listed fields.
+- `PATCH` changes the fields sent and no others. An empty string clears a field.
+- `PATCH` refuses only problems it causes, or that concern a field it sends. An odd value already
+  stored does not block other edits.
+- `PATCH` never derives a lab's `numeric_value`. `POST` does, when `result_value` is a plain number.
+
+`PUT /api/people/{person_id}` is different: it replaces all profile fields, and an omitted one is
+cleared. It cannot change the password.
+
+## Imports
+
+The request body is the file itself. Each import is all or nothing. `clear_existing=true` applies to
+FHIR and backup imports. `counts` is null after a backup restore.
+
+## Demo
+
+Every non-read request answers 403 except paths ending `/insights` or `/chat`. Chat answers only the
+`example_questions` from `GET /api/ai`.

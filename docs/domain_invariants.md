@@ -1,7 +1,8 @@
 # PHR Domain Invariants
 
 **Status:** authoritative. **Last verified against the repository:** 2026-08-02 (commit `cb7e055`,
-206 tests passing). The AI-fallback and person-scoped-table claims were re-verified 2026-08-24.
+206 tests passing). The AI-fallback and person-scoped-table claims were re-verified 2026-08-24. File and test
+names were updated 2026-12-30, after the Streamlit app was removed.
 
 This is the single file the full-stack migration is graded against. It consolidates invariants
 previously scattered across `PHR_LEARNING_PROTOCOL_2026-07-28.md` ("PHR invariants"),
@@ -38,8 +39,8 @@ view has no privacy claim to make, and the failure is invisible to the user it h
 | Service API | `person_id` and `record_id` are **keyword-only** on `services.update_item`/`delete_item` — they are adjacent ints, so a silent swap would be an isolation failure rather than a visible error | services.py |
 | Body map | reads exclusively through `services.list_items`, never `db` directly | `body_map_services.get_records_for_body_part` |
 | AI context | packet assembled per person | `ai_chat._patient_context_packet`, `insights.collect_health_context` |
-| Demo/real separation | the effective tenant key is the pair `(active_db_path(), person_id)`; demo mode swaps the whole database file | `app.active_db_path`, `security._db_scope` |
-| Locked profiles | health data masked in labels, tables, and banners | `app.profile_selection_label`, `app.display_safe_people` |
+| Demo/real separation | the demo is a deployment setting that opens its own read-only file of fictional records | `backend/config.py`, `backend/demo.py` |
+| Locked profiles | refused at the route (423) and again in storage; the profile list is masked | `backend/access.py`, `db.limit_access`, `backend.main._person_out` |
 
 Ownership is a predicate on the mutation itself, not a prior probe, so there is no window between
 checking and writing. `_mutation_scope` also refuses the ambiguous cases outright: a person-scoped
@@ -47,7 +48,7 @@ table with `person_id=None` raises, and so does a non-person-scoped table given 
 
 `db.RecordNotFound` deliberately does **not** distinguish "record does not exist" from "record is not
 yours." Distinguishing them would let a caller probe for the existence of another profile's records.
-This maps onto a single 404 in the future HTTP API — never a 403.
+This maps onto a single 404 in the HTTP API — never a 403.
 
 ### Proven by
 
@@ -57,12 +58,15 @@ This maps onto a single 404 in the future HTTP API — never a 403.
 - `tests/test_basic.py::test_person_and_record_ids_are_keyword_only_on_scoped_writes` — pins the API shape
 - `tests/test_basic.py::test_selected_json_backup_excludes_other_profiles`
 - `tests/test_basic.py::test_ai_chat_context_is_scoped_to_selected_person`
-- `tests/test_basic.py::test_demo_database_loads_sample_data_without_touching_real_profiles`
-- `tests/test_basic.py::test_profile_unlock_state_is_scoped_by_database`
+- `tests/test_api.py::test_demo_serves_the_fictional_family`
+- `tests/test_api.py::test_demo_database_file_is_opened_read_only`
+- `tests/test_access.py::test_unlocking_opens_one_profile_in_one_browser`
+- `tests/test_access.py::test_a_locked_profile_is_masked_and_every_route_refuses_it`
+- `tests/test_access.py::test_a_forgotten_check_fails_closed_in_every_helper`
 - `tests/test_body_map_services.py::test_retrieval_returns_only_selected_person_records`
 - `tests/test_body_map_services.py::test_every_record_adapter_applies_person_filter`
-- `tests/test_body_map_ui.py::test_profile_change_clears_stale_body_state`
-- `tests/test_body_map_ui.py::test_service_error_does_not_display_stale_profile_data`
+- `web/src/App.test.tsx`: "switching person never shows one person's records under another's name"
+- `web/src/pages/health-pages.test.tsx`: "a body area that fails to load never reads as none"
 
 Per `tests/AGENTS.md`: any profile-scoped feature must create **at least two profiles** and assert the
 non-selected profile is absent from results, exports, summaries, and AI context.
@@ -75,8 +79,8 @@ These cross profiles on purpose. Each must stay explicit at the call site — ne
 |---|---|---|
 | `db.list_records(person_id=None)` | returns all rows; `db.export_all_tables` depends on it | callers must pass `person_id=None` explicitly |
 | `db.update_record` / `delete_record` with `person_id=None` | `people` has no `person_id` column; needed by `services.update_person`/`delete_person` | scoping a non-person-scoped table raises `ValueError` (`tests/test_basic.py::test_create_record_rejects_person_id_for_unscoped_tables`) |
-| `fhir.export_bundle(person_id=None)` | whole-record-set export for interoperability | UI offers "All profiles" only when **no** profile is locked — `app.page_import_export` |
-| `imports_exports.import_json_backup` / `import_fhir_bundle` | restore operates on the whole database | not reachable per-profile; treat as an administrative operation |
+| `fhir.export_bundle(person_id=None)` | whole-record-set export for interoperability | the route answers only when **no** profile is locked — `backend.access.open_everyone` |
+| `imports_exports.import_json_backup` / `import_fhir_bundle` | restore operates on the whole database | routes require every protected profile unlocked (`backend.access.open_everyone`); treat as an administrative operation |
 
 **Migration requirement:** each exception must be re-justified in the new stack. An unscoped repository
 method reachable from an HTTP route is a vulnerability regardless of its history here.
@@ -99,8 +103,8 @@ also what makes an eventual provider-facing export defensible.
 - CSV import is row-atomic — invalid rows are reported in `{"imported": n, "skipped": [...]}`, never
   partially written (`imports_exports.import_labs_csv`, `import_wearables_csv`).
 - Backup restore re-validates every row through `BACKUP_VALIDATORS` before writing.
-- Restore uses `INSERT ... ON CONFLICT(id) DO UPDATE` (db.py) — **not** `INSERT OR REPLACE`, which would
-  delete and recreate parent rows and orphan children.
+- Restore updates the row that has the id, or inserts it (`db._restore_row`) — **not** `INSERT OR REPLACE`,
+  which would delete and recreate parent rows and orphan children.
 - Body-map normalization never mutates the source record; stored mappings take precedence over defaults
   without rewriting them.
 - `PRAGMA foreign_keys = ON` on every connection (`db.get_connection`).
@@ -110,7 +114,7 @@ also what makes an eventual provider-facing export defensible.
 - `tests/test_basic.py::test_json_restore_upserts_existing_records_without_deleting_children`
 - `tests/test_basic.py::test_json_restore_rejects_malformed_backup_shapes`
 - `tests/test_basic.py::test_json_restore_rejects_semantically_invalid_rows`
-- `tests/test_basic.py::test_display_dataframe_keeps_unparseable_dates_unchanged`
+- `tests/test_storage.py::test_every_value_in_an_old_file_reads_the_same_after_the_upgrade`
 - `tests/test_basic.py::test_fhir_import_skips_bad_patient_references_and_missing_required_fields`
 - `tests/test_body_map_services.py::test_stored_mapping_takes_precedence_without_mutating_source`
 - `tests/test_body_map_summary.py::test_summary_does_not_mutate_input`
@@ -141,11 +145,11 @@ how a user comes to believe something about their health that no clinician ever 
 - `tests/test_body_map_summary.py::test_uncertain_mappings_return_mapping_uncertain`
 - `tests/test_body_map_summary.py::test_mixed_mapping_confidence_keeps_reliable_status_and_surfaces_uncertainty`
 - `tests/test_body_map_config.py::test_ast_mapping_preserves_multisystem_uncertainty`
-- `tests/test_trend_charts.py::test_lab_trend_excludes_records_without_a_parseable_date_or_numeric_value`
-- `tests/test_condition_charts.py::test_trend_frame_skips_unusable_rows_without_raising`
-- `tests/test_condition_charts.py::test_trend_frame_rejects_booleans_rather_than_plotting_them_as_one`
-- `tests/test_trend_charts.py::test_only_allowlisted_tables_can_reach_a_flag_encoding`
-- `tests/test_trend_charts.py::test_workflow_status_vocabularies_cannot_be_mistaken_for_clinical_flags`
+- `web/src/charts/data.test.ts`: "odd dates are left out of charts and counted, and offsets never move the day"
+- `web/src/charts/data.test.ts`: "missing and text numbers are never read as zero, and zero is a reading"
+- `web/src/charts/data.test.ts`: "only labs carry flags, and no flag stays empty"
+- `tests/test_lab_values.py::test_a_boolean_numeric_cell_is_reported_rather_than_stored_as_one`
+- `tests/test_lab_values.py::test_workflow_status_vocabularies_cannot_be_mistaken_for_clinical_flags`
 
 ---
 
@@ -185,15 +189,15 @@ allowed to read as "never leaves the device."
   `ai_chat._fit_packet_to_budget`, with per-section row caps and field allowlists
   (`insights.AI_CONTEXT_LIMITS` / `AI_CONTEXT_FIELDS`).
 - Chat history is not persisted to disk.
-- Secrets are never read from or written to source control; the optional Zhipu key lives in Streamlit
-  secrets, an env var, or the macOS Keychain (`ai_config.get_zhipu_api_key` precedence order).
+- Secrets are never read from or written to source control; the optional Zhipu key lives in an env var or
+  the macOS Keychain (`ai_config.get_zhipu_api_key` precedence order).
 - Tests never make real provider calls — the `urllib` boundary is mocked.
 
 ### Proven by
 
 - `tests/test_basic.py::test_ai_chat_context_is_scoped_to_selected_person`
 - `tests/test_basic.py::test_ai_chat_context_is_byte_limited`
-- `tests/test_basic.py::test_zhipu_api_key_prefers_streamlit_secret_then_env_then_keychain`
+- `tests/test_basic.py::test_a_blank_env_key_falls_through_to_the_remaining_tiers`
 - `tests/test_basic.py::test_ai_chat_api_key_has_no_precedence_of_its_own`
 
 ---
@@ -251,15 +255,11 @@ is the point: an unenforced invariant that reads as enforced is worse than no in
 | Property | Current reality | Owed by |
 |---|---|---|
 | Real authentication | none — anyone with the running app sees every unprotected profile. Profile passwords are a **local convenience lock**, explicitly not production authorization | slice 4 |
-| Server-side authorization | unlock state is a per-browser `st.session_state` boolean with no expiry (`security.py`) | slice 4 |
+| User-level authorization | profile locks are enforced on the server with expiring sessions (`backend/access.py`), but there are no users or accounts | with sharing |
 | Encryption at rest | none | deferred, trigger recorded in `migration_map.md` |
 | Audit logs | none — "critical operations are testable and auditable" is currently only half true | deferred |
 | Consent tracking | none | deferred |
-| Schema migration + rollback | **none.** `schema.sql` is all `CREATE TABLE IF NOT EXISTS`, so an added column silently no-ops on an existing `data/phr.db` and appears only in fresh databases. Tests pass because they build fresh databases. This makes the "idempotent schema changes" rule above unverifiable today | ADR-0003 / slice 3 |
 | Role-based permissions, secure provider sharing | none | post-migration |
-
-Known code-level issue, tracked in `current_system.md`: `fhir.export_bundle` uses `datetime.utcnow()`, which is
-deprecated and scheduled for removal.
 
 ---
 

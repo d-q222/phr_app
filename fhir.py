@@ -207,7 +207,7 @@ def unrestorable_state(
     risk here" without a specific payload in hand.
 
     **Names what would be lost, never how much, and stays generic when any profile is protected.**
-    This is database-global by necessity and the result is rendered verbatim in a Streamlit error;
+    This is database-global by necessity and the result is shown verbatim to the user;
     AGENTS.md section 4 lists error messages among the channels a locked profile must not leak
     through. A count is a fact about someone's health, and so is the category, so when a protected
     profile exists the caller gets no categories at all.
@@ -258,7 +258,7 @@ def refuse_unrestorable_clear(resources: Sequence[dict], db_path: Path | str | N
         return
     # Categories are withheld entirely when any profile is password-protected: "a profile here
     # tracks conditions" is health data about someone who locked their record, and this string is
-    # rendered verbatim by st.error (AGENTS.md section 4).
+    # shown verbatim to the user (AGENTS.md section 4).
     protected = any(row.get("profile_password_enabled") for row in db.list_records("people", db_path=db_path))
     detail = "some existing data" if protected else ", ".join(blocked)
     # The remedies named here are the ones that actually change this outcome. "Take a backup first"

@@ -13,7 +13,16 @@ import security
 import services
 import validation
 from backend import records, reports, transfer
-from backend.access import COOKIE, DbPath, FoundPerson, OpenPerson, Sessions, everyone, is_locked, try_password
+from backend.access import (
+    COOKIE,
+    DbPath,
+    FoundPerson,
+    OpenPerson,
+    Sessions,
+    everyone,
+    is_locked,
+    try_password,
+)
 from backend.config import Settings, load_settings
 from backend.records import PERSON_LABELS, refuse
 from backend.schemas import NewPassword, Password, PersonIn, PersonOut

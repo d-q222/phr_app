@@ -15,6 +15,8 @@ from backend.access import DbPath, OpenPerson, open_everyone
 
 router = APIRouter(prefix="/api")
 MAX_FILE_BYTES = 100 * 1024 * 1024
+# What the importers raise for a file they cannot read. The app-wide handlers in main.py answer for db errors.
+IMPORT_FAILURES = (ValueError, TypeError, AttributeError, LookupError, RecursionError)
 ForEveryone = Depends(open_everyone)
 FhirVersion = Literal["R4", "R5"]
 
@@ -44,7 +46,7 @@ def _run(importer: Callable[[], dict | None]) -> Imported:
     """Importers run in one transaction, so any failure means nothing was changed."""
     try:
         result = importer() or {}
-    except (ValueError, TypeError, AttributeError, LookupError, RecursionError) as error:
+    except IMPORT_FAILURES as error:
         raise HTTPException(422, f"Nothing was imported. {error}") from error
     imported = result.get("imported")
     counts = {"records": imported} if isinstance(imported, int) else imported

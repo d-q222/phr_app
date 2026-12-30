@@ -24,8 +24,7 @@ import "./charts.css";
 export const FLAG_CAPTION =
   "Color and shape show the flag the source recorded, not an assessment by this app. Records with no flag are drawn hollow.";
 
-// The same colors and shapes as condition_charts.py. High, Low and Abnormal share one hue on
-// purpose: shape carries the direction.
+// High, Low and Abnormal share one hue on purpose: shape carries the direction.
 const FLAGS: Record<string, [color: string, shape: string]> = {
   Normal: ["#12805f", "circle"],
   High: ["#c47a00", "up"],

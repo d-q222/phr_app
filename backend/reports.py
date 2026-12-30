@@ -215,9 +215,12 @@ NEEDS_CONSENT = "Confirm that selected records may be shared with the AI provide
 
 
 @router.post(ONE + "/insights")
-def make_insights(body: InsightRequest, person: OpenPerson, db_path: DbPath) -> InsightReport:
+def make_insights(body: InsightRequest, request: Request, person: OpenPerson, db_path: DbPath) -> InsightReport:
     if body.use_ai and not body.consent:
         raise HTTPException(422, NEEDS_CONSENT)
+    if body.use_ai and request.app.state.settings.demo:
+        report = request.app.state.settings.recorded_ai[person["id"]]["report"]
+        return InsightReport(report=f"{report}\n\n{insights.DISCLAIMER}")
     start, end = body.as_text()
     context = insights.collect_health_context(
         person["id"],
@@ -250,8 +253,10 @@ class ChatReply(BaseModel):
 def chat(body: ChatRequest, request: Request, person: OpenPerson, db_path: DbPath) -> ChatReply:
     if not body.consent:
         raise HTTPException(422, NEEDS_CONSENT)
-    if request.app.state.settings.demo and body.question not in ai_chat.EXAMPLE_QUESTIONS:
-        raise HTTPException(403, "The public demo answers only the example questions")
+    if request.app.state.settings.demo:
+        if body.question not in ai_chat.EXAMPLE_QUESTIONS:
+            raise HTTPException(403, "The public demo answers only the example questions")
+        return ChatReply(answer=request.app.state.settings.recorded_ai[person["id"]][body.question])
     try:
         answer = ai_chat.answer_question(person["id"], body.question, [t.model_dump() for t in body.history], db_path=db_path)
     except ai_chat.AIChatError as error:
@@ -278,7 +283,7 @@ def ai_settings(request: Request) -> AiSettings:
     return AiSettings(
         provider=ai_config.AI_PROVIDER,
         key_configured=not demo and ai_config.zhipu_key_configured(),
-        replay=ai_config.replay_enabled(),
+        replay=demo,
         model=ai_config.ZHIPU_MODEL,
         chat_models=ai_chat.chat_model_candidates(),
         max_tokens=ai_config.ZHIPU_MAX_TOKENS,

@@ -50,20 +50,6 @@ def zhipu_model_candidates() -> list[str]:
     return list(dict.fromkeys(candidates))
 
 
-def streamlit_secret(name: str) -> str | None:
-    """Read one Streamlit secret, returning None if secrets are unavailable or unset.
-
-    Imports Streamlit lazily so this module stays importable outside a Streamlit process.
-    """
-    try:
-        import streamlit as st
-
-        value = st.secrets.get(name)
-    except Exception:
-        return None
-    return str(value).strip() if value else None
-
-
 def _get_keychain_password() -> str | None:
     if sys.platform != "darwin":
         return None
@@ -91,10 +77,6 @@ def _get_keychain_password() -> str | None:
 
 
 def get_zhipu_api_key() -> str | None:
-    for name in ("ZAI_API_KEY", "ZHIPU_API_KEY"):
-        value = streamlit_secret(name)
-        if value:
-            return value.strip()
     for name in ("ZAI_API_KEY", "ZHIPU_API_KEY"):
         # Strip before the truthiness test, not after. `ZAI_API_KEY="   "` is truthy but strips to
         # "", and returning that abandoned the remaining tiers: a valid `ZHIPU_API_KEY` or Keychain
@@ -134,33 +116,13 @@ def zhipu_key_configured() -> bool:
     return bool(get_zhipu_api_key())
 
 
-def replay_enabled() -> bool:
-    """True when demo replay mode is on, so AI surfaces serve a recorded response.
-
-    Checks Streamlit secrets before the environment, the same precedence as
-    `get_zhipu_api_key`. Hosted Streamlit has a secrets editor but no environment-variable
-    field, and while Streamlit promotes top-level secrets into `os.environ`, it does so
-    lazily inside its own secrets parse -- which has not necessarily run when a replay
-    check fires, because these checks deliberately precede the key lookup that would
-    trigger it. Reading the secret directly removes that ordering dependency.
-
-    Resolved on every call rather than frozen into a module constant like the flags at the
-    top of this module. A constant is captured at first import, which would make the flag
-    unsettable from a test that imports this module before setting it -- the same
-    frozen-default failure mode as the database-path default previously fixed in
-    insights.py. Replay is demo-only and takes precedence over a configured API key.
-    """
-    value = streamlit_secret("AI_REPLAY") or os.getenv("AI_REPLAY", "")
-    return value.strip().lower() in {"1", "true", "yes", "on"}
-
-
 def can_store_key() -> bool:
     return sys.platform == "darwin"
 
 
 def store_zhipu_api_key(api_key: str) -> tuple[bool, str]:
     if not can_store_key():
-        return False, "Secure local key storage is only implemented for macOS Keychain. Use ZAI_API_KEY or Streamlit secrets on this platform."
+        return False, "Secure local key storage is only implemented for macOS Keychain. Set ZAI_API_KEY in the environment instead."
     api_key = api_key.strip()
     if not api_key:
         return False, "API key cannot be blank."
