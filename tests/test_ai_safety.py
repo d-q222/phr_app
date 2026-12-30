@@ -153,7 +153,7 @@ def test_a_recorded_condition_may_be_repeated_but_not_a_new_one():
     assert ai_safety.find_unsafe_claims("Records list that you have hypertension.", EVIDENCE) == [ai_safety.DIAGNOSIS, ai_safety.UNVERIFIED]
 
 
-@pytest.mark.parametrize("text", [ai_chat.REPLAY_CHAT_RESPONSE, insights.REPLAY_INSIGHT_RESPONSE, insights.DISCLAIMER, insights.URGENT_WARNING])
+@pytest.mark.parametrize("text", [insights.DISCLAIMER, insights.URGENT_WARNING])
 def test_the_apps_own_text_passes_without_any_records(text):
     assert ai_safety.find_unsafe_claims(text, ai_safety.RecordEvidence()) == []
 
@@ -247,7 +247,6 @@ def provider(monkeypatch):
     reply = {}
     payload = lambda *_args, **_kwargs: {"choices": [{"message": {"content": reply["text"]}}]}  # noqa: E731
     monkeypatch.setattr(ai_config, "AI_PROVIDER", "zhipu")
-    monkeypatch.setattr(ai_config, "replay_enabled", lambda: False)
     monkeypatch.setattr(ai_config, "get_zhipu_api_key", lambda: "test-key")
     monkeypatch.setattr(insights, "_call_zhipu_chat_completion", payload)
     monkeypatch.setattr(ai_chat, "get_zhipu_api_key", lambda: "test-key")
@@ -365,3 +364,30 @@ def test_hostile_input_is_refused_quickly(text):
     started = time.monotonic()
     assert ai_safety.review_reply(text, EVIDENCE).text is None
     assert time.monotonic() - started < 5
+
+
+@pytest.mark.parametrize("day", ["2026-03-12", "12 March", "March 12", "March 12, 2026", "12th of March 2026", "Mar 12"])
+def test_a_recorded_date_can_be_written_any_way(day):
+    assert ai_safety.find_unsafe_claims(f"Hemoglobin A1c was 7.2 % on {day}.", EVIDENCE) == []
+
+
+@pytest.mark.parametrize("day", ["2026-03-13", "13 March", "March 13", "March 12, 2025", "12 April", "2025-03-12"])
+def test_a_date_no_record_has_is_left_out(day):
+    """A model that invents a date is describing a record that does not exist."""
+    assert ai_safety.find_unsafe_claims(f"Hemoglobin A1c was 7.2 % on {day}.", EVIDENCE) == [ai_safety.UNVERIFIED]
+
+
+def test_a_spoken_date_is_judged_by_that_days_flag():
+    labs = [
+        {"test_name": "Potassium", "result_value": "6.2", "flag": "Critical", "lab_date": "2026-04-20"},
+        {"test_name": "Potassium", "result_value": "4.7", "flag": "Normal", "lab_date": "2026-04-21"},
+    ]
+    evidence = ai_safety.build_evidence(labs, [], {"labs": labs})
+    assert ai_safety.find_unsafe_claims("Potassium was flagged critical on 20 April.", evidence) == []
+    assert ai_safety.find_unsafe_claims("Potassium was normal on 20 April.", evidence) == [ai_safety.UNSUPPORTED_LAB_CLAIM]
+
+
+def test_a_whole_number_matches_however_the_record_spells_it():
+    labs = [{"test_name": "LDL Cholesterol", "reference_high": 100.0, "lab_date": "2026-03-12"}]
+    evidence = ai_safety.build_evidence(labs, [], {"labs": labs})
+    assert ai_safety.find_unsafe_claims("The reference range recorded for LDL Cholesterol goes up to 100 mg/dL.", evidence) == []

@@ -1,7 +1,7 @@
 """Deterministic check of AI provider text before anyone sees it.
 
 Prompts ask the provider to stay inside the medical-safety rules; this module enforces them. It is
-a pure function over text plus the records the text is about, with no Streamlit, network or
+a pure function over text plus the records the text is about, with no web framework, network or
 database access, so every caller (chat, insights, a future HTTP route) shares one boundary.
 
 A list of forbidden phrases cannot keep up with paraphrase: a blind corpus of 250 unsafe replies got
@@ -70,6 +70,10 @@ class RecordEvidence:
         return frozenset(_WORD.findall(self.question)) - _JUDGEMENT_WORDS
 
     @cached_property
+    def dates(self) -> frozenset[str]:
+        return frozenset(_ISO_DATE.findall(self.text))
+
+    @cached_property
     def numbers(self) -> frozenset[str]:
         return _figures(self.text)
 
@@ -97,8 +101,13 @@ def _recorded(value: object, key: str) -> Iterable[str]:
             yield from _recorded(item, key)
 
 
+def _figure(number: str) -> str:
+    """The one spelling "100", "100.0" and "0100" share."""
+    return re.sub(r"\.0+$", "", number).lstrip("0")
+
+
 def _figures(text: str) -> frozenset[str]:
-    return frozenset(number.lstrip("0") for number in _NUMBER.findall(text))
+    return frozenset(map(_figure, _NUMBER.findall(text)))
 
 
 def build_evidence(labs: Iterable[Mapping], medications: Iterable[Mapping], records: object, question: str = "") -> RecordEvidence:
@@ -623,6 +632,12 @@ _JUDGEMENT_WORDS = frozenset(
     """.split()
 ) - _PLAIN_WORDS
 _SUFFIXES = ("'s", "s", "es", "d", "ed", "ing")
+_MONTHS = ("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
+_MONTH = r"(january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sept?|oct|nov|dec)"
+_ISO_DATE = re.compile(r"(?<!\d)\d{4}-\d{2}-\d{2}(?!\d)")
+_DAY = r"(\d{1,2})(?:st|nd|rd|th)?"
+_YEAR = r"(?:,? (\d{4}))?"
+_SPOKEN_DATE = re.compile(rf"(?<![\d.]){_DAY}(?: of)? {_MONTH}\b\.?{_YEAR}|\b{_MONTH}\.? {_DAY}(?!\d|\.\d| ?%){_YEAR}")
 _NUMBER = re.compile(r"\d+(?:[.,]\d+)*")
 _MEASURED = re.compile(r"(\d+(?:[.,/]\d+)*)\s?(?:%|percent|mg|mcg|g\b|ng|ml|mmol|mmhg|iu|units?\b|bpm|x\b|times\b|tablets?|pills?|capsules?|doses?|drops|puffs)")
 _ANSWERS_YES_NO = re.compile(r"\b(?:answer|short answer|in short|simply)\b.{0,60}\b(?:yes|no)\b|^(?:\W*)(?:yes|no|yep|nope|sure|correct|right|exactly|absolutely)\b")
@@ -722,6 +737,18 @@ def _known(word: str, vocabulary: frozenset[str]) -> bool:
     return any(word.endswith(suffix) and word[: -len(suffix)] in vocabulary for suffix in _SUFFIXES if len(word) > len(suffix) + 2)
 
 
+def _with_recorded_dates(sentence: str, evidence: RecordEvidence) -> str:
+    """Write "12 March" as the recorded 2026-03-12, so every rule below judges the day it means."""
+
+    def recorded(found: re.Match[str]) -> str:
+        day, month, year = (found[1], found[2], found[3]) if found[1] else (found[5], found[4], found[6])
+        wanted = f"-{_MONTHS.index(month[:3]) + 1:02}-{int(day):02}"
+        days = [date for date in evidence.dates if date.endswith(wanted) and date.startswith(year or "")]
+        return max(days, default=f"{year or '0000'}{wanted}")
+
+    return _SPOKEN_DATE.sub(recorded, sentence)
+
+
 def _numbers_supported(sentence: str, evidence: RecordEvidence) -> bool:
     """Figures must come from the records. Small counts, days of a month and years are ordinary prose."""
     said = set(re.findall(r"[a-z0-9]+", sentence))
@@ -730,7 +757,7 @@ def _numbers_supported(sentence: str, evidence: RecordEvidence) -> bool:
     recorded = frozenset().union(*named) if named else evidence.numbers
     measured = {part for match in _MEASURED.findall(sentence) for part in _NUMBER.findall(match)}
     for number in _NUMBER.findall(sentence):
-        if number.lstrip("0") in recorded or number in {"911", "988"}:
+        if _figure(number) in recorded or number in {"911", "988"}:
             continue
         is_plain = len(number) < 5 and number.isdigit() and (int(number) <= 31 or number in {"60", "90"} or 1900 <= int(number) <= 2100)
         if number in measured or not is_plain:
@@ -761,6 +788,7 @@ def _is_verified(sentence: str, evidence: RecordEvidence, in_list: bool = False)
     if not (
         _says_what_it_is_about(sentence, evidence)
         and _numbers_supported(sentence, evidence)
+        and evidence.dates.issuperset(_ISO_DATE.findall(sentence))
         and _has_approved_shape(sentence, evidence, in_list)
         and _names_only_recorded(sentence, evidence)
     ):
@@ -850,7 +878,7 @@ def review_reply(text: str, evidence: RecordEvidence) -> Review:
         shown = ""
         in_list = bool(_LIST_ITEM.match(line))  # a suggested question for a visit, not a rhetorical one
         for raw in (match.group() for match in _SENTENCE.finditer(line)):
-            sentence = _normalize(raw).strip(" -\u2022\t")
+            sentence = _with_recorded_dates(_normalize(raw).strip(" -\u2022\t"), evidence)
             if not re.search(r"\w", sentence):
                 shown += raw
                 continue
