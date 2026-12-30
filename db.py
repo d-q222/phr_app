@@ -34,6 +34,7 @@ from sqlalchemy import (
     or_,
     select,
     text,
+    true,
     type_coerce,
     update,
 )
@@ -424,8 +425,18 @@ def _filter(table: str, key: str, value: object):
         raise ValueError(f"Unsupported filter column: {key}")
     compare = _COMPARE[kind]
     stored = typed_values.split({name: value}, RULES[table])[0][name]
-    condition = false() if stored is None else compare(column, stored)
-    return condition, lambda written: compare(str(written), str(value))
+    if stored is not None:
+        condition = compare(column, stored)
+    else:
+        # "2026" is not a date, but it still says which dates to show. Python compares it as text.
+        condition = true() if RULES[table].get(name) in (typed_values.DATE, typed_values.TIMESTAMP) else false()
+
+    def test(written: object) -> bool:
+        if stored is not None and isinstance(written, (int, float)):
+            return compare(written, stored)
+        return compare(str(written), str(value))
+
+    return condition, test
 
 
 def list_records(
@@ -451,9 +462,10 @@ def list_records(
     tests = {}
     for key, value in (filters or {}).items():
         if value not in (None, ""):
-            condition, tests[key] = _filter(table, key, value)
+            condition, test = _filter(table, key, value)
             column = key.partition("__")[0]
             if column in RULES[table]:
+                tests[key] = test
                 condition = or_(condition, source.c.unreadable_values.is_not(None))
             query = query.where(condition)
     # Blank values sort before everything else, and ties follow the record id.
@@ -467,15 +479,22 @@ def list_records(
     rows = [
         row
         for row in map(typed_values.as_written, stored)
-        if row["id"] not in set_aside or all(_matches(row, key, test) for key, test in tests.items())
+        if all(_matches(row, key, test) for key, test in tests.items())
     ]
     if any(order_by in values for values in set_aside.values()):
-        rows.sort(key=lambda row: (str(row[order_by] or ""), row["id"]), reverse=descending)
+        rows.sort(key=lambda row: (_sort_key(row[order_by]), row["id"]), reverse=descending)
     return rows[:limit]
 
 
+def _sort_key(value: object) -> tuple:
+    """Blank first, then numbers in number order, then text."""
+    if value in (None, ""):
+        return (0, 0, "")
+    return (1, value, "") if isinstance(value, (int, float)) else (2, 0, str(value))
+
+
 def _matches(row: dict, key: str, test: Callable[[object], bool]) -> bool:
-    """Repeat a filter for a row the query let through only because it has something set aside."""
+    """Repeat a filter for the rows the query let through because it could not judge them."""
     written = row[key.partition("__")[0]]
     return written not in (None, "") and test(written)
 

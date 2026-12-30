@@ -390,3 +390,82 @@ def test_a_hosted_copy_uploads_every_module_the_api_imports():
     local = {Path(name).relative_to(ROOT).parts[0] for name in loaded if Path(name).is_relative_to(ROOT) and ".venv" not in name}
     allowed = {line[2:].strip() for line in (ROOT / ".vercelignore").read_text(encoding="utf-8").splitlines() if line.startswith("!/")}
     assert local - {"backend"} and local <= allowed
+
+
+@pytest.mark.parametrize(("start", "end", "shown"), [("2026", None, {2, 3}), (None, "2025-12", {1}), ("2026-04", "2026-05", {2})])
+def test_a_partial_date_in_a_filter_still_finds_records(tmp_path, start, end, shown):
+    path = tmp_path / "phr.db"
+    db.init_db(path)
+    person = services.create_person({"name": "Ana"}, db_path=path)
+    for day in ("2025-11-30", "2026-04-28", "2026-06-01"):
+        services.create_item("lab_results", person, {"test_name": "K", "lab_date": day, "flag": "Critical"}, db_path=path)
+    assert {row["id"] for row in services.filter_labs(person, start, end, db_path=path)} == shown
+
+
+def test_a_number_is_compared_and_sorted_as_a_number_beside_an_odd_value(tmp_path):
+    rows = [
+        {"id": 1, "person_id": 1, "entry_date": "sometime", "title": "a", "severity": 10, **STAMPS},
+        {"id": 2, "person_id": 1, "entry_date": "2025-01-01", "title": "b", "severity": 9, **STAMPS},
+        {"id": 3, "person_id": 1, "entry_date": "2025-01-01", "title": "c", "severity": "bad", **STAMPS},
+    ]
+    path = write_old_file(tmp_path / "phr.db", {"people": MESSY["people"], "health_entries": rows})
+    db.init_db(path)
+    assert {row["id"] for row in db.list_records("health_entries", 1, {"severity__gte": 5}, db_path=path)} >= {1, 2}
+    ordered = db.list_records("health_entries", 1, order_by="severity", descending=False, db_path=path)
+    assert [row["severity"] for row in ordered] == [9, 10, "bad"]
+
+
+@pytest.mark.parametrize("severity", ["５", "1_0", "5\u00a0"])
+def test_a_number_written_oddly_does_not_block_the_upgrade(tmp_path, severity):
+    row = {"id": 1, "person_id": 1, "entry_date": "2025-01-01", "title": "a", "severity": severity, **STAMPS}
+    path = write_old_file(tmp_path / "phr.db", {"people": MESSY["people"], "health_entries": [row]})
+    db.init_db(path)
+    assert db.get_record("health_entries", 1, path)["severity"] == severity
+
+
+@pytest.mark.parametrize("flag", ["０", "0_0", "yes"])
+def test_an_odd_password_flag_never_unlocks_a_restored_profile(tmp_path, flag):
+    person = MESSY["people"][0] | {"profile_password_enabled": flag}
+    upgraded, restored = write_old_file(tmp_path / "old.db", {"people": [person]}), tmp_path / "new.db"
+    for path in (upgraded, restored):
+        db.init_db(path)
+    db.import_all_tables({"people": [person]}, db_path=restored)
+    assert db.get_record("people", 1, upgraded)["profile_password_enabled"]
+    assert db.get_record("people", 1, restored)["profile_password_enabled"]
+
+
+def test_text_saved_as_latin_1_is_kept_and_blocks_nothing(tmp_path):
+    path = write_old_file(tmp_path / "phr.db", MESSY)
+    with sqlite3.connect(path) as connection:
+        connection.execute("UPDATE people SET notes = CAST(x'4a6f73e9' AS TEXT) WHERE id = 1")
+    connection.close()
+    db.init_db(path)
+    assert db.get_record("people", 1, path)["notes"] == "José"
+
+
+def test_a_reader_cannot_stall_the_upgrade_of_a_big_file(tmp_path):
+    lab = MESSY["lab_results"][1] | {"notes": "x" * 400}
+    path = write_old_file(tmp_path / "phr.db", {"people": MESSY["people"], "lab_results": [lab | {"id": n} for n in range(1, 12_001)]})
+    reader = sqlite3.connect(path, isolation_level=None)
+    reader.execute("BEGIN")
+    reader.execute("SELECT count(*) FROM people").fetchone()
+    started = time.monotonic()
+    with pytest.raises(db.DatabaseBusyError):
+        db.init_db(path)
+    assert time.monotonic() - started < 15
+    reader.close()
+    db.init_db(path)
+    assert len(db.list_records("lab_results", db_path=path)) == 12_000
+
+
+def test_the_backup_stays_while_the_file_still_needs_repair(tmp_path, monkeypatch):
+    path = write_old_file(tmp_path / "phr.db", MESSY)
+
+    def disk_full(_connection):
+        Path(f"{path}-journal").touch()
+        raise sqlite3.OperationalError("disk I/O error")
+
+    monkeypatch.setattr(upgrade, "_convert", disk_full)
+    with pytest.raises(upgrade.UpgradeError, match="A full copy is in"):
+        upgrade.upgrade_file(path, 1_000)
+    assert len(list((tmp_path / "backups").glob("*.db"))) == 1
