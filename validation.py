@@ -180,3 +180,31 @@ def validate_wearable(data: dict) -> list[str]:
     errors += valid_number(data.get("value"), "Value", required=True)
     errors += require(data.get("timestamp"), "Timestamp")
     return errors
+
+
+def clean_payload(table: str, payload: dict, *, derive_numeric_value: bool = True) -> dict:
+    """Normalize a submitted form payload for storage.
+
+    `derive_numeric_value` is False on the edit path. Deriving there would rewrite a record that
+    already exists: opening a legacy lab to correct its notes would also fill in a `numeric_value`
+    the person never entered, which is the backfill README explicitly promises does not happen
+    ("existing records are never rewritten"). New entries and imports still derive it.
+    """
+
+    cleaned = {key: None if value == "" else value for key, value in payload.items()}
+    if table == "lab_results":
+        for key in ["numeric_value", "reference_low", "reference_high"]:
+            if key in cleaned:
+                cleaned[key] = normalize_optional_number(cleaned[key])
+        if derive_numeric_value and cleaned.get("numeric_value") is None:
+            # Only when the numeric field was left blank -- a stored 0 is a real reading, not an
+            # absence, so `is None` rather than a falsiness check.
+            cleaned["numeric_value"] = parse_plain_decimal(cleaned.get("result_value"))
+    if table == "wearable_records" and "value" in cleaned and not is_blank(cleaned["value"]):
+        cleaned["value"] = float(cleaned["value"])
+    if table in {"allergies", "health_entries"} and "severity" in cleaned:
+        if is_blank(cleaned["severity"]):
+            cleaned["severity"] = None
+        elif table == "health_entries":
+            cleaned["severity"] = int(cleaned["severity"])
+    return cleaned

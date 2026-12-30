@@ -154,8 +154,12 @@ def replay_enabled() -> bool:
     return value.strip().lower() in {"1", "true", "yes", "on"}
 
 
+def can_store_key() -> bool:
+    return sys.platform == "darwin"
+
+
 def store_zhipu_api_key(api_key: str) -> tuple[bool, str]:
-    if sys.platform != "darwin":
+    if not can_store_key():
         return False, "Secure local key storage is only implemented for macOS Keychain. Use ZAI_API_KEY or Streamlit secrets on this platform."
     api_key = api_key.strip()
     if not api_key:

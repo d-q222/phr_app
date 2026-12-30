@@ -744,34 +744,6 @@ def show_errors(errors: list[str]) -> None:
         st.error(error)
 
 
-def clean_payload(table: str, payload: dict, *, derive_numeric_value: bool = True) -> dict:
-    """Normalize a submitted form payload for storage.
-
-    `derive_numeric_value` is False on the edit path. Deriving there would rewrite a record that
-    already exists: opening a legacy lab to correct its notes would also fill in a `numeric_value`
-    the person never entered, which is the backfill README explicitly promises does not happen
-    ("existing records are never rewritten"). New entries and imports still derive it.
-    """
-
-    cleaned = {key: None if value == "" else value for key, value in payload.items()}
-    if table == "lab_results":
-        for key in ["numeric_value", "reference_low", "reference_high"]:
-            if key in cleaned:
-                cleaned[key] = validation.normalize_optional_number(cleaned[key])
-        if derive_numeric_value and cleaned.get("numeric_value") is None:
-            # Only when the numeric field was left blank -- a stored 0 is a real reading, not an
-            # absence, so `is None` rather than a falsiness check.
-            cleaned["numeric_value"] = validation.parse_plain_decimal(cleaned.get("result_value"))
-    if table == "wearable_records" and "value" in cleaned and not validation.is_blank(cleaned["value"]):
-        cleaned["value"] = float(cleaned["value"])
-    if table in {"allergies", "health_entries"} and "severity" in cleaned:
-        if validation.is_blank(cleaned["severity"]):
-            cleaned["severity"] = None
-        elif table == "health_entries":
-            cleaned["severity"] = int(cleaned["severity"])
-    return cleaned
-
-
 def input_field(name: str, kind, default=None, key: str | None = None):
     label = format_label(name)
     key = key or name
@@ -1018,7 +990,7 @@ def page_profiles(person: dict | None, db_path: Path | str | None = None, demo_m
                         data["profile_password_hash"] = security.hash_password(password)
                         data["profile_password_hint"] = hint
                     if apply_record_change(
-                        lambda: services.create_person(clean_payload("people", data), db_path=db_path)
+                        lambda: services.create_person(validation.clean_payload("people", data), db_path=db_path)
                     ):
                         st.success("Profile created.")
                         st.session_state[add_profile_key] = False
@@ -1073,7 +1045,7 @@ def page_profiles(person: dict | None, db_path: Path | str | None = None, demo_m
             if errors:
                 show_errors(errors)
             elif apply_record_change(
-                lambda: services.update_person(int(row["id"]), clean_payload("people", data), db_path=db_path)
+                lambda: services.update_person(int(row["id"]), validation.clean_payload("people", data), db_path=db_path)
             ):
                 st.success("Profile updated.")
                 st.session_state[profile_edit_reset_key] += 1
@@ -1179,7 +1151,7 @@ def generic_record_page(table: str, person: dict, db_path: Path | str | None = N
                         lambda: services.create_item(
                             table,
                             person_id,
-                            clean_payload(table, data),
+                            validation.clean_payload(table, data),
                             db_path=db_path,
                         )
                     ):
@@ -1266,7 +1238,7 @@ def generic_record_page(table: str, person: dict, db_path: Path | str | None = N
             errors = config["validator"](data)
             if errors:
                 show_errors(errors)
-            elif apply_record_change(lambda: services.update_item(table, person_id=person_id, record_id=int(row["id"]), data=clean_payload(table, data, derive_numeric_value=False), db_path=db_path)):
+            elif apply_record_change(lambda: services.update_item(table, person_id=person_id, record_id=int(row["id"]), data=validation.clean_payload(table, data, derive_numeric_value=False), db_path=db_path)):
                 st.success("Record updated.")
                 st.session_state[edit_reset_key] += 1
                 st.rerun()

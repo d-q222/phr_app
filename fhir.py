@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Sequence
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 
 import db
@@ -79,7 +79,7 @@ def export_bundle(version: str = "R4", person_id: int | None = None, db_path: Pa
         "resourceType": "Bundle",
         "id": "phr-export",
         "type": "collection",
-        "timestamp": datetime.utcnow().replace(microsecond=0).isoformat() + "Z",
+        "timestamp": datetime.now(UTC).replace(microsecond=0, tzinfo=None).isoformat() + "Z",
         "meta": {"tag": [_coding("urn:phr:fhir-version", version, f"FHIR {version}")]},
         "entry": entries,
     }

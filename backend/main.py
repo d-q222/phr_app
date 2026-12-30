@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from urllib.parse import urlsplit
 
-from fastapi import APIRouter, FastAPI, HTTPException, Request, Response
+from fastapi import APIRouter, FastAPI, Request, Response
 from fastapi.responses import JSONResponse
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
@@ -10,11 +10,15 @@ import db
 import security
 import services
 import validation
+from backend import records, reports, transfer
 from backend.access import COOKIE, DbPath, FoundPerson, OpenPerson, Sessions, everyone, is_locked, try_password
 from backend.config import Settings, load_settings
+from backend.records import PERSON_LABELS, refuse
 from backend.schemas import NewPassword, Password, PersonIn, PersonOut
 
 READ_METHODS = {"GET", "HEAD", "OPTIONS"}
+# These compute an answer from the fictional records and store nothing.
+DEMO_REPORTS = ("/insights", "/chat")
 DEMO_READ_ONLY = "This public demo uses fictional records and is read-only."
 
 router = APIRouter(prefix="/api")
@@ -25,11 +29,6 @@ def _person_out(person: dict, locked: bool) -> PersonOut:
         hint = person.get("profile_password_hint")
         return PersonOut(id=person["id"], name="Protected profile", has_password=True, locked=True, password_hint=hint)
     return PersonOut(**person, has_password=bool(person.get("profile_password_enabled")))
-
-
-def _valid(messages: list[str]) -> None:
-    if messages:
-        raise HTTPException(422, messages)
 
 
 @router.get("/health")
@@ -45,7 +44,7 @@ def list_people(request: Request, db_path: DbPath) -> list[PersonOut]:
 @router.post("/people", status_code=201)
 def create_person(body: PersonIn, db_path: DbPath) -> PersonOut:
     data = body.model_dump()
-    _valid(validation.validate_person(data))
+    refuse(validation.validate_person(data), PERSON_LABELS)
     person_id = services.create_person(data, db_path=db_path)
     with db.limit_access({person_id}):
         return _person_out(services.get_person(person_id, db_path=db_path), locked=False)
@@ -59,7 +58,7 @@ def get_person(person: OpenPerson) -> PersonOut:
 @router.put("/people/{person_id}")
 def update_person(body: PersonIn, person: OpenPerson, db_path: DbPath) -> PersonOut:
     data = body.model_dump()
-    _valid(validation.validate_person(data))
+    refuse(validation.validate_person(data), PERSON_LABELS)
     services.update_person(person["id"], data, db_path=db_path)
     return _person_out(services.get_person(person["id"], db_path=db_path), locked=False)
 
@@ -119,7 +118,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.middleware("http")
     async def guard(request: Request, call_next):
         if request.method not in READ_METHODS:
-            if settings.demo:
+            if settings.demo and not request.url.path.endswith(DEMO_REPORTS):
                 return JSONResponse({"detail": DEMO_READ_ONLY}, status_code=403)
             if _is_from_another_site(request):
                 return JSONResponse({"detail": "Requests from other sites are refused"}, status_code=403)
@@ -134,5 +133,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.add_exception_handler(db.RecordNotFound, _answer(404, "Not found"))
     app.add_exception_handler(db.RecordRejected, _answer(422, "The database refused this record"))
     app.add_exception_handler(db.DatabaseBusyError, _answer(503, "The database is busy. Try again."))
-    app.include_router(router)
+    for part in (router, records.router, reports.router, transfer.router):
+        app.include_router(part)
     return app

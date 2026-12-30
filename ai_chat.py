@@ -10,7 +10,10 @@ from datetime import date, timedelta
 from hashlib import sha1
 from pathlib import Path
 
-import streamlit as st
+try:
+    import streamlit as st
+except ImportError:  # the API runs without it
+    st = None
 
 import ai_config
 import ai_safety
@@ -418,6 +421,27 @@ def request_checked_answer(messages: list[dict], packet: dict, question: str = "
     return shown
 
 
+def answer_question(person_id: int, question: str, history: list[dict], db_path: Path | str | None = None) -> str:
+    """Answer one question about one profile. ``history`` is the earlier turns of this conversation."""
+    packet = _patient_context_packet(person_id, db_path=db_path)
+    if not _has_health_data(packet):
+        return "No health data is available for this profile yet. Add records before using AI Chat."
+    context_text = json.dumps(packet, ensure_ascii=False, indent=2, default=str)
+    messages = [
+        {"role": "system", "content": build_ai_system_prompt()},
+        *history[-7:],
+        {
+            "role": "user",
+            "content": (
+                "Selected patient context from the local PHR follows. Use only this selected patient's data.\n\n"
+                f"{context_text}\n\n"
+                f"User question: {question}"
+            ),
+        },
+    ]
+    return request_checked_answer(messages, packet, question)
+
+
 def _history_key(person_id: int, db_path: Path | str) -> str:
     db_scope = sha1(str(db_path).encode("utf-8")).hexdigest()[:12]
     return f"ai_chat_history_{db_scope}_{person_id}"
@@ -500,23 +524,9 @@ def render_ai_chatbot(person_id: int, db_path: Path | str | None = None) -> None
     st.session_state[history_key].append(user_message)
     _render_message("user", prompt)
 
-    context_text = json.dumps(packet, ensure_ascii=False, indent=2, default=str)
-    messages = [{"role": "system", "content": build_ai_system_prompt()}]
-    messages.extend(st.session_state[history_key][-8:-1])
-    messages.append(
-        {
-            "role": "user",
-            "content": (
-                "Selected patient context from the local PHR follows. Use only this selected patient's data.\n\n"
-                f"{context_text}\n\n"
-                f"User question: {prompt}"
-            ),
-        }
-    )
-
     try:
         with st.spinner("Asking Zhipu AI..."):
-            answer = request_checked_answer(messages, packet, prompt)
+            answer = answer_question(person_id, prompt, st.session_state[history_key][:-1], db_path=db_path)
     except AIChatError as exc:
         st.error(exc.message)
         if exc.detail:

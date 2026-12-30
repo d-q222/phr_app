@@ -175,7 +175,7 @@ def test_clean_payload_passes_non_string_values_through_untouched():
     comprehension written `if not value` would erase it, and a recorded 0 is a real reading rather
     than an absence -- the same distinction `clean_payload` already draws for `numeric_value`.
     """
-    cleaned = app.clean_payload(
+    cleaned = validation.clean_payload(
         "health_entries",
         {"entry_date": date(2026, 1, 2), "severity": 0, "title": "", "notes": None},
     )
@@ -696,7 +696,7 @@ def test_ui_payload_normalization_preserves_allergy_text_and_health_severity(tmp
     allergy_id = services.create_item(
         "allergies",
         person_id,
-        app.clean_payload("allergies", allergy_data),
+        validation.clean_payload("allergies", allergy_data),
         db_path=db_path,
     )
     allergy_update = {"allergen": "Dust", "severity": "Moderate"}
@@ -705,7 +705,7 @@ def test_ui_payload_normalization_preserves_allergy_text_and_health_severity(tmp
         "allergies",
         person_id=person_id,
         record_id=allergy_id,
-        data=app.clean_payload("allergies", allergy_update),
+        data=validation.clean_payload("allergies", allergy_update),
         db_path=db_path,
     )
 
@@ -717,7 +717,7 @@ def test_ui_payload_normalization_preserves_allergy_text_and_health_severity(tmp
     assert app.FIELD_CONFIGS["health_entries"]["validator"](health_data) == []
     # Assert the int conversion happens in clean_payload itself; the stored-type
     # assertions below are also satisfied by SQLite INTEGER column affinity.
-    cleaned_health = app.clean_payload("health_entries", health_data)
+    cleaned_health = validation.clean_payload("health_entries", health_data)
     assert cleaned_health["severity"] == 7
     assert type(cleaned_health["severity"]) is int
     health_id = services.create_item(
@@ -732,7 +732,7 @@ def test_ui_payload_normalization_preserves_allergy_text_and_health_severity(tmp
         "health_entries",
         person_id=person_id,
         record_id=health_id,
-        data=app.clean_payload("health_entries", health_update),
+        data=validation.clean_payload("health_entries", health_update),
         db_path=db_path,
     )
 
@@ -746,11 +746,11 @@ def test_ui_payload_normalization_preserves_allergy_text_and_health_severity(tmp
 
 def test_blank_and_whitespace_severity_normalize_to_none_for_both_severity_tables():
     for table in ("allergies", "health_entries"):
-        assert app.clean_payload(table, {"severity": ""})["severity"] is None
-        assert app.clean_payload(table, {"severity": "   "})["severity"] is None
-    assert app.clean_payload("allergies", {"severity": "Severe"})["severity"] == "Severe"
+        assert validation.clean_payload(table, {"severity": ""})["severity"] is None
+        assert validation.clean_payload(table, {"severity": "   "})["severity"] is None
+    assert validation.clean_payload("allergies", {"severity": "Severe"})["severity"] == "Severe"
     # Payloads that never mention severity must not gain a severity key.
-    assert "severity" not in app.clean_payload("allergies", {"allergen": "Dust"})
+    assert "severity" not in validation.clean_payload("allergies", {"allergen": "Dust"})
 
 
 def test_record_add_draft_is_scoped_to_selected_profile_with_apptest(tmp_path, monkeypatch):

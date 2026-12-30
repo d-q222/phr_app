@@ -1,10 +1,7 @@
 from __future__ import annotations
 
 import json
-from io import StringIO
 from pathlib import Path
-
-import pandas as pd
 
 import db
 import fhir
@@ -118,6 +115,8 @@ def import_labs_csv(file_obj, person_id: int, db_path: Path | str | None = None)
     # readings of the same token and one file-wide setting cannot serve both.
     #
     # Together these make the CSV path agree with the UI form, where the value is always a string.
+    import pandas as pd  # slow to load, and only the CSV importers need it
+
     frame = pd.read_csv(file_obj, dtype=str, keep_default_na=False)
     imported = 0
     skipped = []
@@ -155,6 +154,8 @@ def import_labs_csv(file_obj, person_id: int, db_path: Path | str | None = None)
 
 def import_wearables_csv(file_obj, person_id: int, db_path: Path | str | None = None) -> dict:
     db_path = db.DB_PATH if db_path is None else db_path
+    import pandas as pd  # slow to load, and only the CSV importers need it
+
     frame = pd.read_csv(file_obj)
     imported = 0
     skipped = []
@@ -261,30 +262,11 @@ def emergency_snapshot_markdown(person_id: int, **kwargs) -> str:
 
 
 def sample_labs_csv() -> str:
-    frame = pd.DataFrame(
-        [
-            {
-                "test_name": "Hemoglobin A1c",
-                "result_value": "5.6",
-                "numeric_value": 5.6,
-                "unit": "%",
-                "reference_low": 4.0,
-                "reference_high": 5.6,
-                "flag": "Normal",
-                "lab_date": "2026-04-28",
-                "notes": "",
-            }
-        ]
+    return (
+        "test_name,result_value,numeric_value,unit,reference_low,reference_high,flag,lab_date,notes\n"
+        "Hemoglobin A1c,5.6,5.6,%,4.0,5.6,Normal,2026-04-28,\n"
     )
-    output = StringIO()
-    frame.to_csv(output, index=False)
-    return output.getvalue()
 
 
 def sample_wearables_csv() -> str:
-    frame = pd.DataFrame(
-        [{"metric_type": "Steps", "value": 7500, "unit": "steps", "timestamp": "2026-04-28", "source": "Manual"}]
-    )
-    output = StringIO()
-    frame.to_csv(output, index=False)
-    return output.getvalue()
+    return "metric_type,value,unit,timestamp,source\nSteps,7500,steps,2026-04-28,Manual\n"
