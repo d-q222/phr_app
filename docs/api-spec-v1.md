@@ -46,10 +46,10 @@ field for the whole form. FastAPI's own input errors use `msg` and `loc`.
 - `PATCH` changes the fields sent and no others. An empty string clears a field.
 - `PATCH` refuses only problems it causes, or that concern a field it sends. An odd value already
   stored does not block other edits.
-- `PATCH` never derives a lab's `numeric_value`. `POST` does, when `result_value` is a plain number.
+- `POST` derives a lab's `numeric_value` when `result_value` is a plain number. `PATCH` does so only
+  when it changes `result_value` and sends no `numeric_value`.
 
-`PUT /api/people/{person_id}` is different: it replaces all profile fields, and an omitted one is
-cleared. It cannot change the password.
+`PATCH /api/people/{person_id}` works the same way. It cannot change the password.
 
 ## Imports
 

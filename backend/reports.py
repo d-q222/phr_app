@@ -46,6 +46,7 @@ class Dashboard(BaseModel):
     upcoming_appointments: list[Record]
     overdue_reminders: list[Record]
     due_soon_reminders: list[Record]
+    undated_reminders: list[Record]
     wearable_summary: list[Record]
     conditions: list[Record]
 
@@ -54,6 +55,7 @@ class Dashboard(BaseModel):
 def dashboard(person: OpenPerson, db_path: DbPath) -> Dashboard:
     data = services.dashboard_data(person["id"], db_path=db_path)
     data["due_soon_reminders"] = services.due_soon_reminders(person["id"], db_path=db_path)
+    data["undated_reminders"] = services.undated_reminders(person["id"], db_path=db_path)
     return Dashboard(**{name: data[name] for name in Dashboard.model_fields})
 
 

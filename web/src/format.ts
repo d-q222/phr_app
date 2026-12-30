@@ -1,6 +1,9 @@
 import type { Value } from "./api/client";
 
 const DAY = /^(\d{4})-(\d{2})-(\d{2})(?=$|[T ])/;
+// "08:05", "08:05:30.5", "8:05 PM", then anything the source added, such as an offset.
+const CLOCK = /^(\d{1,2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?\s*(?:([ap])\.?m\b\.?)?/i;
+const PLAIN_TIME = /^(\d{2}:\d{2})(?::\d{2}(?:\.\d+)?)?\s*(?:Z|[+-]\d{2}:?\d{2})?$/;
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
 /** Today where the reader is, not in UTC. */
@@ -23,8 +26,20 @@ export function formatDate(value: Value | undefined): string {
   const day = dayOf(value);
   if (!day) return String(value ?? "");
   const [year, month, date] = day.split("-").map(Number) as [number, number, number];
-  const time = /[T ](\d{2}:\d{2})/.exec(String(value))?.[1];
+  const rest = String(value).slice(11).trim();
+  const time = PLAIN_TIME.exec(rest)?.[1] ?? rest; // "08:05 PM" stays as it was written
   return `${MONTHS[month - 1]} ${date}, ${year}${time && time !== "00:00" ? ` ${time}` : ""}`;
+}
+
+/** Milliseconds into the day, or 0 when no time can be read. */
+export function clockOf(value: Value | undefined): number {
+  const match = CLOCK.exec(String(value ?? "").slice(11).trim());
+  if (!match) return 0;
+  const [hour, minute, second] = [match[1], match[2], match[3] ?? 0].map(Number) as [number, number, number];
+  const half = match[4]?.toLowerCase();
+  if (minute > 59 || second > 59 || hour > (half ? 12 : 23) || (half && hour === 0)) return 0;
+  const hours = half ? (hour % 12) + (half === "p" ? 12 : 0) : hour;
+  return ((hours * 60 + minute) * 60 + second) * 1000;
 }
 
 /** Milliseconds for placing a day on an axis. */
@@ -32,9 +47,10 @@ export function dayNumber(day: string): number {
   return Date.parse(`${day.slice(0, 10)}T00:00:00Z`);
 }
 
-const FLAGGED = new Set(["High", "Low", "Abnormal", "Critical"]);
+// As in models.py.
+const UNFLAGGED = new Set(["", "normal", "n", "unknown", "negative", "not detected", "within range", "within normal range"]);
 
-/** Whether the source itself flagged this result. The app never decides that from the number. */
+/** Whether the source itself flagged this result, in its own spelling. The app never decides that from the number. */
 export function isFlagged(flag: Value | undefined): boolean {
-  return FLAGGED.has(String(flag ?? ""));
+  return !UNFLAGGED.has(String(flag ?? "").trim().toLowerCase());
 }

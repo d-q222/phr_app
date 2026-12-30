@@ -1,17 +1,8 @@
 import { useState } from "react";
-import { api, send, type Person } from "../api/client";
+import { api, saveFile, send, type Person } from "../api/client";
 import { DateRange, Report, useDateRange } from "../Report";
 import { Load, PageTitle, useLoad } from "../ui";
 import "./app-pages.css";
-
-function download(name: string, text: string) {
-  const address = URL.createObjectURL(new Blob([text], { type: "text/markdown" }));
-  const link = document.createElement("a");
-  link.href = address;
-  link.download = name;
-  link.click();
-  URL.revokeObjectURL(address);
-}
 
 function Document({ load, dependencies, file }: { load: () => Promise<string>; dependencies: unknown[]; file: string }) {
   const text = useLoad(load, dependencies);
@@ -21,7 +12,7 @@ function Document({ load, dependencies, file }: { load: () => Promise<string>; d
         <div className="document">
           <div className="toolbar no-print">
             <button onClick={() => window.print()}>Print</button>
-            <button onClick={() => download(file, markdown)}>Download</button>
+            <button onClick={() => saveFile(file, new Blob([markdown], { type: "text/markdown" }))}>Download</button>
           </div>
           <Report>{markdown}</Report>
         </div>

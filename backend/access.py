@@ -46,7 +46,7 @@ class Sessions:
         self._sessions: dict[str, _Session] = {}
         self._tries: dict[int, list[float]] = {}
 
-    def _live(self, token: str | None) -> _Session | None:
+    def _live(self, token: str | None, in_use: bool = True) -> _Session | None:
         now = self._clock()
         self._sessions = {
             key: session
@@ -54,13 +54,13 @@ class Sessions:
             if 0 <= now - session.seen < IDLE_SECONDS and 0 <= now - session.started < LIFETIME_SECONDS
         }
         session = self._sessions.get(token or "")
-        if session:
+        if session and in_use:
             session.seen = now
         return session
 
-    def is_unlocked(self, token: str | None, person: dict) -> bool:
+    def is_unlocked(self, token: str | None, person: dict, in_use: bool = True) -> bool:
         with self._guard:
-            session = self._live(token)
+            session = self._live(token, in_use)
             unlocked_with = session.unlocked.get(int(person["id"])) if session else None
         return unlocked_with is not None and unlocked_with == person.get("profile_password_hash")
 
@@ -99,10 +99,10 @@ def db_path(request: Request) -> Path | str:
 DbPath = Annotated[Path | str, Depends(db_path)]
 
 
-def is_locked(request: Request, person: dict) -> bool:
+def is_locked(request: Request, person: dict, in_use: bool = True) -> bool:
     if not person.get("profile_password_enabled"):
         return False
-    return not request.app.state.sessions.is_unlocked(request.cookies.get(COOKIE), person)
+    return not request.app.state.sessions.is_unlocked(request.cookies.get(COOKIE), person, in_use)
 
 
 def everyone(path: Path | str) -> list[dict]:

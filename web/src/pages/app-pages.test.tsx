@@ -16,6 +16,7 @@ const EMPTY = {
   upcoming_appointments: [],
   overdue_reminders: [],
   due_soon_reminders: [],
+  undated_reminders: [],
   wearable_summary: [],
   conditions: [],
 };
@@ -223,7 +224,7 @@ test("deleting a profile names the person and asks first", async () => {
   expect(posts(sent, "people")).toHaveLength(0);
   await click("Delete Alex Rivera and all records");
   expect(await screen.findByText("Alex Rivera and all their records were deleted.")).toBeInTheDocument();
-  expect(sent.filter((call) => call.path === "/api/people").length).toBeGreaterThan(1);
+  expect(sent.filter((call) => call.path.startsWith("/api/people?")).length).toBe(1);
 });
 
 test("passwords must match, and the warning comes first", async () => {

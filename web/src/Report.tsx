@@ -2,11 +2,17 @@ import { useState, type SyntheticEvent } from "react";
 import Markdown from "react-markdown";
 import { Notice } from "./ui";
 
+/** "[Latex]: rash" in a note is what someone wrote, not a link definition to hide. */
+function keepBrackets(this: { data: () => object }) {
+  const data = this.data() as { micromarkExtensions?: object[] };
+  (data.micromarkExtensions ??= []).push({ disable: { null: ["definition"] } });
+}
+
 /** Written text from the server or the AI. Links and images become plain words; raw HTML stays text. */
 export function Report({ children }: { children: string }) {
   return (
     <div className="report">
-      <Markdown components={{ a: ({ children }) => <>{children}</>, img: ({ alt }) => <>{alt}</> }}>{children}</Markdown>
+      <Markdown remarkPlugins={[keepBrackets]} components={{ a: ({ children }) => <>{children}</>, img: ({ alt }) => <>{alt}</> }}>{children}</Markdown>
     </div>
   );
 }

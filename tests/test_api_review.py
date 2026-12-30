@@ -180,3 +180,13 @@ def test_an_odd_birth_date_does_not_block_other_profile_edits(home):  # noqa: F8
     assert (edited["notes"], edited["date_of_birth"], edited["sex"]) == ("Moved", "1980", "Female")
     assert client.patch(f"/api/people/{person['id']}", json={"date_of_birth": "soon"}).status_code == 422
     assert client.patch(f"/api/people/{person['id']}", json={"name": ""}).status_code == 422
+
+
+@pytest.mark.sqlite_only
+def test_odd_flags_and_due_dates_are_not_reported_as_nothing(home):  # noqa: F811
+    client, alice, bob, db_path = home
+    services.create_item("lab_results", alice, {"test_name": "Sodium", "lab_date": "2026-01-01", "flag": "HH"}, db_path=db_path)
+    services.create_item("reminders", alice, {"title": "Call", "reminder_type": "Lab", "due_date": "soon"}, db_path=db_path)
+    assert [row["title"] for row in client.get(f"/api/people/{alice}/dashboard").json()["undated_reminders"]] == ["Call"]
+    assert client.get(f"/api/people/{bob}/dashboard").json()["undated_reminders"] == []
+    assert "Sodium" in client.get(f"/api/people/{alice}/emergency-snapshot").text

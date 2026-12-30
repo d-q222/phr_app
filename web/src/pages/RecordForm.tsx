@@ -1,7 +1,8 @@
 import { useState, type FormEvent } from "react";
 import { api, ApiError, send, type Field, type HealthRecord, type Problem, type RecordType } from "../api/client";
 import { dayOf, today } from "../format";
-import { Dialog, messageOf, Notice } from "../ui";
+import { useApp } from "../people";
+import { Dialog, messageOf, Notice, useIsShown } from "../ui";
 import { titleOf } from "./RecordPage";
 
 type Form = Record<string, string>;
@@ -16,12 +17,21 @@ function startingValues(type: RecordType, record: HealthRecord | null): Form {
   );
 }
 
+/** A half typed date leaves its input empty, which would read as "clear this date" or as nothing at all. */
+export function unfinishedDates(form: HTMLFormElement): Problem[] {
+  const dates = [...form.elements].filter((item): item is HTMLInputElement => item instanceof HTMLInputElement && item.type === "date");
+  return dates.flatMap(({ name, value, validity }) => {
+    if (validity.badInput) return [{ field: name, message: "Finish this date, or clear all of it." }];
+    return value && value < "1000" ? [{ field: name, message: "Write the year with four digits." }] : [];
+  });
+}
+
 type InputProps = { field: Field; original: string; value: string; problem?: string; onChange: (value: string) => void };
 
 /** One labelled input. A value the usual input could not show, such as "last spring", is kept as text. */
 export function FieldInput({ field, original, value, problem, onChange }: InputProps) {
   const isOddDate = field.kind === "date" && original !== "" && dayOf(original) !== original;
-  const described = { "aria-invalid": Boolean(problem), "aria-describedby": problem ? `${field.name}-problem` : undefined };
+  const described = { name: field.name, "aria-invalid": Boolean(problem), "aria-describedby": problem ? `${field.name}-problem` : undefined };
   const shared = { ...described, value, required: field.required, onChange: (event: { target: { value: string } }) => onChange(event.target.value) };
   let input;
   if (field.kind === "choice") {
@@ -67,6 +77,8 @@ export function RecordForm({ personId, type, record, onDone, onClose }: Props) {
   const [busy, setBusy] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const path = { person_id: personId, table: type.table };
+  const isShown = useIsShown();
+  const { announce } = useApp();
   const itemPath = "/api/people/{person_id}/records/{table}/{record_id}" as const;
 
   async function attempt(action: () => Promise<unknown>, message: string) {
@@ -75,14 +87,17 @@ export function RecordForm({ personId, type, record, onDone, onClose }: Props) {
       await action();
       onDone(message);
     } catch (error) {
+      if (!isShown()) return announce(<Notice tone="problem">A change was not saved. {messageOf(error)}</Notice>);
       setProblems(error instanceof ApiError && error.problems.length ? error.problems : [{ field: null, message: messageOf(error) }]);
       setBusy(false);
       setConfirming(false);
     }
   }
 
-  function save(event: FormEvent) {
+  function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    const unfinished = unfinishedDates(event.currentTarget);
+    if (unfinished.length) return setProblems(unfinished);
     if (!record) return attempt(() => send(api.POST("/api/people/{person_id}/records/{table}", { params: { path }, body: form })), `${titleOf(type, form as HealthRecord)} added.`);
     // Only what was edited is sent, so opening a record can never rewrite the rest of it.
     const body = Object.fromEntries(Object.entries(form).filter(([name, value]) => value !== original[name]));

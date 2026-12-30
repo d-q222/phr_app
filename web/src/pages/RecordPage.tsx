@@ -2,7 +2,7 @@ import { useMemo, useState, type ReactNode } from "react";
 import { api, send, type HealthRecord, type RecordType } from "../api/client";
 import { dayOf, formatDate } from "../format";
 import { useApp } from "../people";
-import { Load, messageOf, Notice, PageTitle, Table, useLoad, type Column } from "../ui";
+import { Load, messageOf, Notice, PageTitle, Table, useIsShown, useLoad, type Column } from "../ui";
 import { RecordForm } from "./RecordForm";
 
 const ROWS_AT_FIRST = 100;
@@ -32,9 +32,10 @@ type Props = { personId: number; type: RecordType; intro: string; heading?: Reac
 
 /** The page for any kind of record: list, filter, add, edit and delete. Its fields come from the API. */
 export function RecordPage({ personId, type, intro, heading, extras, onChange }: Props) {
-  const { demo } = useApp();
+  const { demo, announce } = useApp();
+  const isShown = useIsShown();
   const [filters, setFilters] = useState(NO_FILTERS);
-  const [editing, setEditing] = useState<HealthRecord | "new" | null>(null);
+  const [editing, setEditing] = useState<{ record: HealthRecord | null } | null>(null);
   const [showAll, setShowAll] = useState(false);
   const [notice, setNotice] = useState<{ tone: "good" | "problem"; text: string } | null>(null);
   const path = { person_id: personId, table: type.table };
@@ -47,8 +48,9 @@ export function RecordPage({ personId, type, intro, heading, extras, onChange }:
   const shown = showAll ? rows : rows.slice(0, ROWS_AT_FIRST);
   const isFiltered = Object.values(filters).some(Boolean);
 
-  function finished(text: string) {
-    setEditing(null);
+  /** `form` is the one that finished. Another may have been opened since, with text in it. */
+  function finished(text: string, form: typeof editing = null) {
+    setEditing((open) => (open === form ? null : open));
     setNotice({ tone: "good", text });
     records.reload();
     onChange?.();
@@ -60,7 +62,8 @@ export function RecordPage({ personId, type, intro, heading, extras, onChange }:
       await send(api.PATCH("/api/people/{person_id}/records/{table}/{record_id}", { params: { path: target }, body: { status } }));
       finished(`${titleOf(type, record)} marked ${status.toLowerCase()}.`);
     } catch (error) {
-      setNotice({ tone: "problem", text: messageOf(error) });
+      if (isShown()) setNotice({ tone: "problem", text: messageOf(error) });
+      else announce(<Notice tone="problem">A change was not saved. {messageOf(error)}</Notice>);
     }
   }
 
@@ -72,7 +75,7 @@ export function RecordPage({ personId, type, intro, heading, extras, onChange }:
           <button onClick={() => setStatus(record, "Dismissed")}>Dismiss</button>
         </>
       )}
-      <button aria-label={`Edit ${titleOf(type, record)}${date ? `, ${formatDate(record[date.name])}` : ""}`} onClick={() => setEditing(record)}>
+      <button aria-label={`Edit ${titleOf(type, record)}${date ? `, ${formatDate(record[date.name])}` : ""}`} onClick={() => setEditing({ record })}>
         Edit
       </button>
     </div>
@@ -116,7 +119,7 @@ export function RecordPage({ personId, type, intro, heading, extras, onChange }:
                 </>
               )}
               {!demo && (
-                <button className="primary" onClick={() => setEditing("new")}>
+                <button className="primary" onClick={() => setEditing({ record: null })}>
                   Add {type.singular}
                 </button>
               )}
@@ -149,7 +152,16 @@ export function RecordPage({ personId, type, intro, heading, extras, onChange }:
           </>
         )}
       </Load>
-      {editing && <RecordForm personId={personId} type={type} record={editing === "new" ? null : editing} onDone={finished} onClose={() => setEditing(null)} />}
+      {editing && (
+        <RecordForm
+          key={String(editing.record?.id ?? "new")}
+          personId={personId}
+          type={type}
+          record={editing.record}
+          onDone={(text) => finished(text, editing)}
+          onClose={() => setEditing(null)}
+        />
+      )}
     </>
   );
 }

@@ -38,7 +38,7 @@ from sqlalchemy import (
     type_coerce,
     update,
 )
-from sqlalchemy.exc import DBAPIError, IntegrityError
+from sqlalchemy.exc import DataError, DBAPIError, IntegrityError
 from sqlalchemy.pool import NullPool
 
 from backend import typed_values
@@ -152,7 +152,7 @@ def _native_errors() -> Iterator[None]:
             raise DatabaseBusyError(
                 "The health record database is busy. Wait a moment and try again."
             ) from original
-        if isinstance(exc, IntegrityError) or isinstance(original, sqlite3.IntegrityError):
+        if isinstance(exc, (IntegrityError, DataError)) or isinstance(original, sqlite3.IntegrityError):
             raise RecordRejected(str(original)) from original
         raise original from None
 
@@ -181,9 +181,7 @@ def _write_connection(db_path: Path | str | None) -> Iterator[Connection]:
 # Thread-local, not module-level. Nesting is a same-thread phenomenon by definition -- a `with`
 # inside a `with` -- while two threads writing the same database is ordinary concurrency that
 # SQLite's busy timeout already handles. A module-level set conflated the two: two browser tabs
-# importing at once raised a bare RuntimeError that `app.IMPORT_FAILURES` does not catch, so
-# the page showed a traceback (printing the database path) instead of the retryable failure
-# panel -- reintroducing the no-feedback bug this branch exists to remove.
+# importing at once raised a bare RuntimeError instead of the retryable busy failure.
 _open_write_transactions = threading.local()
 
 

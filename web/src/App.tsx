@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { api, send, whenLocked, type Person } from "./api/client";
 import { PAGES, RECORD_INTROS, type PageId } from "./pages";
 import { RecordPage } from "./pages/RecordPage";
@@ -14,12 +14,20 @@ export function App() {
   const [error, setError] = useState<string | null>(null);
   const [announcement, announce] = useState<ReactNode>(null);
 
-  const reloadPeople = useCallback(() => {
-    send(api.GET("/api/people")).then(
-      (people) => setData((current) => current && { ...current, people }),
-      (failure: unknown) => setError(messageOf(failure)),
+  const asked = useRef(0);
+  /** Failing to ask clears the screen, unless nothing suggests that a profile was locked. */
+  const loadPeople = useCallback((inUse: boolean, mayFail = false) => {
+    const turn = ++asked.current;
+    send(api.GET("/api/people", { params: { query: { in_use: inUse } } })).then(
+      (people) => turn === asked.current && setData((current) => current && { ...current, people }),
+      (failure: unknown) => turn === asked.current && !mayFail && setError(messageOf(failure)),
     );
   }, []);
+  const tellOtherTabs = useOtherTabs(loadPeople);
+  const reloadPeople = useCallback(() => {
+    loadPeople(true);
+    tellOtherTabs();
+  }, [loadPeople, tellOtherTabs]);
 
   const reloadAi = useCallback(async () => {
     const ai = await send(api.GET("/api/ai"));
@@ -35,7 +43,7 @@ export function App() {
     return () => whenLocked(() => {});
   }, [reloadPeople]);
 
-  useLockWhenQuiet(data?.people ?? [], reloadPeople);
+  useLockWhenQuiet(data?.people ?? [], loadPeople);
 
   const context = useMemo(() => data && { ...data, reloadPeople, reloadAi, announce }, [data, reloadPeople, reloadAi]);
   if (error)
@@ -57,30 +65,46 @@ export function App() {
   );
 }
 
+/** Two tabs show the same records, so locking, unlocking or importing in one is seen by the other at once. */
+function useOtherTabs(loadPeople: (inUse: boolean) => void): () => void {
+  const channel = useRef<BroadcastChannel | null>(null);
+  useEffect(() => {
+    if (typeof BroadcastChannel === "undefined") return;
+    const open = (channel.current = new BroadcastChannel("people-changed"));
+    open.onmessage = () => loadPeople(false);
+    return () => open.close();
+  }, [loadPeople]);
+  return useCallback(() => channel.current?.postMessage(null), []);
+}
+
 /**
- * The server locks a profile after 15 quiet minutes. While someone is reading or typing this keeps it
- * open; once they stop, it asks again so the records also leave the screen.
+ * The server locks a profile after 15 quiet minutes. Someone reading or typing keeps it open. Once
+ * they stop, this only looks, so that the records also leave the screen when the lock falls.
  */
-function useLockWhenQuiet(people: Person[], reloadPeople: () => void) {
+function useLockWhenQuiet(people: Person[], loadPeople: (inUse: boolean, mayFail: boolean) => void) {
   const isOpen = people.some((person) => person.has_password && !person.locked);
   useEffect(() => {
     if (!isOpen) return;
     let lastUsed = Date.now();
     let lastAsked = Date.now();
     const used = () => (lastUsed = Date.now());
+    const ask = () => {
+      const inUse = lastUsed > lastAsked;
+      lastAsked = Date.now();
+      loadPeople(inUse, Date.now() - lastUsed < LOCK_AFTER_MS);
+    };
+    // Timers stop while a computer sleeps, so coming back asks at once.
+    const returned = () => Date.now() - lastAsked > CHECK_EVERY_MS && ask();
     const events = ["pointerdown", "keydown", "wheel"] as const;
+    globalThis.addEventListener("focus", returned);
     events.forEach((name) => globalThis.addEventListener(name, used, { passive: true }));
-    const timer = globalThis.setInterval(() => {
-      if (lastUsed > lastAsked || Date.now() - lastAsked > LOCK_AFTER_MS + CHECK_EVERY_MS / 2) {
-        lastAsked = Date.now();
-        reloadPeople();
-      }
-    }, CHECK_EVERY_MS);
+    const timer = globalThis.setInterval(ask, CHECK_EVERY_MS);
     return () => {
+      globalThis.removeEventListener("focus", returned);
       events.forEach((name) => globalThis.removeEventListener(name, used));
       globalThis.clearInterval(timer);
     };
-  }, [isOpen, reloadPeople]);
+  }, [isOpen, loadPeople]);
 }
 
 function Shell({ announcement }: { announcement: ReactNode }) {
@@ -88,6 +112,9 @@ function Shell({ announcement }: { announcement: ReactNode }) {
   const route = useRoute();
   const isAboutPerson = route.personId !== null || !route.page;
   const person = people.find((item) => item.id === route.personId) ?? (isAboutPerson && route.personId === null ? people[0] : undefined);
+  // "AI settings" is about nobody. The menu still leads back to whoever was open, never to the first person.
+  const [lastOpen, setLastOpen] = useState<number | null>(null);
+  if (person && person.id !== lastOpen) setLastOpen(person.id);
   const personPage = isAboutPerson && person ? route.page || "dashboard" : "dashboard";
 
   return (
@@ -102,7 +129,7 @@ function Shell({ announcement }: { announcement: ReactNode }) {
       <nav className="people" aria-label="Family members">
         {people.map((item) => (
           <a key={item.id} className={`tab ${colorOf(people, item.id)}`} href={hrefFor(item.id, item === person ? personPage : route.personId === null ? "dashboard" : personPage)} aria-current={item === person ? "true" : undefined}>
-            {item.locked ? `Locked profile ${item.id}` : item.name}
+            {nameOf(item)}
           </a>
         ))}
         <a className="tab tab-plain" href={hrefFor(null, "family")} aria-current={route.page === "family" ? "true" : undefined}>
@@ -110,7 +137,7 @@ function Shell({ announcement }: { announcement: ReactNode }) {
         </a>
       </nav>
       <div className="folder">
-        <PageMenu person={person} page={isAboutPerson ? personPage : route.page} />
+        <PageMenu target={person ?? people.find((item) => item.id === lastOpen) ?? people[0]} isOpen={Boolean(person)} page={isAboutPerson ? personPage : route.page} />
         <main id="content" tabIndex={-1}>
           {announcement && (
             <div className="announcement">
@@ -118,7 +145,7 @@ function Shell({ announcement }: { announcement: ReactNode }) {
               <button onClick={() => announce(null)}>Close this message</button>
             </div>
           )}
-          <CurrentPage key={person?.id ?? "none"} person={person} page={isAboutPerson ? personPage : route.page} unknownPerson={route.personId !== null && !person} />
+          <CurrentPage key={person ? `${person.id} ${person.name}` : "none"} person={person} page={isAboutPerson ? personPage : route.page} unknownPerson={route.personId !== null && !person} />
         </main>
       </div>
       <footer>
@@ -128,15 +155,16 @@ function Shell({ announcement }: { announcement: ReactNode }) {
   );
 }
 
-function PageMenu({ person, page }: { person?: Person; page: string }) {
-  const { people } = useApp();
+const nameOf = (person: Person) => (person.locked ? `Locked profile ${person.id}` : person.name);
+
+function PageMenu({ target, isOpen, page }: { target?: Person; isOpen: boolean; page: string }) {
   const groups = [...new Set(PAGES.map((item) => item.group))];
-  const target = person ?? people[0];
   const choices = PAGES.filter((item) => !item.aboutPerson || target);
   const href = (item: (typeof PAGES)[number]) => hrefFor(item.aboutPerson && target ? target.id : null, item.id);
   return (
     <>
       <nav className="pages" aria-label="Pages">
+        {target && !isOpen && <p className="quiet">For {nameOf(target)}</p>}
         {groups.map((group) => (
           <div key={group}>
             <h2>{group}</h2>

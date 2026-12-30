@@ -28,6 +28,7 @@ export class ApiError extends Error {
   }
 }
 
+export const UNEXPLAINED = "Something went wrong. Check what was saved before you try again.";
 const UNREACHABLE = "The app could not be reached. Check that it is still running, then try again.";
 let onLocked = () => {};
 
@@ -43,7 +44,7 @@ export function errorFrom(status: number, body: unknown): ApiError {
     const problems = detail.map((item) => ({ field: item.field ?? null, message: String(item.message ?? item.msg) }));
     return new ApiError(status, problems.map((problem) => problem.message).join(" "), problems);
   }
-  return new ApiError(status, "Something went wrong. Nothing was changed.");
+  return new ApiError(status, UNEXPLAINED);
 }
 
 /** Wait for a request and return its data, or throw an ApiError. */
@@ -57,6 +58,28 @@ export async function send<T>(request: Promise<{ data?: T; error?: unknown; resp
   if (result.response.ok) return result.data as T;
   if (result.response.status === 423) onLocked();
   throw errorFrom(result.response.status, result.error);
+}
+
+/** Save a file the server makes. A plain link would say nothing when the server refuses. */
+export async function download(path: string): Promise<void> {
+  let response: Response;
+  try {
+    response = await globalThis.fetch(path);
+  } catch {
+    throw new ApiError(0, UNREACHABLE);
+  }
+  if (response.status === 423) onLocked();
+  if (!response.ok) throw errorFrom(response.status, await response.json().catch(() => undefined));
+  const name = /filename="([^"]+)"/.exec(response.headers.get("content-disposition") ?? "")?.[1];
+  saveFile(name ?? "download", await response.blob());
+}
+
+export function saveFile(name: string, content: Blob) {
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(content);
+  link.download = name;
+  link.click();
+  URL.revokeObjectURL(link.href);
 }
 
 /** Send a chosen file as the request body. */

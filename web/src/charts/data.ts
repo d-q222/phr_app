@@ -1,6 +1,6 @@
 // What the charts draw. Nothing here interprets a number.
 import type { HealthRecord, Value } from "../api/client";
-import { dayNumber, dayOf, formatDate } from "../format";
+import { clockOf, dayNumber, dayOf, formatDate } from "../format";
 
 export type Records = Record<string, HealthRecord[]>;
 
@@ -50,10 +50,7 @@ export function numberOf(value: Value | undefined): number | null {
 /** The wall clock as written. An offset is dropped, not applied, so a reading never changes day. */
 export function timeOf(value: Value | undefined): number | null {
   const day = dayOf(value);
-  if (!day) return null;
-  const clock = /^.{10}[T ](\d{2}:\d{2}(:\d{2})?)/.exec(String(value))?.[1];
-  const time = clock ? Date.parse(`${day}T${clock}Z`) : NaN;
-  return Number.isNaN(time) ? dayNumber(day) : time;
+  return day === null ? null : dayNumber(day) + clockOf(value);
 }
 
 const text = (value: Value | undefined) => String(value ?? "").trim();
@@ -153,7 +150,11 @@ export function monthlyCounts(records: Records): MonthCount[] {
 
 export type FirstLatest = { record: string; unit: string; first: Point; latest: Point; change: number | null; results: number };
 
-const round = (value: number) => Math.round(value * 100) / 100;
+/** Round no more coarsely than the readings were written, so a mean never leaves their range. */
+function roundLike(value: number, readings: number[], extra = 0): number {
+  const places = Math.max(2, ...readings.map((reading) => (String(reading).split(".")[1]?.length ?? 0) + extra));
+  return Number(value.toFixed(Math.min(places, 12)));
+}
 
 export function firstLatest(points: Point[]): FirstLatest[] {
   const names = [...new Set(points.map((point) => point.record))].sort();
@@ -168,7 +169,7 @@ export function firstLatest(points: Point[]): FirstLatest[] {
       unit: comparable ? latest.unit : "Mixed units",
       first,
       latest,
-      change: comparable ? round(latest.value - first.value) : null,
+      change: comparable ? roundLike(latest.value - first.value, [latest.value, first.value]) : null,
       results: group.length,
     };
   });
@@ -185,7 +186,7 @@ function periodStart(time: number, period: Period): number {
 }
 
 export function periodLabel(time: number, period: Period): string {
-  const date = new Date(time);
+  const date = new Date(periodStart(time, period)); // an axis mark can fall anywhere in its period
   const year = date.getUTCFullYear();
   const month = date.getUTCMonth();
   if (period === "year") return String(year);
@@ -208,7 +209,7 @@ export function valueRanges(points: Point[], period: Period): Range[] {
       start,
       minimum: Math.min(...values),
       maximum: Math.max(...values),
-      average: round(values.reduce((sum, value) => sum + value, 0) / values.length),
+      average: roundLike(values.reduce((sum, value) => sum + value, 0) / values.length, values, 1),
     }));
 }
 

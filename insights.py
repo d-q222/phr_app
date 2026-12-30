@@ -13,6 +13,7 @@ import ai_config
 import ai_safety
 import db
 import services
+from models import is_source_flagged
 
 DISCLAIMER = (
     "This report is for organization and education only. It is not a diagnosis or medical advice. "
@@ -213,7 +214,7 @@ def compact_context_for_ai(context: dict) -> dict:
     reminders = context.get("reminders", [])
 
     active_medications = [row for row in medications if row.get("status") == "Active"]
-    abnormal_labs = [row for row in labs if row.get("flag") in {"High", "Low", "Abnormal", "Critical"}]
+    abnormal_labs = [row for row in labs if is_source_flagged(row.get("flag"))]
     recent_cutoff = (date.today() - timedelta(days=30)).isoformat()
     recent_symptoms = [row for row in entries if row.get("entry_date", "") >= recent_cutoff]
     today = date.today().isoformat()
@@ -401,7 +402,7 @@ def generate_rule_based_insights(context: dict, focus_area: str | None = None) -
     active_med_count = len([m for m in medications if m.get("status") == "Active"])
     today = date.today().isoformat()
     overdue = [r for r in reminders if r.get("due_date", "") < today and r.get("status") not in {"Completed", "Dismissed"}]
-    abnormal = [lab for lab in labs if lab.get("flag") in {"High", "Low", "Abnormal", "Critical"}]
+    abnormal = [lab for lab in labs if is_source_flagged(lab.get("flag"))]
     missing_ranges = [lab for lab in labs if lab.get("reference_low") is None or lab.get("reference_high") is None]
     body_counts = Counter(e.get("body_system") or "Unspecified" for e in entries)
     recent_cutoff = (date.today() - timedelta(days=30)).isoformat()

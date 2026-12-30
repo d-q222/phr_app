@@ -19,6 +19,14 @@ BODY_SYSTEMS = [
 
 MEDICATION_STATUSES = ["Active", "Paused", "Completed", "Stopped", "Unknown"]
 LAB_FLAGS = ["Normal", "High", "Low", "Abnormal", "Critical", "Unknown"]
+_UNFLAGGED = {"", "normal", "n", "unknown", "negative", "not detected", "within range", "within normal range"}
+
+
+def is_source_flagged(flag: object) -> bool:
+    """Whether the source marked this result. One spelled its own way, such as "H", still counts."""
+    return str(flag or "").strip().lower() not in _UNFLAGGED
+
+
 REMINDER_STATUSES = ["Upcoming", "Completed", "Dismissed", "Overdue"]
 APPOINTMENT_STATUSES = ["Scheduled", "Completed", "Canceled", "Missed", "Needs Follow-Up"]
 # Who reported a tracked condition. Deliberately one flat list mixing specialty, care setting and

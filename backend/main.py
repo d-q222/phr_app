@@ -50,8 +50,9 @@ def health(request: Request) -> dict:
 
 
 @router.get("/people")
-def list_people(request: Request, db_path: DbPath) -> list[PersonOut]:
-    people = [_person_out(person, is_locked(request, person)) for person in everyone(db_path)]
+def list_people(request: Request, db_path: DbPath, in_use: bool = True) -> list[PersonOut]:
+    """Every profile. ``in_use=false`` only looks, so a page nobody is using does not hold a profile open."""
+    people = [_person_out(person, is_locked(request, person, in_use)) for person in everyone(db_path)]
     # By name, but a locked profile's place in that order would give its name away.
     return sorted(people, key=lambda person: (person.locked, person.id if person.locked else 0))
 

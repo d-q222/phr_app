@@ -28,7 +28,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List People */
+        /**
+         * List People
+         * @description Every profile. ``in_use=false`` only looks, so a page nobody is using does not hold a profile open.
+         */
         get: operations["list_people_api_people_get"];
         put?: never;
         /** Create Person */
@@ -642,6 +645,10 @@ export interface components {
             due_soon_reminders: {
                 [key: string]: string | number | null;
             }[];
+            /** Undated Reminders */
+            undated_reminders: {
+                [key: string]: string | number | null;
+            }[];
             /** Wearable Summary */
             wearable_summary: {
                 [key: string]: string | number | null;
@@ -938,7 +945,9 @@ export interface operations {
     };
     list_people_api_people_get: {
         parameters: {
-            query?: never;
+            query?: {
+                in_use?: boolean;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -952,6 +961,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PersonOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

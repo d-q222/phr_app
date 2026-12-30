@@ -3,8 +3,8 @@ import { api, ApiError, send, type Field, type Person, type Problem } from "../a
 import { formatDate } from "../format";
 import { useApp } from "../people";
 import { hrefFor } from "../route";
-import { Dialog, messageOf, Notice, PageTitle } from "../ui";
-import { FieldInput } from "./RecordForm";
+import { Dialog, messageOf, Notice, PageTitle, useIsShown } from "../ui";
+import { FieldInput, unfinishedDates } from "./RecordForm";
 import "./app-pages.css";
 
 const field = (name: string, label: string, kind: Field["kind"] = "text", required = false): Field => ({ name, label, kind, required, options: [], starts_today: false });
@@ -26,6 +26,8 @@ function problemsOf(error: unknown): Problem[] {
 function useSubmit(onDone: () => void) {
   const [problems, setProblems] = useState<Problem[]>([]);
   const [busy, setBusy] = useState(false);
+  const isShown = useIsShown();
+  const { announce } = useApp();
   async function submit(action: () => Promise<unknown>) {
     setBusy(true);
     setProblems([]);
@@ -33,6 +35,7 @@ function useSubmit(onDone: () => void) {
       await action();
       onDone();
     } catch (error) {
+      if (!isShown()) return announce(<Notice tone="problem">A change was not saved. {messageOf(error)}</Notice>);
       setProblems(problemsOf(error));
       setBusy(false);
     }
@@ -45,13 +48,15 @@ function useSubmit(onDone: () => void) {
 function PersonForm({ person, onDone, onCancel }: { person: Person | null; onDone: (message: string) => void; onCancel?: () => void }) {
   const [original] = useState(() => Object.fromEntries(FIELDS.map((item) => [item.name, person?.[item.name as Key] ?? ""])) as Record<Key, string>);
   const [form, setForm] = useState(original);
-  const { busy, submit, notice, problemFor } = useSubmit(() => {
+  const { busy, submit, setProblems, notice, problemFor } = useSubmit(() => {
     onDone(person ? "Changes saved." : `${form.name} added.`);
     if (!person) setForm(original);
   });
 
-  function save(event: FormEvent) {
+  function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    const unfinished = unfinishedDates(event.currentTarget);
+    if (unfinished.length) return setProblems(unfinished);
     const changed = Object.fromEntries(
       Object.entries(form).filter(([name, value]) => value !== original[name as Key]).map(([name, value]) => [name, value || null]),
     );
@@ -97,7 +102,7 @@ function PasswordForm({ person, onDone, onCancel }: { person: Person; onDone: (m
   const [password, setPassword] = useState("");
   const [again, setAgain] = useState("");
   const [hint, setHint] = useState("");
-  const { busy, submit, setProblems, notice, problemFor } = useSubmit(() => onDone(`Password saved. ${person.name}'s profile is now locked.`));
+  const { busy, submit, setProblems, notice, problemFor } = useSubmit(() => onDone("Password saved. The profile is now locked."));
 
   function save(event: FormEvent) {
     event.preventDefault();
@@ -172,12 +177,14 @@ type Open = { kind: "add" } | { kind: "edit" | "password" | "remove-password" | 
 
 export function Family() {
   const { people, demo, reloadPeople } = useApp();
-  const [open, setOpen] = useState<Open | null>(null);
+  const [asked, setOpen] = useState<Open | null>(null);
+  // A dialog about someone holds their details, so it goes when they are locked or gone.
+  const open = asked && ("person" in asked ? people.some((person) => person.id === asked.person.id && !person.locked) : true) ? asked : null;
   const [notice, setNotice] = useState<{ tone: "good" | "problem"; text: string } | null>(null);
   const close = () => setOpen(null);
 
-  function done(text: string) {
-    close();
+  function done(text: string, form: Open | null = null) {
+    setOpen((current) => (current === form ? null : current)); // another may have been opened since
     setNotice({ tone: "good", text });
     reloadPeople();
   }
@@ -185,7 +192,7 @@ export function Family() {
   async function lock(person: Person) {
     try {
       await send(api.POST("/api/people/{person_id}/lock", { params: { path: { person_id: person.id } } }));
-      done(`${person.name}'s profile is locked.`);
+      done("The profile is locked.");
     } catch (error) {
       setNotice({ tone: "problem", text: messageOf(error) });
     }
@@ -246,17 +253,17 @@ export function Family() {
       </ul>
       {open?.kind === "add" && (
         <Dialog title="Add a profile" onClose={close}>
-          <PersonForm person={null} onDone={done} onCancel={close} />
+          <PersonForm person={null} onDone={(text) => done(text, open)} onCancel={close} />
         </Dialog>
       )}
       {open?.kind === "edit" && (
         <Dialog title={`Edit ${open.person.name}`} onClose={close}>
-          <PersonForm person={open.person} onDone={done} onCancel={close} />
+          <PersonForm person={open.person} onDone={(text) => done(text, open)} onCancel={close} />
         </Dialog>
       )}
       {open?.kind === "password" && (
         <Dialog title={`Password for ${open.person.name}`} onClose={close}>
-          <PasswordForm person={open.person} onDone={done} onCancel={close} />
+          <PasswordForm person={open.person} onDone={(text) => done(text, open)} onCancel={close} />
         </Dialog>
       )}
       {open?.kind === "remove-password" && (
@@ -265,7 +272,7 @@ export function Family() {
             yes="Remove password"
             no="Keep password"
             action={() => send(api.DELETE("/api/people/{person_id}/password", path(open.person)))}
-            onDone={() => done(`Password removed for ${open.person.name}.`)}
+            onDone={() => done(`Password removed for ${open.person.name}.`, open)}
             onCancel={close}
           >
             <p>Anyone using this app will be able to read these records.</p>
@@ -278,7 +285,7 @@ export function Family() {
             yes={`Delete ${open.person.name} and all records`}
             no="Keep profile"
             action={() => send(api.DELETE("/api/people/{person_id}", path(open.person)))}
-            onDone={() => done(`${open.person.name} and all their records were deleted.`)}
+            onDone={() => done(`${open.person.name} and all their records were deleted.`, open)}
             onCancel={close}
           >
             <p>This deletes {open.person.name}'s profile and all of their records. It cannot be undone.</p>

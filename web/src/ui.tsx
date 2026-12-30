@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { ApiError, type HealthRecord, type Value } from "./api/client";
+import { ApiError, UNEXPLAINED, type HealthRecord, type Value } from "./api/client";
 import { formatDate, isFlagged } from "./format";
 
 export type Loaded<T> = { data: T | null; error: string | null; reload: () => void };
@@ -25,8 +25,18 @@ export function useLoad<T>(load: () => Promise<T>, dependencies: unknown[]): Loa
   return { ...state, reload };
 }
 
+/** False once the component has left the screen. A reply that arrives then needs somewhere else to be said. */
+export function useIsShown(): () => boolean {
+  const shown = useRef(false);
+  useEffect(() => {
+    shown.current = true;
+    return () => void (shown.current = false);
+  }, []);
+  return useCallback(() => shown.current, []);
+}
+
 export function messageOf(error: unknown): string {
-  return error instanceof ApiError ? error.message : "Something went wrong. Nothing was changed.";
+  return error instanceof ApiError ? error.message : UNEXPLAINED;
 }
 
 /** Show what loaded, or say plainly that it did not. A failure must never look like an empty record. */
@@ -142,7 +152,13 @@ export function Dialog({ title, onClose, children }: { title: string; onClose: (
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const element = dialog.current;
+    const opener = document.activeElement;
     if (element && !element.open) element.showModal?.();
+    return () => {
+      // The browser gives focus back on Escape only. The button may be gone, along with its record.
+      const next = opener instanceof HTMLElement && opener !== document.body && opener.isConnected ? opener : document.getElementById("content");
+      if (document.activeElement === document.body || element?.contains(document.activeElement)) next?.focus();
+    };
   }, []);
   return (
     <dialog ref={dialog} aria-label={title} onClose={onClose}>

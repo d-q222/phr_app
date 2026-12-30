@@ -1,7 +1,7 @@
-import { useState } from "react";
-import { upload, type Person, type Schemas } from "../api/client";
+import { useState, type MouseEvent, type ReactNode } from "react";
+import { download, upload, type Person, type Schemas } from "../api/client";
 import { useApp } from "../people";
-import { Dialog, messageOf, Notice, PageTitle } from "../ui";
+import { Dialog, messageOf, Notice, PageTitle, useIsShown } from "../ui";
 import "./app-pages.css";
 
 const EVERYONE_LOCKED = "Unlock every locked profile first. This covers everyone's records.";
@@ -46,6 +46,7 @@ function Importer({ title, button, accept, path, replaceable, blocked }: Importe
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<Schemas["Imported"] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const isShown = useIsShown();
 
   async function run() {
     setConfirming(false);
@@ -55,7 +56,7 @@ function Importer({ title, button, accept, path, replaceable, blocked }: Importe
     try {
       const imported = await upload(replace ? `${path}?clear_existing=true` : path, file!);
       // This may replace or lock the open profile and take this page away, so the result goes above it.
-      if (replaceable) announce(<Outcome result={imported} />);
+      if (replaceable || !isShown()) announce(<Outcome result={imported} />);
       else setResult(imported);
       // A new input, so the same file cannot be imported twice by another click.
       setFile(null);
@@ -63,7 +64,8 @@ function Importer({ title, button, accept, path, replaceable, blocked }: Importe
       setRound(round + 1);
       reloadPeople();
     } catch (failure) {
-      setError(messageOf(failure));
+      if (isShown()) setError(messageOf(failure));
+      else announce(<Notice tone="problem">The import failed. {messageOf(failure)}</Notice>);
     }
     setBusy(false);
   }
@@ -91,9 +93,7 @@ function Importer({ title, button, accept, path, replaceable, blocked }: Importe
           <p>Every profile and all of their records in this app are deleted, then the file is imported. Anything not in the file is lost. It cannot be undone.</p>
           <p className="spaced">
             Export a backup first:{" "}
-            <a href="/api/export/backup" download>
-              Export JSON backup for everyone
-            </a>
+            <Download href="/api/export/backup">Export JSON backup for everyone</Download>
           </p>
           <div className="dialog-buttons">
             <button onClick={() => setConfirming(false)}>Keep my records</button>
@@ -107,6 +107,23 @@ function Importer({ title, button, accept, path, replaceable, blocked }: Importe
   );
 }
 
+function Download({ href, children }: { href: string; children: ReactNode }) {
+  const [error, setError] = useState<string | null>(null);
+  function save(event: MouseEvent) {
+    event.preventDefault();
+    setError(null);
+    download(href).catch((failure: unknown) => setError(messageOf(failure)));
+  }
+  return (
+    <>
+      <a href={href} download onClick={save}>
+        {children}
+      </a>
+      {error && <Notice tone="problem">Nothing was exported. {error}</Notice>}
+    </>
+  );
+}
+
 function Exports({ base, who }: { base: string; who: string }) {
   const links = [
     [`${base}/fhir?version=R4`, `Export FHIR R4 for ${who}`],
@@ -117,9 +134,7 @@ function Exports({ base, who }: { base: string; who: string }) {
     <ul className="downloads">
       {links.map(([href, label]) => (
         <li key={href}>
-          <a href={href} download>
-            {label}
-          </a>
+          <Download href={href!}>{label}</Download>
         </li>
       ))}
     </ul>

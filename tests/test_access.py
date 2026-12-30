@@ -113,6 +113,15 @@ def test_a_quiet_session_locks_itself(client, app_and_ids):
     assert is_locked(client, alice)
 
 
+def test_a_page_nobody_is_using_does_not_hold_a_profile_open(client, app_and_ids):
+    _, alice, _, clock = app_and_ids
+    unlock(client, alice)
+    for _ in range(access.IDLE_SECONDS // 60):
+        client.get("/api/people?in_use=false")
+        clock.now += 60
+    assert is_locked(client, alice)
+
+
 @pytest.mark.parametrize("jump", [access.LIFETIME_SECONDS, -60])
 def test_a_busy_session_still_ends_and_a_clock_set_back_locks(client, app_and_ids, jump):
     _, alice, _, clock = app_and_ids

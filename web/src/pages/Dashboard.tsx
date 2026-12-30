@@ -73,7 +73,13 @@ export function Dashboard({ person }: { person: Person }) {
                   <Table columns={REMINDERS} rows={data.due_soon_reminders} />
                 </>
               )}
-              {data.overdue_reminders.length + data.due_soon_reminders.length === 0 && <p className="quiet">None overdue or due soon.</p>}
+              {data.undated_reminders.length > 0 && (
+                <>
+                  <h3>Due date could not be read</h3>
+                  <Table columns={REMINDERS} rows={data.undated_reminders} />
+                </>
+              )}
+              {data.overdue_reminders.length + data.due_soon_reminders.length + data.undated_reminders.length === 0 && <p className="quiet">None overdue or due soon.</p>}
             </Section>
             <Section person={person} page="allergies" title="Allergies">
               <div className={data.allergies.length ? "allergy-list" : undefined}>

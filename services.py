@@ -5,6 +5,7 @@ from datetime import date
 from pathlib import Path
 
 import db
+from models import is_source_flagged
 
 
 def _parse_iso_date(value: object) -> date | None:
@@ -130,7 +131,7 @@ def abnormal_labs(person_id: int, db_path: Path | str | None = None) -> list[dic
     return [
         lab
         for lab in latest_labs(person_id, db_path=db_path)
-        if lab.get("flag") in {"High", "Low", "Abnormal", "Critical"}
+        if is_source_flagged(lab.get("flag"))
     ]
 
 
@@ -163,6 +164,12 @@ def overdue_reminders(person_id: int, db_path: Path | str | None = None) -> list
         if due_date and due_date < today:
             result.append(reminder)
     return result
+
+
+def undated_reminders(person_id: int, db_path: Path | str | None = None) -> list[dict]:
+    """Open reminders whose due date cannot be read, so nobody takes them for not being due."""
+    reminders = list_items("reminders", person_id, order_by="id", descending=False, db_path=db_path)
+    return [row for row in reminders if row.get("status") not in {"Completed", "Dismissed"} and not _parse_iso_date(row.get("due_date"))]
 
 
 def due_soon_reminders(person_id: int, db_path: Path | str | None = None) -> list[dict]:
@@ -370,7 +377,7 @@ def generate_emergency_snapshot(person_id: int, db_path: Path | str | None = Non
     person = get_person(person_id, db_path=db_path) or {}
     allergies = list_items("allergies", person_id, order_by="allergen", descending=False, db_path=db_path)
     meds = active_medications(person_id, db_path=db_path)
-    critical_labs = [lab for lab in latest_labs(person_id, db_path=db_path) if lab.get("flag") in {"Critical", "Abnormal", "High", "Low"}]
+    critical_labs = [lab for lab in latest_labs(person_id, db_path=db_path) if is_source_flagged(lab.get("flag"))]
     entries = recent_health_entries(person_id, limit=5, db_path=db_path)
     lines = [
         "# Emergency Snapshot",

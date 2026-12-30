@@ -28,18 +28,41 @@
     "/api/people": {
       "get": {
         "summary": "List People",
+        "description": "Every profile. ``in_use=false`` only looks, so a page nobody is using does not hold a profile open.",
         "operationId": "list_people_api_people_get",
+        "parameters": [
+          {
+            "name": "in_use",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": true,
+              "title": "In Use"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "Successful Response",
             "content": {
               "application/json": {
                 "schema": {
+                  "type": "array",
                   "items": {
                     "$ref": "#/components/schemas/PersonOut"
                   },
-                  "type": "array",
                   "title": "Response List People Api People Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
                 }
               }
             }
@@ -50,14 +73,14 @@
         "summary": "Create Person",
         "operationId": "create_person_api_people_post",
         "requestBody": {
+          "required": true,
           "content": {
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/PersonIn"
               }
             }
-          },
-          "required": true
+          }
         },
         "responses": {
           "201": {
@@ -2162,6 +2185,29 @@
             "type": "array",
             "title": "Due Soon Reminders"
           },
+          "undated_reminders": {
+            "items": {
+              "additionalProperties": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Undated Reminders"
+          },
           "wearable_summary": {
             "items": {
               "additionalProperties": {
@@ -2218,6 +2264,7 @@
           "upcoming_appointments",
           "overdue_reminders",
           "due_soon_reminders",
+          "undated_reminders",
           "wearable_summary",
           "conditions"
         ],
