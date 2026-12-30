@@ -1,0 +1,17 @@
+# Allowlist: nothing uploads unless it is named here. A deploy sends the working folder, and a
+# developer's folder holds a real data/phr.db that must never leave the machine.
+/*
+!/vercel.json
+!/pyproject.toml
+!/uv.lock
+!/.python-version
+!/backend
+!/web
+!/db.py
+!/schema.sql
+!/sample_test_data.json
+web/node_modules
+web/dist
+**/__pycache__
+**/*.db
+**/.env*

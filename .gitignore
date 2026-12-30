@@ -9,3 +9,6 @@ data/*.db
 .Rhistory
 *.pyc
 .claude/*.local.md
+node_modules/
+web/dist/
+.vercel/
