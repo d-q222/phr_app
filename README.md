@@ -64,7 +64,7 @@ streamlit run app.py
 ```
 
 The app creates `data/phr.db` on first run. When a newer version needs a different schema, it backs the
-file up to `data/backups/` first and swaps in the converted copy only after checking that every record
+file up to `data/backups/` first and keeps the converted version only after checking that every record
 survived. To go back, replace `data/phr.db` with the backup.
 
 ### Demo-Only Deployments
