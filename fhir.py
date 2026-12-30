@@ -53,29 +53,40 @@ def normalize_fhir_version(version: str) -> str:
 def export_bundle(version: str = "R4", person_id: int | None = None, db_path: Path | str | None = None) -> str:
     db_path = db.DB_PATH if db_path is None else db_path
     version = normalize_fhir_version(version)
-    if person_id is None:
-        people = services.list_people(db_path=db_path)
-    else:
-        people = [person] if (person := services.get_person(person_id, db_path=db_path)) else []
+    people = services.list_people(db_path=db_path) if person_id is None else [person] if (person := services.get_person(person_id, db_path=db_path)) else []
 
     entries = []
     for person in people:
         entries.append(_entry(_patient_resource(person)))
         current_person_id = int(person["id"])
-        for allergy in services.list_items("allergies", current_person_id, order_by="id", descending=False, db_path=db_path):
-            entries.append(_entry(_allergy_resource(allergy, version)))
-        for medication in services.list_items("medications", current_person_id, order_by="id", descending=False, db_path=db_path):
-            entries.append(_entry(_medication_statement_resource(medication, version)))
-        for lab in services.list_items("lab_results", current_person_id, order_by="id", descending=False, db_path=db_path):
-            entries.append(_entry(_lab_observation_resource(lab)))
-        for item in services.list_items("health_entries", current_person_id, order_by="id", descending=False, db_path=db_path):
-            entries.append(_entry(_health_entry_observation_resource(item)))
-        for appointment in services.list_items("appointments", current_person_id, order_by="id", descending=False, db_path=db_path):
-            entries.append(_entry(_appointment_resource(appointment, version)))
-        for reminder in services.list_items("reminders", current_person_id, order_by="id", descending=False, db_path=db_path):
-            entries.append(_entry(_task_resource(reminder)))
-        for wearable in services.list_items("wearable_records", current_person_id, order_by="id", descending=False, db_path=db_path):
-            entries.append(_entry(_wearable_observation_resource(wearable)))
+        entries.extend(
+            _entry(_allergy_resource(allergy, version))
+            for allergy in services.list_items("allergies", current_person_id, order_by="id", descending=False, db_path=db_path)
+        )
+        entries.extend(
+            _entry(_medication_statement_resource(medication, version))
+            for medication in services.list_items("medications", current_person_id, order_by="id", descending=False, db_path=db_path)
+        )
+        entries.extend(
+            _entry(_lab_observation_resource(lab))
+            for lab in services.list_items("lab_results", current_person_id, order_by="id", descending=False, db_path=db_path)
+        )
+        entries.extend(
+            _entry(_health_entry_observation_resource(item))
+            for item in services.list_items("health_entries", current_person_id, order_by="id", descending=False, db_path=db_path)
+        )
+        entries.extend(
+            _entry(_appointment_resource(appointment, version))
+            for appointment in services.list_items("appointments", current_person_id, order_by="id", descending=False, db_path=db_path)
+        )
+        entries.extend(
+            _entry(_task_resource(reminder))
+            for reminder in services.list_items("reminders", current_person_id, order_by="id", descending=False, db_path=db_path)
+        )
+        entries.extend(
+            _entry(_wearable_observation_resource(wearable))
+            for wearable in services.list_items("wearable_records", current_person_id, order_by="id", descending=False, db_path=db_path)
+        )
 
     bundle = {
         "resourceType": "Bundle",
@@ -154,8 +165,7 @@ def unrestorable_state(
             losses.append(table)
 
     people = db.list_records("people", db_path=db_path)
-    for column in sorted(_lossy_person_columns(people)):
-        losses.append(_PERSON_LOSS_DESCRIPTIONS.get(column, f"people.{column}"))
+    losses.extend(_PERSON_LOSS_DESCRIPTIONS.get(column, f"people.{column}") for column in sorted(_lossy_person_columns(people)))
 
     if bundle_people is not None and any(str(row["id"]) not in bundle_people for row in people):
         losses.append("profiles this bundle does not contain")
@@ -193,15 +203,13 @@ def import_bundle(payload_text: str, clear_existing: bool = False, db_path: Path
                 connection=connection,
             )
 
-        imported = {table: 0 for table in db.TABLES}
+        imported = dict.fromkeys(db.TABLES, 0)
         skipped = []
         patient_map: dict[str, int | None] = {}
 
         for patient in _patients(resources):
             resource = patient[-1]
-            person_id = services.create_person(
-                _person_from_patient(resource), db_path=db_path, connection=connection
-            )
+            person_id = services.create_person(_person_from_patient(resource), db_path=db_path, connection=connection)
             imported["people"] += 1
             for key in set().union(*map(_reference_keys, patient)):
                 patient_map[key] = None if key in patient_map else person_id
@@ -670,23 +678,6 @@ def _person_from_patient(resource: dict) -> dict:
     }
 
 
-def _local_record_from_resource(resource: dict) -> tuple[str | None, dict]:
-    resource_type = resource.get("resourceType")
-    if resource_type == "AllergyIntolerance":
-        return "allergies", _allergy_from_resource(resource)
-    if resource_type == "MedicationStatement":
-        return "medications", _medication_from_resource(resource)
-    if resource_type == "Observation":
-        return _observation_from_resource(resource)
-    if resource_type == "Appointment":
-        return "appointments", _appointment_from_resource(resource)
-    if resource_type == "Task":
-        return "reminders", _task_from_resource(resource)
-    if resource_type == "Condition":
-        return "conditions", _condition_from_resource(resource)
-    return None, {}
-
-
 UNIMPORTABLE_CONDITION_STATUSES = {
     "refuted": "the source states this condition was ruled out",
     "entered-in-error": "the source has retracted this record",
@@ -812,7 +803,9 @@ def _lab_from_observation(resource: dict) -> dict:
     return {
         "test_name": _text_from_codeable(resource.get("code")) or "Unknown test",
         "result_value": resource.get("valueString") or (str(quantity.get("value")) if quantity.get("value") is not None else None),
-        "numeric_value": normalize_optional_number(quantity["value"]) if quantity.get("value") is not None else _extension_value(resource, LAB_NUMBER_EXTENSION_URL),
+        "numeric_value": normalize_optional_number(quantity["value"])
+        if quantity.get("value") is not None
+        else _extension_value(resource, LAB_NUMBER_EXTENSION_URL),
         "unit": quantity.get("unit") or _extension_value(resource, LAB_UNIT_EXTENSION_URL),
         "reference_low": normalize_optional_number(low) if low is not None else None,
         "reference_high": normalize_optional_number(high) if high is not None else None,
@@ -942,3 +935,18 @@ def _strip_empty(value):
                 result.append(stripped)
         return result
     return value
+
+
+READERS = {
+    "AllergyIntolerance": lambda resource: ("allergies", _allergy_from_resource(resource)),
+    "MedicationStatement": lambda resource: ("medications", _medication_from_resource(resource)),
+    "Observation": _observation_from_resource,
+    "Appointment": lambda resource: ("appointments", _appointment_from_resource(resource)),
+    "Task": lambda resource: ("reminders", _task_from_resource(resource)),
+    "Condition": lambda resource: ("conditions", _condition_from_resource(resource)),
+}
+
+
+def _local_record_from_resource(resource: dict) -> tuple[str | None, dict]:
+    read = READERS.get(str(resource.get("resourceType")))
+    return read(resource) if read else (None, {})

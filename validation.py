@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 import re
 from datetime import date
 from math import isfinite
@@ -61,7 +62,7 @@ def parse_plain_decimal(value: object) -> float | None:
     return parsed if isfinite(parsed) else None
 
 
-_CHANGES_A_NUMBER = re.compile(r"[<>\u2264\u2265~-]|\b(?:less|lower|below|under|above|over|greater|higher|more|not|least|most|about|approx)", re.I)
+_CHANGES_A_NUMBER = re.compile(r"[<>\u2264\u2265~-]|\b(?:less|lower|below|under|above|over|greater|higher|more|not|least|most|about|approx)", re.IGNORECASE)
 
 
 def number_after_edit(written: object, number: float | None) -> float | None:
@@ -78,9 +79,9 @@ def valid_severity(value: object) -> list[str]:
         return []
     try:
         severity = float(value)
-        if isinstance(value, bool) or not severity.is_integer():
-            raise ValueError
     except (TypeError, ValueError, OverflowError):
+        severity = math.nan
+    if isinstance(value, bool) or not severity.is_integer():
         return ["Severity must be a whole number from 1 to 10."]
     if severity < 1 or severity > 10:
         return ["Severity must be between 1 and 10."]

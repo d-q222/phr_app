@@ -60,10 +60,7 @@ class DatabaseBusyError(RuntimeError):
 
 _TABLE = {model.__tablename__: model.__table__ for model in MODELS}
 TABLES = list(_TABLE)
-TABLE_COLUMNS = {
-    name: [column.name for column in table.columns if column.name not in {"id", "unreadable_values"}]
-    for name, table in _TABLE.items()
-}
+TABLE_COLUMNS = {name: [column.name for column in table.columns if column.name not in {"id", "unreadable_values"}] for name, table in _TABLE.items()}
 
 
 def _rule(column) -> typed_values.Rule | None:
@@ -78,10 +75,7 @@ REQUIRED = {
     | {"profile_password_enabled"}
     for name, table in _TABLE.items()
 }
-RULES = {
-    name: {column.name: rule for column in table.columns if (rule := _rule(column)) is not None}
-    for name, table in _TABLE.items()
-}
+RULES = {name: {column.name: rule for column in table.columns if (rule := _rule(column)) is not None} for name, table in _TABLE.items()}
 
 
 def is_url(db_path: Path | str) -> bool:
@@ -98,9 +92,7 @@ def _engine(target: str) -> Engine:
         return create_engine(target, poolclass=NullPool)
 
     def connect() -> sqlite3.Connection:
-        connection = sqlite3.connect(
-            target, timeout=DATABASE_BUSY_TIMEOUT_MS / 1_000, uri=target.startswith("file:"), check_same_thread=False
-        )
+        connection = sqlite3.connect(target, timeout=DATABASE_BUSY_TIMEOUT_MS / 1_000, uri=target.startswith("file:"), check_same_thread=False)
         connection.text_factory = typed_values.readable
         return connection
 
@@ -121,9 +113,7 @@ def _native_errors() -> Iterator[None]:
         original = exc.orig if isinstance(exc, DBAPIError) else exc
         code = (getattr(original, "sqlite_errorcode", 0) or 0) & 0xFF
         if code in {sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED} or getattr(original, "sqlstate", "") == "55P03":
-            raise DatabaseBusyError(
-                "The health record database is busy. Wait a moment and try again."
-            ) from original
+            raise DatabaseBusyError("The health record database is busy. Wait a moment and try again.") from original
         if isinstance(exc, (IntegrityError, DataError)) or isinstance(original, sqlite3.IntegrityError):
             raise RecordRejected(str(original)) from original
         raise original from None
@@ -267,9 +257,8 @@ def create_record(
     stamp = now_iso()
     stamps = {key: stamp for key in ("created_at", "updated_at") if key in TABLE_COLUMNS[table]}
     values, set_aside = _storable(table, stamps | {key: value for key, value in data.items() if key != "id"})
-    connection_context = nullcontext(connection) if connection is not None else _write_connection(db_path)
-    with connection_context as connection:
-        return _insert(connection, table, values, set_aside)
+    with nullcontext(connection) if connection is not None else _write_connection(db_path) as writer:
+        return _insert(writer, table, values, set_aside)
 
 
 def _mutation_scope(table: str, record_id: int, person_id: int | None) -> list:
@@ -359,10 +348,7 @@ def _filter(table: str, key: str, value: object):
     if RULES[table].get(name) == typed_values.DATE:
         value = typed_values.as_shown({name: value}, RULES[table])[name]
     stored = typed_values.split({name: value}, RULES[table])[0][name]
-    if stored is not None:
-        condition = compare(column, stored)
-    else:
-        condition = true() if RULES[table].get(name) in (typed_values.DATE, typed_values.TIMESTAMP) else false()
+    condition = compare(column, stored) if stored is not None else true() if RULES[table].get(name) in (typed_values.DATE, typed_values.TIMESTAMP) else false()
 
     def test(written: object) -> bool:
         if kind and name != "timestamp" and stored is not None and RULES[table].get(name) == typed_values.DATE and dayless(written):
@@ -399,10 +385,7 @@ def list_records(
                 tests[key] = test
                 condition = or_(condition, source.c.unreadable_values.is_not(None))
             query = query.where(condition)
-    if descending:
-        query = query.order_by(order.desc().nulls_last(), source.c.id.desc())
-    else:
-        query = query.order_by(order.asc().nulls_first(), source.c.id.asc())
+    query = query.order_by(order.desc().nulls_last(), source.c.id.desc()) if descending else query.order_by(order.asc().nulls_first(), source.c.id.asc())
     with get_connection(db_path) as connection:
         stored = connection.execute(query).mappings().all()
     set_aside = {row["id"]: typed_values.unpack(row["unreadable_values"]) for row in stored if row["unreadable_values"]}
@@ -556,12 +539,11 @@ def import_all_tables(
         raise ValueError("Backup payload tables must be a JSON object.")
     _require_access(None)
 
-    connection_context = nullcontext(connection) if connection is not None else _write_connection(db_path)
-    with connection_context as connection:
+    with nullcontext(connection) if connection is not None else _write_connection(db_path) as writer:
         if clear_existing:
             for table in reversed(TABLES):
-                connection.execute(delete(_TABLE[table]))
-        restore = _Restore(connection, payload)
+                writer.execute(delete(_TABLE[table]))
+        restore = _Restore(writer, payload)
         for table in TABLES:
             rows = payload.get(table, [])
             if not isinstance(rows, list):

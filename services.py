@@ -59,9 +59,7 @@ def create_item(table: str, person_id: int, data: dict, db_path: Path | str | No
     return db.create_record(table, data, db_path=db_path, connection=connection)
 
 
-def update_item(
-    table: str, *, person_id: int, record_id: int, data: dict, db_path: Path | str | None = None
-) -> None:
+def update_item(table: str, *, person_id: int, record_id: int, data: dict, db_path: Path | str | None = None) -> None:
     db_path = db.DB_PATH if db_path is None else db_path
     if person_id is None:
         raise ValueError("person_id is required")
@@ -70,9 +68,7 @@ def update_item(
     db.update_record(table, record_id, data, db_path=db_path, person_id=person_id)
 
 
-def delete_item(
-    table: str, *, person_id: int, record_id: int, db_path: Path | str | None = None
-) -> None:
+def delete_item(table: str, *, person_id: int, record_id: int, db_path: Path | str | None = None) -> None:
     db_path = db.DB_PATH if db_path is None else db_path
     if person_id is None:
         raise ValueError("person_id is required")
@@ -122,11 +118,7 @@ def latest_labs(person_id: int, db_path: Path | str | None = None) -> list[dict]
 
 def abnormal_labs(person_id: int, db_path: Path | str | None = None) -> list[dict]:
     db_path = db.DB_PATH if db_path is None else db_path
-    return [
-        lab
-        for lab in latest_labs(person_id, db_path=db_path)
-        if is_source_flagged(lab.get("flag"))
-    ]
+    return [lab for lab in latest_labs(person_id, db_path=db_path) if is_source_flagged(lab.get("flag"))]
 
 
 def recent_health_entries(person_id: int, limit: int = 5, db_path: Path | str | None = None) -> list[dict]:
@@ -346,7 +338,10 @@ def generate_provider_summary(
     if include_labs:
         lines += ["", "## Recent Labs"]
         labs = _as_markdown(filter_labs(person_id, start_date, end_date, db_path=db_path))[:20]
-        lines += [f"- {lab['lab_date']}: {lab['test_name']} {lab.get('result_value') or lab.get('numeric_value') or ''} {lab.get('unit') or ''} [{lab.get('flag') or 'Not flagged'}]".strip() for lab in labs] or ["None recorded."]
+        lines += [
+            f"- {lab['lab_date']}: {lab['test_name']} {lab.get('result_value') or lab.get('numeric_value') or ''} {lab.get('unit') or ''} [{lab.get('flag') or 'Not flagged'}]".strip()
+            for lab in labs
+        ] or ["None recorded."]
     lines += ["", "## Upcoming Appointments"]
     appointments = _as_markdown(upcoming_appointments(person_id, db_path=db_path))[:10]
     lines += [f"- {a['appointment_date']}: {a['title']} with {a.get('provider') or 'provider not recorded'}" for a in appointments] or ["None recorded."]
@@ -385,5 +380,8 @@ def generate_emergency_snapshot(person_id: int, db_path: Path | str | None = Non
     lines += ["", "## Key Health Notes"]
     lines += [f"- {e['entry_date']}: {e['title']}" for e in entries] or ["None recorded."]
     lines += ["", "## Recent Critical/Abnormal Labs"]
-    lines += [f"- {lab['lab_date']}: {lab['test_name']} {lab.get('result_value') or lab.get('numeric_value') or ''} {lab.get('unit') or ''} [{lab.get('flag')}]".strip() for lab in critical_labs] or ["None recorded."]
+    lines += [
+        f"- {lab['lab_date']}: {lab['test_name']} {lab.get('result_value') or lab.get('numeric_value') or ''} {lab.get('unit') or ''} [{lab.get('flag')}]".strip()
+        for lab in critical_labs
+    ] or ["None recorded."]
     return "\n".join(lines)

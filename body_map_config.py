@@ -182,12 +182,8 @@ BODY_PARTS: Mapping[BodyPartId, BodyPartDefinition] = MappingProxyType(
 BODY_PART_TO_SYSTEMS: Mapping[BodyPartId, BodyPartDefinition] = BODY_PARTS
 
 
-def _relationships(
-    primary: tuple[str, ...], secondary: tuple[str, ...] = ()
-) -> tuple[MappingRelationship, ...]:
-    return tuple(MappingRelationship(item, "primary") for item in primary) + tuple(
-        MappingRelationship(item, "secondary") for item in secondary
-    )
+def _relationships(primary: tuple[str, ...], secondary: tuple[str, ...] = ()) -> tuple[MappingRelationship, ...]:
+    return tuple(MappingRelationship(item, "primary") for item in primary) + tuple(MappingRelationship(item, "secondary") for item in secondary)
 
 
 _DEFAULT_MAPPING_DEFINITIONS = (
@@ -359,9 +355,7 @@ def build_record_mapping_registry(
 
 
 validate_body_map_definitions()
-DEFAULT_RECORD_MAPPINGS, DEFAULT_RECORD_MAPPING_ALIASES = build_record_mapping_registry(
-    _DEFAULT_MAPPING_DEFINITIONS
-)
+DEFAULT_RECORD_MAPPINGS, DEFAULT_RECORD_MAPPING_ALIASES = build_record_mapping_registry(_DEFAULT_MAPPING_DEFINITIONS)
 
 
 def get_default_record_mapping(record_name: str) -> RecordBodyMapping | None:

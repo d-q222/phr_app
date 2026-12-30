@@ -1,12 +1,8 @@
 from __future__ import annotations
 
-import sys
 from dataclasses import replace
-from pathlib import Path
 
 import pytest
-
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import body_map_summary
 import db
@@ -56,14 +52,36 @@ def test_a_filled_numeric_value_survives_a_round_trip_through_storage(app_db):
 
 PARSES = ["5.6", "5", "-2.3", "  5.6  ", "0", ".5", "5.", "+7", "0.0"]
 REJECTED = [
-    "<0.01", ">1000", "<=5", ">=5",
-    "5.6-7.2", "5.6/7.2",
-    "nan", "inf", "-inf", "infinity", "Infinity", "NaN",
-    "5.6 mg/dL", "5.6%", "5.6mg",
-    "1,234.5", "5,6",
-    "５.６", "٥.٦", "１２３",
-    "1_0", "1_000.5",
-    "Positive", "Not detected", "Negative", "", "   ", "--5", "5..6", "+-5",
+    "<0.01",
+    ">1000",
+    "<=5",
+    ">=5",
+    "5.6-7.2",
+    "5.6/7.2",
+    "nan",
+    "inf",
+    "-inf",
+    "infinity",
+    "Infinity",
+    "NaN",
+    "5.6 mg/dL",
+    "5.6%",
+    "5.6mg",
+    "1,234.5",
+    "5,6",
+    "５.６",
+    "٥.٦",
+    "１２３",
+    "1_0",
+    "1_000.5",
+    "Positive",
+    "Not detected",
+    "Negative",
+    "",
+    "   ",
+    "--5",
+    "5..6",
+    "+-5",
 ]
 
 
@@ -146,11 +164,7 @@ def test_csv_import_does_not_let_pandas_round_a_result_before_the_parser_sees_it
     import imports_exports
 
     person_id = _person(app_db)
-    csv = (
-        "test_name,result_value,numeric_value,unit,flag,lab_date\n"
-        "Trace,0.000000000000000001,,mg/dL,Normal,2026-01-05\n"
-        "TSH,5.6,,mIU/L,Normal,2026-01-06\n"
-    )
+    csv = "test_name,result_value,numeric_value,unit,flag,lab_date\nTrace,0.000000000000000001,,mg/dL,Normal,2026-01-05\nTSH,5.6,,mIU/L,Normal,2026-01-06\n"
 
     result = imports_exports.import_labs_csv(io.StringIO(csv), person_id, db_path=app_db)
 
@@ -167,11 +181,7 @@ def test_csv_import_refuses_exponent_notation_exactly_as_the_form_does(app_db):
     import imports_exports
 
     person_id = _person(app_db)
-    csv = (
-        "test_name,result_value,numeric_value,unit,flag,lab_date\n"
-        "Exp,1e-3,,mg/dL,Normal,2026-01-05\n"
-        "TSH,5.6,,mIU/L,Normal,2026-01-06\n"
-    )
+    csv = "test_name,result_value,numeric_value,unit,flag,lab_date\nExp,1e-3,,mg/dL,Normal,2026-01-05\nTSH,5.6,,mIU/L,Normal,2026-01-06\n"
 
     result = imports_exports.import_labs_csv(io.StringIO(csv), person_id, db_path=app_db)
 
@@ -189,16 +199,28 @@ def test_a_written_zero_fills_the_numeric_field_rather_than_reading_as_absent():
 
 def test_workflow_status_vocabularies_cannot_be_mistaken_for_clinical_flags():
     base = NormalizedBodyRecord(
-        record_id=1, person_id=1, source_table="medications", record_type="medication",
-        name="X", display_name="X", date="2026-01-05", value=None, unit=None,
-        status_flag=None, reference_range=None, body_parts=("heart",), body_systems=("cardiovascular",),
-        relevance_type="medication", relationship_strength="primary", mapping_source="stored",
-        mapping_confidence="high", summary_text=None, raw_record={},
+        record_id=1,
+        person_id=1,
+        source_table="medications",
+        record_type="medication",
+        name="X",
+        display_name="X",
+        date="2026-01-05",
+        value=None,
+        unit=None,
+        status_flag=None,
+        reference_range=None,
+        body_parts=("heart",),
+        body_systems=("cardiovascular",),
+        relevance_type="medication",
+        relationship_strength="primary",
+        mapping_source="stored",
+        mapping_confidence="high",
+        summary_text=None,
+        raw_record={},
     )
     misread = {
-        token
-        for token in set(MEDICATION_STATUSES) | set(APPOINTMENT_STATUSES)
-        if body_map_summary._flag(replace(base, status_flag=token))[0] is not None
+        token for token in set(MEDICATION_STATUSES) | set(APPOINTMENT_STATUSES) if body_map_summary._flag(replace(base, status_flag=token))[0] is not None
     }
 
     assert not misread, f"workflow status {sorted(misread)} is being read as a clinical flag"
@@ -210,11 +232,7 @@ def test_csv_import_keeps_a_written_result_that_pandas_reads_as_missing(app_db):
     import imports_exports
 
     person_id = _person(app_db)
-    csv = (
-        "test_name,result_value,numeric_value,unit,flag,lab_date\n"
-        "NotApplicable,NA,,mg/dL,Normal,2026-01-05\n"
-        "NullResult,NULL,,mg/dL,Normal,2026-01-06\n"
-    )
+    csv = "test_name,result_value,numeric_value,unit,flag,lab_date\nNotApplicable,NA,,mg/dL,Normal,2026-01-05\nNullResult,NULL,,mg/dL,Normal,2026-01-06\n"
 
     result = imports_exports.import_labs_csv(io.StringIO(csv), person_id, db_path=app_db)
 
@@ -232,11 +250,7 @@ def test_csv_import_still_accepts_na_in_the_coded_and_numeric_columns(app_db):
     import imports_exports
 
     person_id = _person(app_db)
-    csv = (
-        "test_name,result_value,numeric_value,unit,flag,lab_date\n"
-        "TSH,5.6,,mIU/L,NA,2026-01-05\n"
-        "LDL,120,NA,mg/dL,NULL,2026-01-06\n"
-    )
+    csv = "test_name,result_value,numeric_value,unit,flag,lab_date\nTSH,5.6,,mIU/L,NA,2026-01-05\nLDL,120,NA,mg/dL,NULL,2026-01-06\n"
 
     result = imports_exports.import_labs_csv(io.StringIO(csv), person_id, db_path=app_db)
 
@@ -346,8 +360,7 @@ def test_a_whitespace_padded_na_token_is_kept_verbatim(app_db, field):
     import imports_exports
 
     person_id = _person(app_db)
-    columns = {"test_name": "TSH", "result_value": "5.6", "numeric_value": "", "unit": "mIU/L",
-               "flag": "Normal", "lab_date": "2026-01-05"}
+    columns = {"test_name": "TSH", "result_value": "5.6", "numeric_value": "", "unit": "mIU/L", "flag": "Normal", "lab_date": "2026-01-05"}
     columns[field] = " NA "
     header = ",".join(columns)
     csv = f"{header}\n" + ",".join(f'"{value}"' for value in columns.values()) + "\n"

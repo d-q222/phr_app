@@ -39,9 +39,7 @@ class Sessions:
     def _live(self, token: str | None, in_use: bool = True) -> _Session | None:
         now = self._clock()
         self._sessions = {
-            key: session
-            for key, session in self._sessions.items()
-            if 0 <= now - session.seen < IDLE_SECONDS and 0 <= now - session.started < LIFETIME_SECONDS
+            key: session for key, session in self._sessions.items() if 0 <= now - session.seen < IDLE_SECONDS and 0 <= now - session.started < LIFETIME_SECONDS
         }
         session = self._sessions.get(token or "")
         if session and in_use:

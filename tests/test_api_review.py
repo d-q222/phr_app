@@ -9,7 +9,7 @@ import db
 import imports_exports
 import services
 import validation
-from tests.test_records_api import VALID, home, url
+from tests.test_records_api import VALID, url
 
 PATIENT = {"resourceType": "Patient", "id": "p1", "name": [{"text": "Pat"}]}
 
@@ -121,7 +121,7 @@ def test_a_lock_set_while_a_file_is_arriving_still_counts(home, route):
 
 
 def test_a_locked_names_place_in_the_list_says_nothing(home):
-    client, alice, bob, _ = home
+    client, alice, _bob, _ = home
     client.put(f"/api/people/{alice}/password", json={"password": "secret"})
     client.post("/api/people", json={"name": "AAA"})
     client.post("/api/people", json={"name": "zzz"})
@@ -150,8 +150,12 @@ def test_a_medication_without_a_status_stays_on_the_active_list(home):
 @pytest.mark.parametrize(
     ("table", "wrong"),
     [
-        ("health_entries", '"severity": 5.9'), ("health_entries", '"severity": 1e999'), ("health_entries", '"severity": true'),
-        ("wearable_records", '"value": true'), ("wearable_records", '"value": "inf"'), ("wearable_records", '"value": 1' + "0" * 400),
+        ("health_entries", '"severity": 5.9'),
+        ("health_entries", '"severity": 1e999'),
+        ("health_entries", '"severity": true'),
+        ("wearable_records", '"value": true'),
+        ("wearable_records", '"value": "inf"'),
+        ("wearable_records", '"value": 1' + "0" * 400),
         ("allergies", r'"allergen": "\ud800"'),
     ],
 )
@@ -162,7 +166,7 @@ def test_a_number_or_text_that_cannot_be_kept_is_refused(home, table, wrong):
 
 
 def test_malformed_requests_are_explained(home):
-    client, alice, _, _ = home
+    client, _alice, _, _ = home
     assert client.get(f"/api/people/{2**70}").status_code == 422
     for body in ('{"name": NaN}', r'{"name": "\ud800"}'):
         assert client.post("/api/people", content=body, headers={"content-type": "application/json"}).status_code == 422
@@ -266,7 +270,13 @@ def test_two_servers_patients_with_one_id_stay_apart(home):
 
 @pytest.mark.parametrize(
     ("actor", "kept"),
-    [({"display": "Dr. Lee"}, 1), ({"reference": "Practitioner/9"}, 1), ({"reference": "Patient/other"}, 0), ({"display": "Sam", "type": "Patient"}, 0), ({"reference": "urn:uuid:unknown"}, 0)],
+    [
+        ({"display": "Dr. Lee"}, 1),
+        ({"reference": "Practitioner/9"}, 1),
+        ({"reference": "Patient/other"}, 0),
+        ({"display": "Sam", "type": "Patient"}, 0),
+        ({"reference": "urn:uuid:unknown"}, 0),
+    ],
 )
 def test_a_doctor_on_an_appointment_is_not_another_patient(home, actor, kept):
     client, _, _, _ = home
@@ -277,7 +287,9 @@ def test_a_doctor_on_an_appointment_is_not_another_patient(home, actor, kept):
 @pytest.mark.parametrize(("written", "number"), [("1,200", 1200.0), ("5.6 (fasting)", 5.6), ("<0.01", 0.01), ("Positive", None)])
 def test_a_written_result_keeps_its_unit_and_number_through_fhir(home, tmp_path, written, number):
     client, alice, _, db_path = home
-    services.create_item("lab_results", alice, {"test_name": "Odd", "result_value": written, "numeric_value": number, "unit": "mg/dL", "lab_date": "2026-01-01"}, db_path=db_path)
+    services.create_item(
+        "lab_results", alice, {"test_name": "Odd", "result_value": written, "numeric_value": number, "unit": "mg/dL", "lab_date": "2026-01-01"}, db_path=db_path
+    )
     other = tmp_path / "other.db"
     db.init_db(other)
     imports_exports.import_fhir_bundle(client.get(f"/api/people/{alice}/export/fhir").text, db_path=other)
@@ -288,7 +300,13 @@ def test_a_written_result_keeps_its_unit_and_number_through_fhir(home, tmp_path,
 @pytest.mark.sqlite_only
 def test_a_critical_result_is_found_whatever_its_date_or_flag_looks_like(home):
     client, alice, _, db_path = home
-    labs = [("K", "Normal", "sometime last year"), ("K", "Critical", "2026-05-01"), ("Na", "Normal", "2025-01-01"), ("Na", "HH", "04/28/2026"), ("Na", "Critical", "April 2026")]
+    labs = [
+        ("K", "Normal", "sometime last year"),
+        ("K", "Critical", "2026-05-01"),
+        ("Na", "Normal", "2025-01-01"),
+        ("Na", "HH", "04/28/2026"),
+        ("Na", "Critical", "April 2026"),
+    ]
     for name, flag, day in labs:
         services.create_item("lab_results", alice, {"test_name": name, "flag": flag, "lab_date": day}, db_path=db_path)
     snapshot = client.get(f"/api/people/{alice}/emergency-snapshot").text
@@ -312,7 +330,10 @@ def test_blanking_a_status_does_not_restart_a_medication(home):
     assert "Warfarin" not in client.get(f"/api/people/{alice}/emergency-snapshot").text
 
 
-@pytest.mark.parametrize(("before", "after", "number"), [("5.6", "5.6 (fasting)", 5.6), ("1200", "1,200", 1200), ("5.6", "<5.6", None), ("5.6", "7.2", 7.2), ("5.6", "5.6-7.2", None)])
+@pytest.mark.parametrize(
+    ("before", "after", "number"),
+    [("5.6", "5.6 (fasting)", 5.6), ("1200", "1,200", 1200), ("5.6", "<5.6", None), ("5.6", "7.2", 7.2), ("5.6", "5.6-7.2", None)],
+)
 def test_a_correction_keeps_the_number_only_where_it_still_holds(home, before, after, number):
     client, alice, _, _ = home
     made = client.post(url(alice, "lab_results"), json=VALID["lab_results"] | {"result_value": before, "numeric_value": float(before)}).json()
@@ -322,8 +343,15 @@ def test_a_correction_keeps_the_number_only_where_it_still_holds(home, before, a
 @pytest.mark.parametrize(("code", "flag"), [("H", "High"), ("LL", "Critical"), ("N", "Normal")])
 def test_the_standard_flag_codes_are_understood(home, code, flag):
     client, _, _, db_path = home
-    lab = {"resourceType": "Observation", "code": {"text": "Potassium"}, "effectiveDateTime": "2026-01-01", "valueQuantity": {"value": 6.2},
-           "category": [{"coding": [{"code": "laboratory"}]}], "interpretation": [{"coding": [{"code": code}]}], "subject": {"reference": "Patient/7"}}
+    lab = {
+        "resourceType": "Observation",
+        "code": {"text": "Potassium"},
+        "effectiveDateTime": "2026-01-01",
+        "valueQuantity": {"value": 6.2},
+        "category": [{"coding": [{"code": "laboratory"}]}],
+        "interpretation": [{"coding": [{"code": code}]}],
+        "subject": {"reference": "Patient/7"},
+    }
     entry = [{"fullUrl": "http://ehr.example/Patient/7", "resource": {"resourceType": "Patient", "name": [{"text": "Pat"}]}}, {"resource": lab}]
     assert client.post("/api/import/fhir", content=json.dumps({"resourceType": "Bundle", "entry": entry})).json()["skipped"] == []
     assert flag in [row["flag"] for row in db.export_all_tables(db_path=db_path)["lab_results"] if row["test_name"] == "Potassium"]
@@ -382,11 +410,19 @@ def test_different_patients_are_not_merged(home, entries):
 
 
 @pytest.mark.sqlite_only
-@pytest.mark.parametrize(("concept", "flag"), [({"coding": [{"code": "HH", "display": "Critical high"}]}, "Critical"), ({"text": "Panic value"}, "Panic value")])
+@pytest.mark.parametrize(
+    ("concept", "flag"), [({"coding": [{"code": "HH", "display": "Critical high"}]}, "Critical"), ({"text": "Panic value"}, "Panic value")]
+)
 def test_a_flagged_lab_is_never_dropped_for_its_flags_wording(home, concept, flag):
     client, _, _, db_path = home
-    lab = {"resourceType": "Observation", "code": {"text": "Potassium"}, "effectiveDateTime": "2026-01-01", "valueQuantity": {"value": 6.2},
-           "category": [{"coding": [{"code": "laboratory"}]}], "interpretation": [concept]}
+    lab = {
+        "resourceType": "Observation",
+        "code": {"text": "Potassium"},
+        "effectiveDateTime": "2026-01-01",
+        "valueQuantity": {"value": 6.2},
+        "category": [{"coding": [{"code": "laboratory"}]}],
+        "interpretation": [concept],
+    }
     assert client.post("/api/import/fhir", content=_bundle(PATIENT, lab)).json()["skipped"] == []
     assert flag in [row["flag"] for row in db.export_all_tables(db_path=db_path)["lab_results"] if row["test_name"] == "Potassium"]
 

@@ -33,11 +33,7 @@ def get_records_for_condition(
     for table, record_names in mapping.items():
         normalized_names = {normalize_condition_name(name) for name in record_names}
         rows = services.list_items(table, person_id, db_path=db_path)
-        filtered = [
-            row
-            for row in rows
-            if normalize_condition_name(row.get(_RECORD_NAME_COLUMNS[table])) in normalized_names
-        ]
+        filtered = [row for row in rows if normalize_condition_name(row.get(_RECORD_NAME_COLUMNS[table])) in normalized_names]
         if filtered:
             results[table] = filtered
     return results

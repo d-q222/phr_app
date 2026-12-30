@@ -5,12 +5,10 @@ import sys
 import tempfile
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT))
-
 from backend.config import Settings
 from backend.main import create_app
 
+ROOT = Path(__file__).resolve().parent.parent
 TARGET = ROOT / "web" / "openapi.json"
 
 

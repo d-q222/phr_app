@@ -19,8 +19,7 @@ RULES = {
     "people": STAMPS | {"date_of_birth": DATE, "profile_password_enabled": (0, 1)},
     "allergies": STAMPS,
     "medications": STAMPS | {"start_date": DATE, "end_date": DATE, "status": MEDICATION_STATUSES},
-    "lab_results": STAMPS
-    | {"numeric_value": NUMBER, "reference_low": NUMBER, "reference_high": NUMBER, "flag": LAB_FLAGS, "lab_date": DATE},
+    "lab_results": STAMPS | {"numeric_value": NUMBER, "reference_low": NUMBER, "reference_high": NUMBER, "flag": LAB_FLAGS, "lab_date": DATE},
     "health_entries": STAMPS | {"entry_date": DATE, "severity": tuple(range(1, 11))},
     "appointments": STAMPS | {"appointment_date": DATE, "status": APPOINTMENT_STATUSES},
     "reminders": STAMPS | {"due_date": DATE, "status": REMINDER_STATUSES},
@@ -28,7 +27,14 @@ RULES = {
     "conditions": STAMPS | {"noted_date": DATE},
 }
 REQUIRED = {
-    "created_at", "updated_at", "lab_date", "entry_date", "appointment_date", "due_date", "value", "profile_password_enabled",
+    "created_at",
+    "updated_at",
+    "lab_date",
+    "entry_date",
+    "appointment_date",
+    "due_date",
+    "value",
+    "profile_password_enabled",
 }
 
 SCHEMA = """

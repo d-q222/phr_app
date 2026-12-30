@@ -1,18 +1,12 @@
 from __future__ import annotations
 
 import json
-import sys
 import time
 from collections import Counter
 from pathlib import Path
 
-import pytest
-
-ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT))
-sys.path.insert(0, str(ROOT / "scripts"))
-
 import build_demo_bundle
+import pytest
 
 import condition_config
 import db
@@ -20,6 +14,7 @@ import fhir
 import services
 from condition_services import get_records_for_condition
 
+ROOT = Path(__file__).resolve().parents[1]
 BUNDLE_PATH = ROOT / "demo_data" / "devon_marsh_fhir_bundle.json"
 IMPORT_TIME_BUDGET_SECONDS = 15.0
 
@@ -79,7 +74,7 @@ def test_imported_lab_flags_match_their_own_reference_ranges(imported):
 
 
 @pytest.mark.parametrize(
-    "value, low, high, expected",
+    ("value", "low", "high", "expected"),
     [
         (8.4, 0.4, 4.0, "High"),
         (0.7, 0.8, 1.8, "Low"),
@@ -122,11 +117,7 @@ def test_every_condition_has_a_chartable_primary_series(imported):
     for row in services.tracked_conditions(person_id, db_path=database):
         table, record_name = condition_config.get_condition_primary_metric(row["condition_name"])
         column = {"lab_results": "test_name", "wearable_records": "metric_type"}[table]
-        points = [
-            item
-            for item in services.list_items(table, person_id, db_path=database)
-            if item.get(column) == record_name
-        ]
+        points = [item for item in services.list_items(table, person_id, db_path=database) if item.get(column) == record_name]
         assert len(points) >= 4, f"{row['condition_name']} primary series {record_name} has {len(points)} points"
 
 
@@ -160,11 +151,7 @@ def test_health_entries_land_on_canonical_body_map_parts(imported):
     from body_map_config import BODY_PARTS
 
     database, person_id, _ = imported
-    populated = {
-        part_id
-        for part_id in BODY_PARTS
-        if body_map_services.get_records_for_body_part(person_id, part_id, db_path=database)
-    }
+    populated = {part_id for part_id in BODY_PARTS if body_map_services.get_records_for_body_part(person_id, part_id, db_path=database)}
 
     assert {"lungs", "kidneys", "bones", "thyroid"} <= populated
 

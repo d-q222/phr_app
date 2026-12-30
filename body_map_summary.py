@@ -115,11 +115,7 @@ def summarize_body_part_health(
     for group in groups.values():
         latest_date = group[0][1]
         latest.extend(record for record, parsed in group if parsed == latest_date)
-        historical_flagged.extend(
-            record
-            for record, parsed in group
-            if parsed < latest_date and _flag(record)[0] == "abnormal"
-        )
+        historical_flagged.extend(record for record, parsed in group if parsed < latest_date and _flag(record)[0] == "abnormal")
 
     latest_records = tuple(
         sorted(
@@ -137,11 +133,7 @@ def summarize_body_part_health(
     )
     current_flagged_records = tuple(record for record in latest_records if _flag(record)[0] == "abnormal")
     unknown_flagged = tuple(record for record in chronology_unknown if _flag(record)[0] == "abnormal")
-    uncertain_mapping_records = tuple(
-        record
-        for record in tuple(record for record, _ in dated) + chronology_unknown
-        if record.mapping_confidence == "low"
-    )
+    uncertain_mapping_records = tuple(record for record in tuple(record for record, _ in dated) + chronology_unknown if record.mapping_confidence == "low")
     usable_flags = tuple(record for record in source_records if _flag(record)[0] is not None)
     summary_drivers = latest_records + chronology_unknown
 

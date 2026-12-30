@@ -58,21 +58,19 @@ _STORED_RELEVANCE_TYPES: dict[str, RelevanceType] = {
     "wearable_records": "wearable_metric",
 }
 
-_SYSTEM_ALIASES = {
-    normalize_record_name(system_id): system_id for system_id in BODY_SYSTEMS
-} | {
-    normalize_record_name(system.display_name): system_id for system_id, system in BODY_SYSTEMS.items()
-} | {
-    "general": "general_preventive",
-    "gastrointestinal": "gastrointestinal_hepatobiliary",
-    "endocrine": "endocrine_metabolic",
-    "renal urinary": "renal_urinary",
-    "immune allergy": "immune_lymphatic",
-}
+_SYSTEM_ALIASES = (
+    {normalize_record_name(system_id): system_id for system_id in BODY_SYSTEMS}
+    | {normalize_record_name(system.display_name): system_id for system_id, system in BODY_SYSTEMS.items()}
+    | {
+        "general": "general_preventive",
+        "gastrointestinal": "gastrointestinal_hepatobiliary",
+        "endocrine": "endocrine_metabolic",
+        "renal urinary": "renal_urinary",
+        "immune allergy": "immune_lymphatic",
+    }
+)
 
-_PART_ALIASES = {
-    normalize_record_name(part_id): part_id for part_id in BODY_PARTS
-} | {
+_PART_ALIASES = {normalize_record_name(part_id): part_id for part_id in BODY_PARTS} | {
     normalize_record_name(part.display_name): part_id for part_id, part in BODY_PARTS.items()
 }
 
@@ -137,11 +135,7 @@ def _normalize_record(
             return None
         relevance_type = mapping.relevance_type
         confidence = mapping.confidence
-        strength = next(
-            relationship.relationship_strength
-            for relationship in mapping.body_parts
-            if relationship.id == body_part_id
-        )
+        strength = next(relationship.relationship_strength for relationship in mapping.body_parts if relationship.id == body_part_id)
         mapping_source = "curated_default"
 
     if body_part_id not in body_parts:

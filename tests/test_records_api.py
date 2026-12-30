@@ -9,11 +9,9 @@ from fastapi.testclient import TestClient
 import ai_config
 import db
 import services
-from backend.config import Settings, load_settings
+from backend.config import load_settings
 from backend.main import create_app
 from backend.records import RECORD_TYPES
-from tests.test_api import LOCAL
-from tests.test_basic import _two_profiles_with_allergies
 
 VALID = {
     "health_entries": {"entry_date": "2026-01-05", "title": "Headache", "body_system": "Neurologic", "severity": "4"},
@@ -27,16 +25,15 @@ VALID = {
 }
 TABLES = list(VALID)
 OPEN_ROUTES = {
-    "/api/health", "/api/people", "/api/record-types", "/api/body-parts", "/api/samples/{kind}",
-    "/api/ai", "/api/people/{person_id}/unlock", "/api/people/{person_id}/lock",
+    "/api/health",
+    "/api/people",
+    "/api/record-types",
+    "/api/body-parts",
+    "/api/samples/{kind}",
+    "/api/ai",
+    "/api/people/{person_id}/unlock",
+    "/api/people/{person_id}/lock",
 }
-
-
-@pytest.fixture
-def home(tmp_path):
-    db_path, alice, bob, _ = _two_profiles_with_allergies(tmp_path)
-    with TestClient(create_app(Settings(demo=False, db_path=db_path)), base_url=LOCAL) as client:
-        yield client, alice, bob, db_path
 
 
 def url(person_id, table, record_id=None):

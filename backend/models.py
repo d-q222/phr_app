@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import date, datetime
+from typing import ClassVar
 
 from sqlalchemy import CheckConstraint, Date, DateTime, ForeignKey, Index, Numeric, Text
 from sqlalchemy.dialects import sqlite
@@ -8,14 +9,12 @@ from sqlalchemy.orm import DeclarativeBase, Mapped, declared_attr, mapped_column
 
 from models import APPOINTMENT_STATUSES, LAB_FLAGS, MEDICATION_STATUSES, REMINDER_STATUSES
 
-Timestamp = DateTime().with_variant(
-    sqlite.DATETIME(storage_format="%(year)04d-%(month)02d-%(day)02dT%(hour)02d:%(minute)02d:%(second)02d"), "sqlite"
-)
+Timestamp = DateTime().with_variant(sqlite.DATETIME(storage_format="%(year)04d-%(month)02d-%(day)02dT%(hour)02d:%(minute)02d:%(second)02d"), "sqlite")
 Measurement = Numeric(asdecimal=False).with_variant(sqlite.REAL(), "sqlite")
 
 
 class Base(DeclarativeBase):
-    type_annotation_map = {str: Text, date: Date, datetime: Timestamp, float: Measurement}
+    type_annotation_map: ClassVar = {str: Text, date: Date, datetime: Timestamp, float: Measurement}
 
 
 def _one_of(column: str, choices: list[str]) -> CheckConstraint:
@@ -39,7 +38,7 @@ class Dated:
 
 class Owned(Record):
     @declared_attr
-    def person_id(cls) -> Mapped[int]:
+    def person_id(self) -> Mapped[int]:
         return mapped_column(ForeignKey("people.id", ondelete="CASCADE"), sort_order=-1)
 
 
@@ -101,9 +100,7 @@ class LabResult(Owned, Dated, Base):
 
 class HealthEntry(Owned, Dated, Base):
     __tablename__ = "health_entries"
-    __table_args__ = _table(
-        "health_entries", CheckConstraint("severity BETWEEN 1 AND 10", name="severity_scale"), *_present("entry_date")
-    )
+    __table_args__ = _table("health_entries", CheckConstraint("severity BETWEEN 1 AND 10", name="severity_scale"), *_present("entry_date"))
     entry_date: Mapped[date | None]
     title: Mapped[str]
     body_system: Mapped[str | None]

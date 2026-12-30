@@ -161,10 +161,25 @@ def test_normalized_shape_and_missing_optional_fields(db_path):
     record = get_records_for_body_part(str(person_id), "heart", db_path)[0]
 
     assert {field.name for field in fields(record)} == {
-        "record_id", "person_id", "source_table", "record_type", "name", "display_name", "date",
-        "value", "unit", "status_flag", "reference_range", "body_parts", "body_systems",
-        "relevance_type", "relationship_strength", "mapping_source", "mapping_confidence",
-        "summary_text", "raw_record",
+        "record_id",
+        "person_id",
+        "source_table",
+        "record_type",
+        "name",
+        "display_name",
+        "date",
+        "value",
+        "unit",
+        "status_flag",
+        "reference_range",
+        "body_parts",
+        "body_systems",
+        "relevance_type",
+        "relationship_strength",
+        "mapping_source",
+        "mapping_confidence",
+        "summary_text",
+        "raw_record",
     }
     assert record.value is record.unit is record.status_flag is record.reference_range is record.summary_text is None
     assert record.body_parts == ("heart",)

@@ -20,9 +20,7 @@ def _plain(value: object) -> object:
 
 Value = Annotated[str | int | float | None, BeforeValidator(_plain)]
 Record = dict[str, Value]
-Table = Literal[
-    "health_entries", "medications", "allergies", "lab_results", "appointments", "reminders", "wearable_records", "conditions"
-]
+Table = Literal["health_entries", "medications", "allergies", "lab_results", "appointments", "reminders", "wearable_records", "conditions"]
 RecordId = Annotated[int, Path(ge=1, le=2**31 - 1)]
 
 
@@ -202,10 +200,7 @@ class Problem(BaseModel):
 def refuse(messages: list[str], labels: dict[str, str]) -> None:
     if not messages:
         return
-    problems = [
-        Problem(field=next((name for name, label in labels.items() if message.startswith(label)), None), message=message)
-        for message in messages
-    ]
+    problems = [Problem(field=next((name for name, label in labels.items() if message.startswith(label)), None), message=message) for message in messages]
     raise HTTPException(422, [problem.model_dump() for problem in problems])
 
 

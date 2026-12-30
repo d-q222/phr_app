@@ -95,9 +95,7 @@ def get_condition_record_mapping(condition_name: str) -> Mapping[str, tuple[str,
     return CONDITION_RECORD_MAPPING_LOOKUP.get(normalize_condition_name(condition_name), {})
 
 
-CONDITION_PRIMARY_METRIC_LOOKUP = MappingProxyType(
-    {normalize_condition_name(name): value for name, value in CONDITION_PRIMARY_METRIC.items()}
-)
+CONDITION_PRIMARY_METRIC_LOOKUP = MappingProxyType({normalize_condition_name(name): value for name, value in CONDITION_PRIMARY_METRIC.items()})
 
 
 def get_condition_primary_metric(condition_name: str) -> tuple[str, str] | None:

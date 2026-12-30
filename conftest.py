@@ -68,10 +68,7 @@ def guard_real_database(tmp_path, monkeypatch, request):
         if POSTGRES_URL:
             pytest.skip("opens a SQLite file itself, so it says nothing about PostgreSQL")
         if _is_real_data_path(database):
-            raise AssertionError(
-                f"{request.node.nodeid} attempted to open the real database at "
-                f"{database!r}. Tests must use tmp_path (see tests/AGENTS.md)."
-            )
+            raise AssertionError(f"{request.node.nodeid} attempted to open the real database at {database!r}. Tests must use tmp_path (see tests/AGENTS.md).")
         return real_connect(database, *args, **kwargs)
 
     monkeypatch.setattr(sqlite3, "connect", guarded_connect)
@@ -87,7 +84,4 @@ def real_data_dir_untouched():
     existed = REAL_DATA_DIR.exists()
     yield
     if not existed and REAL_DATA_DIR.exists():
-        raise AssertionError(
-            f"The test suite created {REAL_DATA_DIR}. Tests must use temporary "
-            "database paths (see tests/AGENTS.md)."
-        )
+        raise AssertionError(f"The test suite created {REAL_DATA_DIR}. Tests must use temporary database paths (see tests/AGENTS.md).")

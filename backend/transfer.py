@@ -100,5 +100,3 @@ def restore_backup(file: UploadedFile, _: EveryoneOpen, db_path: DbPath, clear_e
 @router.post("/import/fhir", openapi_extra=FILE_BODY)
 def import_fhir(file: UploadedFile, _: EveryoneOpen, db_path: DbPath, clear_existing: bool = False) -> Imported:
     return _run(lambda: imports_exports.import_fhir_bundle(file.decode("utf-8"), clear_existing, db_path=db_path))
-
-

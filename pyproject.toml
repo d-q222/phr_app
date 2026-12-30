@@ -10,23 +10,34 @@ dependencies = [
 ]
 
 [tool.pytest.ini_options]
+pythonpath = [".", "scripts"]
 markers = ["sqlite_only: about SQLite files, so skipped when the suite runs on PostgreSQL"]
+filterwarnings = ["error"]
+xfail_strict = true
 
 [tool.ruff]
 target-version = "py312"
-line-length = 100
-exclude = [".venv", "data", ".pytest_cache"]
+line-length = 160
+exclude = [".venv", "data", ".pytest_cache", "node_modules", ".claude"]
 
 [tool.ruff.lint]
-select = ["E", "F", "I", "UP", "B", "C901", "PLR0913", "PLR0915"]
-ignore = ["E501"]
+select = ["ALL"]
+ignore = [
+    "ANN", "COM812", "CPY", "D", "DTZ005", "DTZ011", "E501", "EM", "FAST003", "FBT", "INP001", "N818", "PLC0415", "PLR2004", "RUF001", "TC", "TRY003", "TRY004", "TRY300", "TRY301",
+]
 
 [tool.ruff.lint.mccabe]
 max-complexity = 12
 
 [tool.ruff.lint.pylint]
 max-args = 7
+max-returns = 8
 max-statements = 60
 
 [tool.ruff.lint.per-file-ignores]
-"tests/*" = ["PLR0913", "PLR0915"]
+"tests/*" = ["PLR0913", "PLR0915", "PT011", "PT012", "PT018", "S", "SLF001", "DTZ", "ARG"]
+"conftest.py" = ["S", "SLF001"]
+"scripts/*" = ["T201", "S311", "S603", "S607"]
+"ai_config.py" = ["S310"]
+"backend/upgrade.py" = ["S608"]
+"backend/migrations/versions/*" = ["S608"]

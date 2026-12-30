@@ -99,9 +99,7 @@ def import_labs_csv(file_obj, person_id: int, db_path: Path | str | None = None)
                 data["numeric_value"] = parse_plain_decimal(data["result_value"])
             data["reference_low"] = normalize_optional_number(data["reference_low"])
             data["reference_high"] = normalize_optional_number(data["reference_high"])
-            services.create_item(
-                "lab_results", person_id, data, db_path=db_path, connection=connection
-            )
+            services.create_item("lab_results", person_id, data, db_path=db_path, connection=connection)
             imported += 1
     return {"imported": imported, "skipped": skipped}
 
@@ -127,9 +125,7 @@ def import_wearables_csv(file_obj, person_id: int, db_path: Path | str | None = 
                 skipped.append({"row": int(index) + 2, "errors": errors})
                 continue
             data["value"] = float(data["value"])
-            services.create_item(
-                "wearable_records", person_id, data, db_path=db_path, connection=connection
-            )
+            services.create_item("wearable_records", person_id, data, db_path=db_path, connection=connection)
             imported += 1
     return {"imported": imported, "skipped": skipped}
 
@@ -220,10 +216,7 @@ def emergency_snapshot_markdown(person_id: int, **kwargs) -> str:
 
 
 def sample_labs_csv() -> str:
-    return (
-        "test_name,result_value,numeric_value,unit,reference_low,reference_high,flag,lab_date,notes\n"
-        "Hemoglobin A1c,5.6,5.6,%,4.0,5.6,Normal,2026-04-28,\n"
-    )
+    return "test_name,result_value,numeric_value,unit,reference_low,reference_high,flag,lab_date,notes\nHemoglobin A1c,5.6,5.6,%,4.0,5.6,Normal,2026-04-28,\n"
 
 
 def sample_wearables_csv() -> str:

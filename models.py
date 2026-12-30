@@ -20,8 +20,20 @@ BODY_SYSTEMS = [
 MEDICATION_STATUSES = ["Active", "Paused", "Completed", "Stopped", "Unknown"]
 LAB_FLAGS = ["Normal", "High", "Low", "Abnormal", "Critical", "Unknown"]
 _UNFLAGGED = {
-    "", "normal", "n", "unknown", "negative", "not detected", "within range", "within normal range",
-    "active", "completed", "final", "preliminary", "pending", "corrected",
+    "",
+    "normal",
+    "n",
+    "unknown",
+    "negative",
+    "not detected",
+    "within range",
+    "within normal range",
+    "active",
+    "completed",
+    "final",
+    "preliminary",
+    "pending",
+    "corrected",
 }
 
 

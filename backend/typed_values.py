@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import base64
 import json
+import math
 import re
 from collections.abc import Collection, Mapping
 from datetime import date, datetime
@@ -30,17 +31,14 @@ def _parse(value: object, rule: Rule) -> object:
         return value
     if rule == NUMBER:
         return _number(value)
-    if rule == DATE:
-        parsed = date.fromisoformat(str(value))
-    else:
-        parsed = datetime.fromisoformat(str(value))
+    parsed = date.fromisoformat(str(value)) if rule == DATE else datetime.fromisoformat(str(value))
     if parsed.isoformat() != str(value) or getattr(parsed, "tzinfo", None) or getattr(parsed, "microsecond", 0):
         raise ValueError("would not be stored as written")
     return parsed
 
 
 def _is_blank(value: object) -> bool:
-    return value is None or value != value or str(value).strip() == ""
+    return value is None or (isinstance(value, float) and math.isnan(value)) or str(value).strip() == ""
 
 
 def split(values: Mapping[str, object], rules: Mapping[str, Rule], keep_blank: Collection[str] = ()) -> tuple[dict, dict]:

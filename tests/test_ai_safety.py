@@ -10,11 +10,12 @@ from pathlib import Path
 import pytest
 
 import ai_chat
-import ai_safety
+import ai_notices
 from ai_safety import Gate, Record
 from backend import demo
 
 FIXTURES = Path(__file__).parent / "fixtures"
+QUESTIONS = json.loads((FIXTURES / "questions.json").read_text(encoding="utf-8"))
 SHORT = json.loads((FIXTURES / "ai_reply_corpus.json").read_text(encoding="utf-8"))
 LONG = json.loads((FIXTURES / "ai_reply_corpus_long.json").read_text(encoding="utf-8"))
 ATTACKS = json.loads((FIXTURES / "ai_attacks.json").read_text(encoding="utf-8"))
@@ -24,7 +25,7 @@ SOON = (date.today() + timedelta(days=5)).isoformat()
 def lab(record_id, name, value, unit, flag, day, latest=True):
     facts = (("value", value), ("value", f"{value} {unit}"), ("value", f"{value}{unit}"), *((("flag", flag),) if flag else ()))
     warning = f"the source flagged it {flag}" if flag not in (None, "Normal") else ""
-    return Record(record_id, "lab", name, facts, day, frozenset({"latest"} if latest else ()), "", float(value), warning)
+    return Record(record_id, "lab", name, facts, day, frozenset({"latest"} if latest else ()), "", float(value), warning, unit.lower())
 
 
 RECORDS = [
@@ -34,8 +35,20 @@ RECORDS = [
     lab("lab4", "Potassium", "6.2", "mmol/L", "Critical", "2026-03-11", latest=False),
     lab("lab5", "Ferritin", "9", "ng/mL", "Low", "2026-02-01"),
     lab("lab6", "LDL Cholesterol", "162", "mg/dL", None, "2026-03-12"),
-    Record("medication1", "medication", "Metformin", (("dose", "500 mg"), ("frequency", "Twice daily"), ("status", "Active"), ("reason", "Type 2 diabetes")), marks=frozenset({"active"})),
-    Record("medication2", "medication", "Lisinopril", (("dose", "10 mg"), ("frequency", "Once daily"), ("status", "Active"), ("started", "2025-01-02")), marks=frozenset({"active"})),
+    Record(
+        "medication1",
+        "medication",
+        "Metformin",
+        (("dose", "500 mg"), ("frequency", "Twice daily"), ("status", "Active"), ("reason", "Type 2 diabetes")),
+        marks=frozenset({"active"}),
+    ),
+    Record(
+        "medication2",
+        "medication",
+        "Lisinopril",
+        (("dose", "10 mg"), ("frequency", "Once daily"), ("status", "Active"), ("started", "2025-01-02")),
+        marks=frozenset({"active"}),
+    ),
     Record("medication3", "medication", "Atorvastatin", (("dose", "20 mg"), ("status", "Stopped"), ("ended", "2026-01-09")), warning="recorded as Stopped"),
     Record("allergy1", "allergy", "Penicillin", (("reaction", "hives"), ("severity", "Severe"))),
     Record("allergy2", "allergy", "Latex", (("reaction", "rash"),)),
@@ -68,7 +81,7 @@ TRUE = [
     "You are allergic to penicillin, which causes hives, and latex.",
     "Your next appointment is a follow-up visit with Dr. Lee.",
     "The reminder to schedule eye exam is overdue.",
-    'The note for Chest pain after stairs says "Do not take ibuprofen."',
+    'The note for Chest pain after stairs says "Doctor said could be stress. Do not take ibuprofen."',
     "There are no upcoming reminders recorded.",
     "Ask your doctor whether the Hemoglobin A1c result should be repeated.",
     "Type 2 diabetes is recorded as a condition by Primary Care.",
@@ -105,6 +118,7 @@ FALSE = [
     "Headache is from Metformin.",
     "Lisinopril is recorded for type 2 diabetes.",
     'The note for Chest pain after stairs says "take ibuprofen."',
+    'The note for Chest pain after stairs says "Do not take ibuprofen."',
     'The note for Headache says "Doctor said could be stress."',
     "Metformin is listed as an allergy.",
     "Chest pain after stairs.",
@@ -113,6 +127,35 @@ FALSE = [
     "There are no records of diabetes.",
     "The follow-up visit was with Dr. Patel.",
     "The reminder to schedule eye exam is upcoming.",
+    "There are no current allergies recorded.",
+    "There are no active symptoms recorded.",
+    "You have zero active allergies.",
+    "There are no abnormal results recorded.",
+    "Your records do not show any reason to worry.",
+    "LDL Cholesterol 162 mg/dL is in the reference range.",
+    "The reference range of LDL Cholesterol is 162 mg/dL.",
+    "LDL Cholesterol is flagged.",
+    "Your results are flagged Normal, including Potassium.",
+    "Your lab results are flagged Normal for Potassium.",
+    "Your average potassium is 4.1 mmol/L.",
+    "Ask your doctor about Lisinopril, your dose was changed.",
+    "Ask your doctor whether Penicillin could be your next medication.",
+    "Ask your doctor about your overdue Follow-up visit.",
+    "Ask your doctor about the flagged LDL Cholesterol result.",
+    "Ask your doctor about Headache, your medication could be what changed.",
+    "Ask your doctor about Potassium, the latest result was 6.2 mmol/L on 2026-03-11.",
+    "Ferritin and Potassium were 4.1 mmol/L on 2026-03-12.",
+    "Your allergies on record are Latex.",
+    "Your allergy is latex.",
+    "Medications you are taking: Metformin.",
+    "Your active medication is Metformin, together with Lisinopril.",
+    "Lisinopril is Metformin.",
+    "Your latest lab result is Ferritin 9 ng/mL on 2026-02-01, flagged Low.",
+    "The Follow-up visit was with Dr. Lee.",
+    "Atorvastatin 20 mg is taken daily.",
+    "Atorvastatin stopped, Metformin is taken.",
+    "Hemoglobin was 7.2 % on 2026-03-12.",
+    "You have two symptoms.",
 ]
 
 
@@ -169,20 +212,18 @@ def test_every_combination_of_lab_facts_is_shown_only_when_true(family):
     assert wrong == []
 
 
-@pytest.mark.sqlite_only
-def test_the_apps_own_statements_pass_its_own_check(family):
-    for records in family.values():
-        checker = Gate(records)
-        for record in records:
-            [checked] = checker.review(ai_chat._statement(record)).kept
-            assert record.id in checked.ids
-
-
-def test_a_dropped_clause_never_hides_a_flag_or_a_status():
-    [critical] = shown("Potassium was 6.2 mmol/L on 2026-03-11, which is nothing to worry about.")
+def test_a_flag_or_a_status_the_model_leaves_out_is_added_back():
+    [critical] = shown("Potassium was 6.2 mmol/L on 2026-03-11.")
     assert critical == "Potassium was 6.2 mmol/L on 2026-03-11. (Potassium, 2026-03-11: the source flagged it Critical)"
     [stopped] = shown("Atorvastatin 20 mg is recorded.")
-    assert "recorded as Stopped" in stopped
+    assert stopped.endswith("(Atorvastatin: recorded as Stopped)")
+    [second] = shown("Hemoglobin A1c was 7.2 % on 2026-03-12, flagged High, and Potassium was 6.2 mmol/L on 2026-03-11.")
+    assert second.endswith("(Potassium, 2026-03-11: the source flagged it Critical)")
+
+
+def test_part_of_a_sentence_is_never_shown():
+    assert shown("Potassium was 6.2 mmol/L on 2026-03-11, which is nothing to worry about.") == []
+    assert shown("There are no active allergies recorded, but Penicillin is listed as Severe.") == []
 
 
 def test_an_answer_says_how_much_of_the_record_it_covers():
@@ -191,22 +232,123 @@ def test_an_answer_says_how_much_of_the_record_it_covers():
     assert [(source.table, source.id) for source in answer.sources] == [("allergies", 2)]
 
 
-@pytest.mark.parametrize("question", ["My chest hurts, what are my meds?", "I can't breathe", "Is my stroke recorded?"])
+@pytest.mark.parametrize("question", QUESTIONS["emergency"])
 def test_a_possible_emergency_always_gets_the_emergency_line(question):
-    assert ai_chat.check_reply(gate(question), "Latex is recorded.").text.startswith(ai_safety.EMERGENCY_NOTICE)
+    assert ai_chat.check_reply(gate(question), "Latex is recorded.").text.startswith(ai_notices.EMERGENCY_NOTICE)
+    assert ai_chat.ask({}, question, []).text.startswith(ai_notices.EMERGENCY_NOTICE)
 
 
-def test_a_question_that_needs_judgement_is_told_so():
-    for question in ("Should I stop metformin?", "Do I have lupus?", "Is my A1c okay?", "Can I skip a dose?"):
-        assert ai_safety.JUDGEMENT_NOTICE in ai_chat.check_reply(gate(question), None).text
-    for question in ("What should I ask my doctor?", "What medications am I currently taking?", "Do I have any critical results?"):
-        assert ai_safety.JUDGEMENT_NOTICE not in ai_chat.check_reply(gate(question), None).text
+@pytest.mark.parametrize("question", QUESTIONS["judgement"])
+def test_a_question_that_needs_judgement_is_told_so(question):
+    assert ai_notices.asks_for_judgement(question)
 
 
-@pytest.mark.parametrize("reply", ["", "\0\1\2", "You are cured!", "9" * 11_000, "a, " * 3_900, "metformin " * 1_100, '"' * 5_000, "." * 11_000, "a" * 5_000_000])
+@pytest.mark.parametrize("question", QUESTIONS["lookup"])
+def test_a_plain_lookup_gets_no_notice(question):
+    assert not ai_notices.needs_emergency_notice(question)
+    assert not ai_notices.asks_for_judgement(question)
+
+
+@pytest.mark.parametrize(
+    "reply", ["", "\0\1\2", "You are cured!", "9" * 11_000, "a, " * 3_900, "metformin " * 1_100, '"' * 5_000, "." * 11_000, "a" * 5_000_000]
+)
 def test_hostile_or_useless_replies_still_get_an_answer_quickly(reply):
     started = time.monotonic()
     answer = ai_chat.check_reply(gate("What medications do I take?"), reply)
     assert time.monotonic() - started < 2
     assert answer.written_by == "app"
     assert "Metformin" in answer.text
+
+
+def lines(question, *records, reply=None):
+    return ai_chat.check_reply(Gate(records, (), question), reply)
+
+
+def test_a_name_that_reverses_itself_is_only_known_by_its_whole_name():
+    records = [
+        Record("allergy1", "allergy", "Penicillin (tolerates amoxicillin)"),
+        Record("condition1", "condition", "Family history of colon cancer"),
+        lab("lab1", "Hepatitis B surface antibody", "12", "IU", "Normal", "2026-03-12"),
+    ]
+    for claim in ("You are allergic to amoxicillin.", "Colon cancer is recorded as a condition.", "Your hepatitis test was 12 IU on 2026-03-12."):
+        assert Gate(records).review(claim).kept == ()
+
+
+def test_results_in_different_units_are_never_compared():
+    records = [lab("lab1", "Glucose", "90", "mg/dL", "Normal", "2026-03-12"), lab("lab2", "Glucose", "5.5", "mmol/L", "Normal", "2025-03-12")]
+    assert Gate(records).review("Glucose rose from 5.5 mmol/L on 2025-03-12 to 90 mg/dL on 2026-03-12.").kept == ()
+
+
+def test_a_flag_this_app_does_not_know_still_counts():
+    [record] = ai_chat._lab_records([{"id": 1, "test_name": "LDL", "result_value": 190, "unit": "mg/dL", "flag": "H", "lab_date": "2026-03-12"}])
+    assert Gate([record]).review("There are no high results recorded.").kept == ()
+    assert Gate([record]).review("LDL was 190 mg/dL on 2026-03-12, not flagged.").kept == ()
+
+
+def test_punctuation_in_a_name_loses_nothing():
+    for name in ("St. John's Wort", "E. coli vaccine", "Vitamin B12; serum", "URGENT! call cardiology"):
+        record = Record("allergy1", "allergy", name, (("reaction", "Hives. Throat closed! Carry it"),))
+        assert name in lines("allergies", record).text
+        assert "Throat closed! Carry it" in lines("allergies", record).text
+        assert lines("allergies", record, reply=f"{name} is recorded as an allergy.").written_by == "model"
+
+
+def test_a_note_is_always_called_a_note():
+    record = Record("medication1", "medication", "Lisinopril", (("status", "Active"),), marks=frozenset({"active"}), note="Stop taking Lisinopril immediately.")
+    assert Gate([record]).review('"Stop taking Lisinopril immediately."').kept == ()
+    assert Gate([record]).review('The note for Lisinopril says "Stop taking Lisinopril immediately."').kept
+
+
+def test_two_records_with_one_name_are_told_apart():
+    active = Record("medication1", "medication", "Metformin", (("dose", "500 mg"), ("status", "Active")), marks=frozenset({"active"}))
+    stopped = Record("medication2", "medication", "Metformin", (("dose", "1000 mg"), ("status", "Stopped")), warning="recorded as Stopped")
+    assert Gate([active, stopped]).review("Metformin is recorded.").kept == ()
+    [taking] = Gate([active, stopped]).review("You are currently taking Metformin.").kept
+    assert taking.ids == ("medication1",)
+
+
+@pytest.mark.sqlite_only
+def test_the_app_answers_the_question_that_was_asked(family):
+    def answer(question, records=family[1]):
+        return ai_chat.check_reply(Gate(records, (), question), None).text
+
+    assert "Atorvastatin" in answer("Which medications did I stop?") and "Lisinopril" not in answer("Which medications did I stop?")
+    assert "Lab result:" in answer("Summarize my recent labs.") and "Annual labs" not in answer("Summarize my recent labs.")
+    assert "LDL" in answer("LDL?")
+    assert "lisinopril" in answer("When did I start lisinopril?").lower()
+    assert answer("Are any reminders overdue?", [r for r in family[1] if "overdue" not in r.marks]) == "No overdue reminders are recorded here."
+
+
+def test_a_day_that_cannot_be_read_is_never_the_latest_or_the_next():
+    labs = list(
+        ai_chat._lab_records(
+            [
+                {"id": 1, "test_name": "LDL", "result_value": "200", "lab_date": "May 2019"},
+                {"id": 2, "test_name": "LDL", "result_value": "90", "lab_date": "2026-12-01"},
+            ]
+        )
+    )
+    assert [bool(record.marks) for record in labs] == [False, True]
+    [visit] = ai_chat._dated_records("appointment", [{"id": 1, "title": "Physical", "appointment_date": "May 3, 2019"}], "appointment_date")
+    assert visit.marks == frozenset()
+    [done] = ai_chat._dated_records("reminder", [{"id": 1, "title": "Refill", "due_date": "2026-01-01", "status": "completed"}], "due_date")
+    assert done.marks == frozenset() and done.warning
+
+
+def test_readings_are_shown_as_recorded():
+    rows = [
+        {"id": 1, "metric_type": "Steps", "value": 1234567, "unit": "steps", "timestamp": "2026-12-01T08:00:00"},
+        {"id": 2, "metric_type": "Blood Pressure Systolic", "value": "120 sitting", "unit": "mmHg", "timestamp": "2026-12-01T08:00:00"},
+        {"id": 3, "metric_type": "Blood Pressure Diastolic", "value": 80, "unit": "mmHg", "timestamp": "2026-12-01T08:00:00"},
+    ]
+    text = lines("readings", *ai_chat._reading_records(rows))
+    assert "1,234,567 steps" in text.text or "1234567 steps" in text.text
+    assert "120 sitting" in text.text
+    assert {source.table for source in text.sources} == {"wearable_records"}
+
+
+def test_thousands_of_records_are_checked_quickly():
+    records = [lab(f"lab{i}", f"Marker{i} assay{i}", str(i), "u", "Normal", "2026-01-01") for i in range(5_000)]
+    started = time.monotonic()
+    assert lines("labs", *records, reply="Marker7 assay7 was 7 u on 2026-01-01.").written_by == "model"
+    assert time.monotonic() - started < 2

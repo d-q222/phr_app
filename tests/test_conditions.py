@@ -31,9 +31,7 @@ def _add(table, person_id, data, db_path):
 
 
 def test_condition_lookup_is_case_and_whitespace_insensitive():
-    assert condition_config.get_condition_record_mapping("  diabetes  ") == (
-        condition_config.get_condition_record_mapping("Diabetes")
-    )
+    assert condition_config.get_condition_record_mapping("  diabetes  ") == (condition_config.get_condition_record_mapping("Diabetes"))
     assert condition_config.get_condition_record_mapping("HYPERTENSION") != {}
 
 
@@ -156,18 +154,11 @@ def _sample_tables():
 
 
 def _record_names_from_backup(tables):
-    return {
-        table: {row.get(column) for row in tables.get(table, [])}
-        for table, column in RECORD_NAME_COLUMNS.items()
-    }
+    return {table: {row.get(column) for row in tables.get(table, [])} for table, column in RECORD_NAME_COLUMNS.items()}
 
 
 def _demo_bundle_resources():
-    return [
-        entry["resource"]
-        for entry in json.loads(DEMO_BUNDLE_PATH.read_text(encoding="utf-8"))["entry"]
-        if entry.get("resource")
-    ]
+    return [entry["resource"] for entry in json.loads(DEMO_BUNDLE_PATH.read_text(encoding="utf-8"))["entry"] if entry.get("resource")]
 
 
 def _record_names_from_bundle(resources):
@@ -188,11 +179,7 @@ def _record_names_from_bundle(resources):
 
 
 def test_every_seeded_condition_has_a_mapping():
-    bundle_conditions = [
-        (resource.get("code") or {}).get("text")
-        for resource in _demo_bundle_resources()
-        if resource.get("resourceType") == "Condition"
-    ]
+    bundle_conditions = [(resource.get("code") or {}).get("text") for resource in _demo_bundle_resources() if resource.get("resourceType") == "Condition"]
     seeded = [row["condition_name"] for row in _sample_tables().get("conditions", [])]
     for name in seeded + bundle_conditions:
         assert condition_config.get_condition_record_mapping(name), f"{name} has no mapping"
@@ -211,11 +198,7 @@ def test_every_mapped_record_name_exists_in_a_shipped_dataset():
 
 def test_demo_bundle_conditions_resolve_inside_the_bundle_itself():
     from_bundle = _record_names_from_bundle(_demo_bundle_resources())
-    bundle_conditions = [
-        (resource.get("code") or {}).get("text")
-        for resource in _demo_bundle_resources()
-        if resource.get("resourceType") == "Condition"
-    ]
+    bundle_conditions = [(resource.get("code") or {}).get("text") for resource in _demo_bundle_resources() if resource.get("resourceType") == "Condition"]
     missing = []
     for condition in bundle_conditions:
         for table, names in condition_config.get_condition_record_mapping(condition).items():

@@ -60,9 +60,7 @@ def _records(connection: sqlite3.Connection) -> dict[str, dict[int, dict]]:
         cursor = connection.execute(f'SELECT * FROM "{table}"')
         names = [column[0] for column in cursor.description]
         rows = (typed_values.as_written(dict(zip(names, row, strict=True))) for row in cursor)
-        records[table] = {
-            row["id"]: {key: value for key, value in row.items() if value is not None and str(value).strip()} for row in rows
-        }
+        records[table] = {row["id"]: {key: value for key, value in row.items() if value is not None and str(value).strip()} for row in rows}
     return records
 
 

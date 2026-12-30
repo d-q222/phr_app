@@ -133,8 +133,7 @@ class BodyArea(BaseModel):
 @router.get("/body-parts")
 def body_parts() -> list[BodyPart]:
     return [
-        BodyPart(id=part.id, name=part.display_name, systems=[BODY_SYSTEMS[item].display_name for item in part.primary_systems])
-        for part in BODY_PARTS.values()
+        BodyPart(id=part.id, name=part.display_name, systems=[BODY_SYSTEMS[item].display_name for item in part.primary_systems]) for part in BODY_PARTS.values()
     ]
 
 
@@ -221,7 +220,15 @@ class InsightReport(BaseModel):
     ai: AiAnswer | None = None
 
 
-KIND_OF = {"medications": "medication", "allergies": "allergy", "labs": "lab", "health_entries": "entry", "appointments": "appointment", "reminders": "reminder", "wearables": "reading"}
+KIND_OF = {
+    "medications": "medication",
+    "allergies": "allergy",
+    "labs": "lab",
+    "health_entries": "entry",
+    "appointments": "appointment",
+    "reminders": "reminder",
+    "wearables": "reading",
+}
 
 
 def _ai_answer(answer: ai_chat.Answer) -> AiAnswer:
@@ -241,7 +248,7 @@ def make_insights(body: InsightRequest, request: Request, person: OpenPerson, db
         context = insights.collect_health_context(
             person["id"],
             (start, end) if start or end else None,
-            **{f"include_{name}": wanted for name, wanted in included.items()},
+            [name for name, wanted in included.items() if wanted],
             db_path=db_path,
         )
         return InsightReport(report=insights.generate_rule_based_insights(context, body.focus_area))

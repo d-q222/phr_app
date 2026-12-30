@@ -373,9 +373,7 @@ def test_an_unreadable_value_survives_a_backup_round_trip(tmp_path):
     assert "unreadable_values" not in imports_exports.export_json_backup(db_path=path, person_id=person)
 
 
-@pytest.mark.parametrize(
-    ("column", "value"), [("flag", "Very high"), ("reference_low", "low"), ("lab_date", "2026-02-30"), ("numeric_value", float("inf"))]
-)
+@pytest.mark.parametrize(("column", "value"), [("flag", "Very high"), ("reference_low", "low"), ("lab_date", "2026-02-30"), ("numeric_value", float("inf"))])
 def test_typed_columns_only_ever_hold_values_of_their_type(tmp_path, column, value):
     path, _person, lab = _lab(tmp_path, **{column: value})
     with db.get_connection(path) as connection:

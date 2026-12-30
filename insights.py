@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections import Counter
+from collections.abc import Collection
 from datetime import date, timedelta
 
 import db
@@ -13,8 +14,7 @@ DISCLAIMER = (
 )
 
 URGENT_WARNING = (
-    "Some symptoms may require urgent medical attention. If these symptoms are current, severe, or worsening, "
-    "seek emergency care or call emergency services."
+    "Some symptoms may require urgent medical attention. If these symptoms are current, severe, or worsening, seek emergency care or call emergency services."
 )
 
 RED_FLAG_TERMS = [
@@ -28,33 +28,31 @@ RED_FLAG_TERMS = [
     "loss of consciousness",
 ]
 
+
+SECTIONS = ("medications", "allergies", "labs", "health_entries", "appointments", "reminders", "wearables")
+
+
 def collect_health_context(
     person_id: int,
     date_range: tuple | None,
-    include_medications: bool = True,
-    include_allergies: bool = True,
-    include_labs: bool = True,
-    include_health_entries: bool = True,
-    include_appointments: bool = True,
-    include_reminders: bool = True,
-    include_wearables: bool = True,
+    include: Collection[str] = SECTIONS,
     db_path=db.DB_PATH,
 ) -> dict:
-    start_date, end_date = date_range if date_range else (None, None)
+    start_date, end_date = date_range or (None, None)
     context = {"person": services.get_person(person_id, db_path=db_path), "date_range": date_range}
-    if include_medications:
+    if "medications" in include:
         context["medications"] = services.list_items("medications", person_id, order_by="name", descending=False, db_path=db_path)
-    if include_allergies:
+    if "allergies" in include:
         context["allergies"] = services.list_items("allergies", person_id, order_by="allergen", descending=False, db_path=db_path)
-    if include_labs:
+    if "labs" in include:
         context["labs"] = services.filter_labs(person_id, start_date, end_date, db_path=db_path)
-    if include_health_entries:
+    if "health_entries" in include:
         context["health_entries"] = services.filter_health_entries(person_id, start_date, end_date, db_path=db_path)
-    if include_appointments:
+    if "appointments" in include:
         context["appointments"] = services.upcoming_appointments(person_id, db_path=db_path)
-    if include_reminders:
+    if "reminders" in include:
         context["reminders"] = services.list_items("reminders", person_id, order_by="due_date", descending=False, db_path=db_path)
-    if include_wearables:
+    if "wearables" in include:
         filters = {}
         if start_date:
             filters["timestamp__gte"] = start_date
@@ -94,40 +92,10 @@ def _safe_float(value: object) -> float | None:
         return None
 
 
-def generate_rule_based_insights(context: dict, focus_area: str | None = None) -> str:
-    medications = context.get("medications", [])
-    reminders = context.get("reminders", [])
-    labs = context.get("labs", [])
-    entries = context.get("health_entries", [])
-    appointments = context.get("appointments", [])
-    wearables = context.get("wearables", [])
-
-    active_med_count = len([m for m in medications if services.is_active(m)])
-    today = date.today().isoformat()
-    overdue = [r for r in reminders if r.get("due_date", "") < today and r.get("status") not in {"Completed", "Dismissed"}]
-    abnormal = [lab for lab in labs if is_source_flagged(lab.get("flag"))]
-    missing_ranges = [lab for lab in labs if lab.get("reference_low") is None or lab.get("reference_high") is None]
-    body_counts = Counter(e.get("body_system") or "Unspecified" for e in entries)
-    recent_cutoff = (date.today() - timedelta(days=30)).isoformat()
-    recent_symptoms = [e for e in entries if e.get("entry_date", "") >= recent_cutoff]
+def _trends(context: dict, body_counts: Counter, abnormal_count: int) -> list[str]:
     avg_steps = _average_metric(context, "Steps")
     avg_sleep = _average_metric(context, "Sleep")
     weight_delta = _weight_change(context)
-    red_flags = detect_possible_urgent_flags(context)
-
-    missing_data = []
-    for label, rows in [
-        ("medications", medications),
-        ("allergies", context.get("allergies", [])),
-        ("labs", labs),
-        ("health timeline", entries),
-        ("appointments", appointments),
-        ("reminders", reminders),
-        ("wearables", wearables),
-    ]:
-        if not rows:
-            missing_data.append(label)
-
     trends = []
     if body_counts:
         system, count = body_counts.most_common(1)[0]
@@ -138,9 +106,32 @@ def generate_rule_based_insights(context: dict, focus_area: str | None = None) -
         trends.append(f"Average recorded sleep: {avg_sleep}.")
     if weight_delta is not None:
         trends.append(f"Weight changed by {weight_delta} over the selected records.")
-    if abnormal:
-        trends.append(f"{len(abnormal)} lab result(s) are marked high, low, abnormal, or critical.")
+    if abnormal_count:
+        trends.append(f"{abnormal_count} lab result(s) are marked high, low, abnormal, or critical.")
+    return trends
 
+
+def generate_rule_based_insights(context: dict, focus_area: str | None = None) -> str:
+    medications = context.get("medications", [])
+    reminders = context.get("reminders", [])
+    labs = context.get("labs", [])
+    entries = context.get("health_entries", [])
+    appointments = context.get("appointments", [])
+
+    active_med_count = len([m for m in medications if services.is_active(m)])
+    today = date.today().isoformat()
+    overdue = [r for r in reminders if r.get("due_date", "") < today and r.get("status") not in {"Completed", "Dismissed"}]
+    abnormal = [lab for lab in labs if is_source_flagged(lab.get("flag"))]
+    missing_ranges = [lab for lab in labs if lab.get("reference_low") is None or lab.get("reference_high") is None]
+    body_counts = Counter(e.get("body_system") or "Unspecified" for e in entries)
+    recent_cutoff = (date.today() - timedelta(days=30)).isoformat()
+    recent_symptoms = [e for e in entries if e.get("entry_date", "") >= recent_cutoff]
+    red_flags = detect_possible_urgent_flags(context)
+
+    names = {"health_entries": "health timeline"}
+    missing_data = [names.get(section, section) for section in SECTIONS if not context.get(section)]
+
+    trends = _trends(context, body_counts, len(abnormal))
     followups = []
     followups += [f"Review overdue reminder: {r['title']} due {r['due_date']}." for r in overdue]
     followups += [f"Prepare for appointment: {a['title']} on {a['appointment_date']}." for a in appointments[:5]]

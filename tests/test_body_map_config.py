@@ -1,13 +1,9 @@
 from __future__ import annotations
 
 import re
-import sys
 from dataclasses import FrozenInstanceError, replace
-from pathlib import Path
 
 import pytest
-
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import body_map_config as config
 
@@ -58,10 +54,7 @@ REQUIRED_RELEVANCE_TYPE_IDS = {
 
 
 def _targets(mapping, attribute):
-    return {
-        relationship.id: relationship.relationship_strength
-        for relationship in getattr(mapping, attribute)
-    }
+    return {relationship.id: relationship.relationship_strength for relationship in getattr(mapping, attribute)}
 
 
 def test_body_part_ids_match_required_v1_set():
@@ -135,10 +128,7 @@ def test_default_mapping_values_are_valid():
         config.validate_record_mapping(mapping)
         assert mapping.relevance_type in REQUIRED_RELEVANCE_TYPE_IDS
         assert mapping.confidence in config.MAPPING_CONFIDENCE_IDS
-        assert all(
-            item.relationship_strength in config.RELATIONSHIP_STRENGTH_IDS
-            for item in mapping.body_parts + mapping.body_systems
-        )
+        assert all(item.relationship_strength in config.RELATIONSHIP_STRENGTH_IDS for item in mapping.body_parts + mapping.body_systems)
 
 
 def test_aliases_do_not_collide():

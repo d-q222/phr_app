@@ -128,9 +128,7 @@ def test_blank_unknown_and_workflow_statuses_are_not_abnormal(flag):
 
 def test_positive_is_abnormal_only_for_lab_source_flags():
     lab = summarize_body_part_health([_record(flag="positive")])
-    appointment = summarize_body_part_health(
-        [_record(flag="positive", source_table="appointments", record_type="appointment")]
-    )
+    appointment = summarize_body_part_health([_record(flag="positive", source_table="appointments", record_type="appointment")])
 
     assert lab.status_label == "Needs review"
     assert appointment.status_label == "Data available"
@@ -164,9 +162,7 @@ def test_records_are_sorted_newest_first():
 
 
 def test_record_counts_by_type_are_correct():
-    summary = summarize_body_part_health(
-        [_record(1), _record(2, name="HDL"), _record(3, name="Visit", record_type="appointment")]
-    )
+    summary = summarize_body_part_health([_record(1), _record(2, name="HDL"), _record(3, name="Visit", record_type="appointment")])
 
     assert summary.record_counts_by_type == {"appointment": 1, "lab": 2}
 
