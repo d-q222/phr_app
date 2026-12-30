@@ -196,3 +196,9 @@ def test_database_error_is_not_reported_as_no_data(db_path, monkeypatch):
     monkeypatch.setattr(body_map_services.services, "list_items", fail)
     with pytest.raises(RuntimeError, match="database unavailable"):
         get_records_for_body_part(1, "heart", db_path)
+
+
+def test_a_whole_number_range_reads_as_the_lab_wrote_it():
+    cases = ((0.0, 100.0), (3.5, None), (None, None))
+    ranges = [body_map_services._reference_range({"reference_low": low, "reference_high": high}) for low, high in cases]
+    assert ranges == ["0\u2013100", "3.5\u2013", None]

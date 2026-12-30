@@ -1,33 +1,33 @@
-# What this is:
-This is the backend skeleton of a migration of the Streamlit PHR app to a full stack. The backend is done in SQLAlchemy, FastAPI, but the current app still runs Streamlit. The data is still data/phr.db.
+# Backend
 
-# State as of September 10:
-## What exists:
-- /health, GET /people, /people/count, GET /people/{id}, POST /people
-- the People model, 
-- temp-db test fixture with dependency_overrides. 
-## What's not built: 
-auth, pagination, other resources
+The FastAPI server behind the web client, the desktop app and the hosted demo.
+`docs/current_system.md` explains how it fits together.
 
-# Run:
-Run:
-```
-uv run uvicorn backend.main:app --reload
-```
-Then go to http://127.0.0.1:8000/docs
+| File | Holds |
+|---|---|
+| `main.py` | App factory, request guard, profile routes |
+| `access.py` | Sessions, locks, `OpenPerson`, `open_everyone` |
+| `records.py` | `RECORD_TYPES` and the record routes |
+| `reports.py` | Dashboard, summaries, conditions, body map, insights, chat, AI settings |
+| `transfer.py` | Imports and exports |
+| `schemas.py` | Profile request and response models |
+| `models.py` | The database schema |
+| `typed_values.py` | Keeping values a typed column cannot hold |
+| `upgrade.py`, `migrations/` | Upgrading an existing file |
+| `config.py`, `demo.py` | Settings and the demo database |
+| `asgi.py`, `desktop.py` | Entry points |
 
-# Test:
-To run tests, run
-```
-uv run pytest tests/test_api.py -v
-```
+Run it from the repository root:
 
-The fixture isolates a DB by running a test engine within a function that is connected to a helper with a small seeded database from /tests/test_basic.py. The function has a line ```app.dependency_overrides[get_db] = override_get_db ``` that substitutes override_get_db, a session from the test engine, for all instances of get_db so that the tests are isolated. 
-
-Ruff check:
-```
-uv run ruff check --fix
+```bash
+.venv/bin/uvicorn backend.asgi:app --reload
 ```
 
-# Next:
-Auth (argon2, JWT, ownership), pagination/errors, point one Streamlit page at the API.
+The API docs are at <http://127.0.0.1:8000/api/docs>. This opens `data/phr.db`; set `PHR_DB_PATH` for
+another file, or `PHR_DEMO=1` for the fictional family.
+
+Test it:
+
+```bash
+./scripts/verify.sh tests/test_api.py tests/test_records_api.py tests/test_access.py tests/test_storage.py
+```

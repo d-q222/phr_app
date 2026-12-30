@@ -56,3 +56,15 @@ jobs:
       - run: .venv/bin/python -m scripts.export_openapi && npm run --prefix web api:types && git diff --exit-code -- web
       - run: npm test --prefix web
       - run: npm run build --prefix web
+
+  desktop:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with: { python-version: "3.12", enable-cache: true, cache-dependency-glob: requirements.txt }
+      - uses: actions/setup-node@v4
+        with: { node-version: "24", cache: npm, cache-dependency-path: "*/package-lock.json" }
+      - run: uv venv -q --allow-existing && uv pip install -q -r requirements.txt && npm ci --prefix web && npm ci --prefix desktop
+      - run: npm run build --prefix web
+      - run: xvfb-run -a npm test --prefix desktop

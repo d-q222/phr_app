@@ -1,10 +1,7 @@
 from __future__ import annotations
 
 import json
-from io import StringIO
 from pathlib import Path
-
-import pandas as pd
 
 import db
 import fhir
@@ -118,6 +115,8 @@ def import_labs_csv(file_obj, person_id: int, db_path: Path | str | None = None)
     # readings of the same token and one file-wide setting cannot serve both.
     #
     # Together these make the CSV path agree with the UI form, where the value is always a string.
+    import pandas as pd  # slow to load, and only the CSV importers need it
+
     frame = pd.read_csv(file_obj, dtype=str, keep_default_na=False)
     imported = 0
     skipped = []
@@ -155,6 +154,8 @@ def import_labs_csv(file_obj, person_id: int, db_path: Path | str | None = None)
 
 def import_wearables_csv(file_obj, person_id: int, db_path: Path | str | None = None) -> dict:
     db_path = db.DB_PATH if db_path is None else db_path
+    import pandas as pd  # slow to load, and only the CSV importers need it
+
     frame = pd.read_csv(file_obj)
     imported = 0
     skipped = []
@@ -199,7 +200,28 @@ def export_json_backup(db_path: Path | str | None = None, person_id: int | None 
     return json.dumps({"version": 1, "tables": tables}, indent=2)
 
 
-def _validate_backup_tables(tables: dict) -> dict:
+def _checked_row(table: str, index: int, values: dict) -> dict:
+    """One record of a file this app did not write, held to the same rules as a form."""
+    errors = BACKUP_VALIDATORS[table]({key: value for key, value in values.items() if key not in SYSTEM_COLUMNS})
+    if errors:
+        raise ValueError(f"Backup table '{table}' row {index} is invalid: {'; '.join(errors)}")
+    if table == "lab_results":
+        for key in ("numeric_value", "reference_low", "reference_high"):
+            if key in values and not is_blank(values[key]):
+                values[key] = normalize_optional_number(values[key])
+    elif table == "wearable_records" and "value" in values and not is_blank(values["value"]):
+        values["value"] = float(values["value"])
+    elif table == "health_entries" and "severity" in values and not is_blank(values["severity"]):
+        values["severity"] = int(float(values["severity"]))
+    return values
+
+
+def _validate_backup_tables(tables: dict, exported_here: bool) -> dict:
+    """Check each record, or only its shape when this app wrote the file.
+
+    A file upgraded from an older version can hold values such as a due date of "soon". Storage keeps
+    them word for word, so refusing them here would make the person's own backup impossible to restore.
+    """
     validated = {}
     for table, rows in tables.items():
         if table not in db.TABLES:
@@ -207,25 +229,13 @@ def _validate_backup_tables(tables: dict) -> dict:
             continue
         if not isinstance(rows, list):
             raise ValueError(f"Backup table '{table}' must be a list of records.")
-        validated_rows = []
+        validated[table] = []
         for index, row in enumerate(rows, start=1):
             if not isinstance(row, dict):
                 raise ValueError(f"Backup table '{table}' contains a non-object record.")
             values = {key: value for key, value in row.items() if key in {"id", *db.TABLE_COLUMNS[table]}}
-            data = {key: value for key, value in values.items() if key not in SYSTEM_COLUMNS}
-            errors = BACKUP_VALIDATORS[table](data)
-            if errors:
-                raise ValueError(f"Backup table '{table}' row {index} is invalid: {'; '.join(errors)}")
-            if table == "lab_results":
-                for key in ("numeric_value", "reference_low", "reference_high"):
-                    if key in values and not is_blank(values[key]):
-                        values[key] = normalize_optional_number(values[key])
-            elif table == "wearable_records" and "value" in values and not is_blank(values["value"]):
-                values["value"] = float(values["value"])
-            elif table == "health_entries" and "severity" in values and not is_blank(values["severity"]):
-                values["severity"] = int(values["severity"])
-            validated_rows.append(values)
-        validated[table] = validated_rows
+            is_ours = exported_here and not any(isinstance(value, bool) for key, value in values.items() if key != "profile_password_enabled")
+            validated[table].append(values if is_ours else _checked_row(table, index, values))
     return validated
 
 
@@ -237,7 +247,9 @@ def import_json_backup(payload_text: str, clear_existing: bool = False, db_path:
     tables = payload.get("tables", payload)
     if not isinstance(tables, dict):
         raise ValueError("Backup JSON 'tables' must be an object.")
-    tables = _validate_backup_tables(tables)
+    tables = _validate_backup_tables(tables, exported_here="version" in payload)
+    if not any(tables.get(table) for table in db.TABLES):
+        raise ValueError("This is not a backup from this app, or it holds no records.")
     # Already atomic: import_all_tables owns one transaction for the restore and optional clear.
     db.import_all_tables(tables, clear_existing=clear_existing, db_path=db_path)
 
@@ -261,30 +273,11 @@ def emergency_snapshot_markdown(person_id: int, **kwargs) -> str:
 
 
 def sample_labs_csv() -> str:
-    frame = pd.DataFrame(
-        [
-            {
-                "test_name": "Hemoglobin A1c",
-                "result_value": "5.6",
-                "numeric_value": 5.6,
-                "unit": "%",
-                "reference_low": 4.0,
-                "reference_high": 5.6,
-                "flag": "Normal",
-                "lab_date": "2026-04-28",
-                "notes": "",
-            }
-        ]
+    return (
+        "test_name,result_value,numeric_value,unit,reference_low,reference_high,flag,lab_date,notes\n"
+        "Hemoglobin A1c,5.6,5.6,%,4.0,5.6,Normal,2026-04-28,\n"
     )
-    output = StringIO()
-    frame.to_csv(output, index=False)
-    return output.getvalue()
 
 
 def sample_wearables_csv() -> str:
-    frame = pd.DataFrame(
-        [{"metric_type": "Steps", "value": 7500, "unit": "steps", "timestamp": "2026-04-28", "source": "Manual"}]
-    )
-    output = StringIO()
-    frame.to_csv(output, index=False)
-    return output.getvalue()
+    return "metric_type,value,unit,timestamp,source\nSteps,7500,steps,2026-04-28,Manual\n"

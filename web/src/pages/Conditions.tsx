@@ -1,0 +1,284 @@
+import { useState } from "react";
+import { api, send, type HealthRecord, type Person, type Schemas } from "../api/client";
+import { FLAG_CAPTION, FlagStrip, MedicationTimeline, MissingNumbers, MonthlyCounts, RangeBands, SeverityChart, Sparkline, TrendChart, Undated } from "../charts/Charts";
+import {
+  bySeries,
+  firstLatest,
+  flagHistory,
+  headlinePoints,
+  latestDay,
+  medicationSpans,
+  missingNumbers,
+  monthlyCounts,
+  rangePeriod,
+  seriesWithRange,
+  severityPoints,
+  TABLE_LABELS,
+  timeDomain,
+  trendPoints,
+  uncharted,
+  undatedCount,
+  valueRanges,
+  type Point,
+} from "../charts/data";
+import { formatDate, isFlagged, today } from "../format";
+import { useApp } from "../people";
+import { Load, PageTitle, Notice, Table, useLoad, type Column } from "../ui";
+import { RecordPage } from "./RecordPage";
+
+type Condition = Schemas["ConditionRecords"];
+
+const column = (name: string, label: string, kind?: string): Column => ({ name, label, kind });
+const COLUMNS: Record<string, Column[]> = {
+  lab_results: [column("lab_date", "Date", "date"), column("test_name", "Record"), column("result_value", "Value"), column("unit", "Unit"), column("flag", "Flag"), column("notes", "Notes")],
+  medications: [column("start_date", "Date", "date"), column("name", "Record"), column("dose", "Dose"), column("frequency", "Frequency"), column("status", "Status"), column("reason", "Reason")],
+  wearable_records: [column("timestamp", "Date", "timestamp"), column("metric_type", "Record"), column("value", "Value"), column("unit", "Unit"), column("source", "Source")],
+  health_entries: [column("entry_date", "Date", "date"), column("title", "Record"), column("severity", "Severity"), column("note", "Note")],
+};
+
+export function Conditions({ person }: { person: Person }) {
+  const { recordTypes } = useApp();
+  const conditions = useLoad(() => send(api.GET("/api/people/{person_id}/condition-records", { params: { path: { person_id: person.id } } })), [person.id]);
+  const type = recordTypes.find((item) => item.table === "conditions")!;
+  return (
+    <>
+      <PageTitle title={type.title}>Conditions someone has told this family member about, and the records commonly kept for them.</PageTitle>
+      <Load from={conditions} what="Records for tracked conditions">
+        {(all) => <Overview all={all} />}
+      </Load>
+      <div className="conditions-records">
+        <RecordPage personId={person.id} type={type} intro="" heading={<h2>Every condition recorded</h2>} onChange={conditions.reload} />
+      </div>
+    </>
+  );
+}
+
+function Overview({ all }: { all: Condition[] }) {
+  const [chosen, setChosen] = useState("");
+  const selected = all.find((item) => item.name === chosen) ?? all[0];
+  if (!selected) return null;
+  return (
+    <>
+      <fieldset className="checks">
+        <legend>Condition</legend>
+        {all.map((item) => (
+          <label key={item.name} className="check">
+            <input type="radio" name="condition" checked={item === selected} onChange={() => setChosen(item.name)} />
+            {item.name}
+          </label>
+        ))}
+      </fieldset>
+      <Detail key={selected.name} condition={selected} others={all.filter((item) => item !== selected)} />
+    </>
+  );
+}
+
+function Detail({ condition, others }: { condition: Condition; others: Condition[] }) {
+  const { records, name, mapped } = condition;
+  if (!mapped)
+    return (
+      <section>
+        <h2>{name}</h2>
+        <Notice>This app knows no records commonly kept for this condition.</Notice>
+      </section>
+    );
+  const total = Object.values(records).reduce((sum, rows) => sum + rows.length, 0);
+  const points = trendPoints(records);
+  const marks = flagHistory(records);
+  const counts = monthlyCounts(records);
+  const entries = records.health_entries ?? [];
+  const severity = severityPoints(entries);
+  const offScale = uncharted(entries);
+  const latest = latestDay(records);
+  return (
+    <>
+      <section>
+        <h2>{name}</h2>
+        {total === 0 ? (
+          <p className="empty">None of the records commonly kept for this condition are recorded yet.</p>
+        ) : (
+          <>
+            <dl className="counts">
+              <Count label="Linked records" value={total} />
+              <Count label="Source-flagged results" value={(records.lab_results ?? []).filter((row) => isFlagged(row.flag)).length} />
+              <Count label="Medications recorded" value={records.medications?.length ?? 0} />
+              <Count label="Most recent record" value={latest ? formatDate(latest) : "No readable date"} />
+            </dl>
+            <Undated count={undatedCount(records)} />
+          </>
+        )}
+        <MissingNumbers table="lab_results" count={missingNumbers("lab_results", records.lab_results ?? [])} />
+        <MissingNumbers table="wearable_records" count={missingNumbers("wearable_records", records.wearable_records ?? [])} />
+      </section>
+      {points.length > 0 && <Trends points={points} medications={records.medications ?? []} />}
+      {points.length > 0 && <Changes points={points} />}
+      {marks.length > 0 && (
+        <section>
+          <h2>Source-flag history</h2>
+          <FlagStrip marks={marks} />
+          <p className="quiet">One mark per record. Only lab results carry a source flag, so records of other types are drawn hollow. That is an absence, not a status this app assigned.</p>
+        </section>
+      )}
+      {counts.length > 0 && (
+        <section>
+          <h2>How often recorded</h2>
+          <MonthlyCounts counts={counts} />
+          <p className="quiet">How many linked records exist each month. It does not evaluate whether that was often enough.</p>
+        </section>
+      )}
+      <Variability points={points} />
+      {(severity.length > 0 || offScale > 0) && (
+        <section>
+          <h2>Recorded symptom severity</h2>
+          <SeverityChart entries={severity} />
+          {offScale > 0 && <p className="quiet">{`Not charted: ${offScale} with a severity but no readable date or no whole number from 1 to 10.`}</p>}
+        </section>
+      )}
+      <Others conditions={others} />
+      {total > 0 && <Linked records={records} />}
+    </>
+  );
+}
+
+function Count({ label, value }: { label: string; value: string | number }) {
+  return (
+    <div>
+      <dt>{label}</dt>
+      <dd>{value}</dd>
+    </div>
+  );
+}
+
+function Trends({ points, medications }: { points: Point[]; medications: HealthRecord[] }) {
+  const names = [...new Set(points.map((point) => point.record))].sort();
+  const [chosen, setChosen] = useState(names.slice(0, 1));
+  const shown = points.filter((point) => chosen.includes(point.record));
+  const spans = medicationSpans(medications, today());
+  const domain = timeDomain([...shown.map((point) => point.time), ...spans.flatMap((span) => [span.start, span.end])]);
+  const undatedStarts = medications.length - spans.length;
+  return (
+    <section>
+      <h2>Measurement trends</h2>
+      <fieldset className="checks">
+        <legend>Series</legend>
+        {names.map((name) => (
+          <label key={name} className="check">
+            <input type="checkbox" checked={chosen.includes(name)} onChange={(event) => setChosen(event.target.checked ? [...chosen, name] : chosen.filter((item) => item !== name))} />
+            {name}
+          </label>
+        ))}
+      </fieldset>
+      {shown.length === 0 ? (
+        <p className="quiet">Select at least one series to chart.</p>
+      ) : (
+        <>
+          {bySeries(shown).map((series) => (
+            <TrendChart key={`${series[0]!.record} ${series[0]!.unit}`} points={series} domain={domain} />
+          ))}
+          <MedicationTimeline spans={spans} domain={domain} />
+          {undatedStarts > 0 && <p className="quiet">{`Not on the timeline: ${undatedStarts} medication ${undatedStarts === 1 ? "record" : "records"} with no readable start date.`}</p>}
+          <p className="quiet">{FLAG_CAPTION}</p>
+          {spans.length > 0 && <p className="quiet">Timing only. Records show when a medication was recorded, not whether it affected any result.</p>}
+        </>
+      )}
+    </section>
+  );
+}
+
+const signed = (change: number | null) => (change === null ? "Not compared" : change > 0 ? `+${change}` : String(change));
+
+function Changes({ points }: { points: Point[] }) {
+  const summaries = firstLatest(points);
+  // With mixed units each value carries its own, or the two numbers would read as comparable.
+  const value = (point: Point, mixed: boolean) => (mixed ? `${point.value} ${point.unit || "(no unit)"}` : point.value);
+  return (
+    <section>
+      <h2>First and latest</h2>
+      <Table
+        columns={[
+          column("record", "Record"),
+          column("unit", "Unit"),
+          column("first", "First"),
+          column("firstFlag", "First flag"),
+          column("latest", "Latest"),
+          column("latestFlag", "Latest flag"),
+          column("change", "Change"),
+          column("results", "Results", "number"),
+        ]}
+        rows={summaries.map((item) => ({
+          id: item.record,
+          record: item.record,
+          unit: item.unit,
+          first: value(item.first, item.change === null),
+          firstFlag: item.first.flag || "Not flagged",
+          latest: value(item.latest, item.change === null),
+          latestFlag: item.latest.flag || "Not flagged",
+          change: signed(item.change),
+          results: item.results,
+        }))}
+      />
+      <p className="quiet">Change is the difference between the first and most recent stored values.</p>
+    </section>
+  );
+}
+
+function Variability({ points }: { points: Point[] }) {
+  const dense = seriesWithRange(points);
+  const [chosen, setChosen] = useState("");
+  if (!dense.length) return null;
+  const key = (series: Point[]) => `${series[0]!.record} (${series[0]!.unit || "no unit recorded"})`;
+  const series = dense.find((item) => key(item) === chosen) ?? dense[0]!;
+  const period = rangePeriod(series)!;
+  return (
+    <section>
+      <h2>Variability</h2>
+      <label className="chart-select">
+        Spread of
+        <select value={key(series)} onChange={(event) => setChosen(event.target.value)}>
+          {dense.map((item) => (
+            <option key={key(item)}>{key(item)}</option>
+          ))}
+        </select>
+      </label>
+      <RangeBands ranges={valueRanges(series, period)} period={period} record={series[0]!.record} unit={series[0]!.unit} />
+      <p className="quiet">{`The shaded band runs from each ${period}'s lowest to highest reading. The line is that ${period}'s mean.`}</p>
+    </section>
+  );
+}
+
+function Others({ conditions }: { conditions: Condition[] }) {
+  const lines = conditions.flatMap((item) => bySeries(headlinePoints(item)).map((series) => ({ name: item.name, series })));
+  if (!lines.length) return null;
+  const domain = timeDomain(lines.flatMap((line) => line.series.map((point) => point.time)));
+  return (
+    <section>
+      <h2>Other tracked conditions</h2>
+      <div className="sparklines">
+        {lines.map((line) => (
+          <Sparkline key={`${line.name} ${line.series[0]!.unit}`} title={line.name} points={line.series} domain={domain} />
+        ))}
+      </div>
+      <p className="quiet">One commonly followed measurement per condition, each on its own scale. A condition appears here only when its records include that measurement.</p>
+    </section>
+  );
+}
+
+function Linked({ records }: { records: Condition["records"] }) {
+  return (
+    <section>
+      <h2>Linked records</h2>
+      <p className="quiet">Record types commonly tracked for this condition, grouped by type. Listing a record here does not mean it was recorded for this condition.</p>
+      {Object.entries(records)
+        .filter(([table, rows]) => COLUMNS[table] && rows.length > 0)
+        .map(([table, rows]) => (
+          <div key={table}>
+            <h3>{TABLE_LABELS[table]}</h3>
+            <Table
+              columns={COLUMNS[table]!}
+              rows={table === "lab_results" ? rows.map((row) => ({ ...row, result_value: row.result_value || row.numeric_value! })) : rows}
+            />
+          </div>
+        ))}
+    </section>
+  );
+}

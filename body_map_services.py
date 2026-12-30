@@ -111,7 +111,8 @@ def _reference_range(record: dict[str, Any]) -> str | None:
     low, high = record.get("reference_low"), record.get("reference_high")
     if low is None and high is None:
         return None
-    return f"{'' if low is None else low}\u2013{'' if high is None else high}"
+    low, high = ("" if bound is None else str(bound).removesuffix(".0") for bound in (low, high))
+    return f"{low}\u2013{high}"
 
 
 def _normalize_record(

@@ -13,22 +13,11 @@ import ai_config
 import ai_safety
 import db
 import services
+from models import is_source_flagged
 
 DISCLAIMER = (
     "This report is for organization and education only. It is not a diagnosis or medical advice. "
     "Please discuss important findings, symptoms, medication questions, or abnormal results with a qualified healthcare professional."
-)
-
-REPLAY_INSIGHT_RESPONSE = (
-    "Records show three blood pressure readings in the last 60 days, the most recent on 12 March. "
-    "Two of the three were entered without a source flag, so they are shown here as recorded rather "
-    "than interpreted.\n\n"
-    "Two medications are listed as active, and the record for one of them has no prescriber noted. "
-    "Confirming that detail may be worth doing before the next appointment.\n\n"
-    "Points that may be worth raising with a clinician:\n"
-    "- The gap between the February and March readings, and whether home readings should be logged\n"
-    "- Whether the missing prescriber detail should be filled in from a pharmacy record\n"
-    "- Any symptoms noticed around the dates of those readings"
 )
 
 URGENT_WARNING = (
@@ -224,8 +213,8 @@ def compact_context_for_ai(context: dict) -> dict:
     appointments = context.get("appointments", [])
     reminders = context.get("reminders", [])
 
-    active_medications = [row for row in medications if row.get("status") == "Active"]
-    abnormal_labs = [row for row in labs if row.get("flag") in {"High", "Low", "Abnormal", "Critical"}]
+    active_medications = [row for row in medications if services.is_active(row)]
+    abnormal_labs = [row for row in labs if is_source_flagged(row.get("flag"))]
     recent_cutoff = (date.today() - timedelta(days=30)).isoformat()
     recent_symptoms = [row for row in entries if row.get("entry_date", "") >= recent_cutoff]
     today = date.today().isoformat()
@@ -410,10 +399,10 @@ def generate_rule_based_insights(context: dict, focus_area: str | None = None) -
     appointments = context.get("appointments", [])
     wearables = context.get("wearables", [])
 
-    active_med_count = len([m for m in medications if m.get("status") == "Active"])
+    active_med_count = len([m for m in medications if services.is_active(m)])
     today = date.today().isoformat()
     overdue = [r for r in reminders if r.get("due_date", "") < today and r.get("status") not in {"Completed", "Dismissed"}]
-    abnormal = [lab for lab in labs if lab.get("flag") in {"High", "Low", "Abnormal", "Critical"}]
+    abnormal = [lab for lab in labs if is_source_flagged(lab.get("flag"))]
     missing_ranges = [lab for lab in labs if lab.get("reference_low") is None or lab.get("reference_high") is None]
     body_counts = Counter(e.get("body_system") or "Unspecified" for e in entries)
     recent_cutoff = (date.today() - timedelta(days=30)).isoformat()
@@ -532,11 +521,6 @@ def generate_ai_insight_result(context: dict, focus_area: str | None = None) -> 
             "used_fallback": True,
             "warning": "AI safety-checked insights are disabled by AI_PROVIDER=none. Showing rule-based report instead.",
         }
-    if ai_config.replay_enabled():
-        # Demo replay. This is the one place the real provider path is bypassed: no API key is
-        # required, which is the entire point, because the hosted demo has none. The response is
-        # recorded, not generated, and the UI labels it as such before displaying it.
-        return {"report": _with_disclaimer(REPLAY_INSIGHT_RESPONSE), "used_fallback": False, "warning": None}
     if ai_config.AI_PROVIDER != "zhipu":
         return {
             "report": generate_rule_based_insights(context, focus_area),

@@ -1,6 +1,4 @@
-streamlit
 pandas
-altair
 pytest
 python-dotenv
 ruff

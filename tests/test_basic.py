@@ -1,4 +1,3 @@
-import ast
 import http.client
 import inspect
 import json
@@ -12,13 +11,11 @@ from io import BytesIO, StringIO
 from pathlib import Path
 
 import pytest
-from streamlit.testing.v1 import AppTest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import ai_chat  # noqa: E402
 import ai_config  # noqa: E402
-import app  # noqa: E402
 import body_map_services  # noqa: E402
 import db  # noqa: E402
 import fhir  # noqa: E402
@@ -27,6 +24,10 @@ import insights  # noqa: E402
 import security  # noqa: E402
 import services  # noqa: E402
 import validation  # noqa: E402
+from backend.transfer import IMPORT_FAILURES  # noqa: E402
+
+# The API turns each of these into an explained answer (backend/transfer.py, backend/main.py).
+ANSWERED_FAILURES = (*IMPORT_FAILURES, db.RecordRejected, db.DatabaseBusyError)
 
 CHILD_TABLE_SEEDS = {
     "allergies": {"allergen": "Peanuts", "severity": "Severe"},
@@ -87,20 +88,6 @@ def test_default_zhipu_setup_uses_compact_free_model():
     assert ai_config.ZHIPU_CONTEXT_BYTE_LIMIT <= 1200
 
 
-def test_zhipu_api_key_prefers_streamlit_secret_then_env_then_keychain(monkeypatch):
-    monkeypatch.setattr(ai_config, "streamlit_secret", lambda name: "secret-key" if name == "ZAI_API_KEY" else None)
-    monkeypatch.setattr(ai_config, "_get_keychain_password", lambda: "keychain-key")
-    monkeypatch.setenv("ZAI_API_KEY", "env-key")
-
-    assert ai_config.get_zhipu_api_key() == "secret-key"
-
-    monkeypatch.setattr(ai_config, "streamlit_secret", lambda name: None)
-    assert ai_config.get_zhipu_api_key() == "env-key"
-
-    monkeypatch.delenv("ZAI_API_KEY")
-    assert ai_config.get_zhipu_api_key() == "keychain-key"
-
-
 def test_a_blank_env_key_falls_through_to_the_remaining_tiers(monkeypatch):
     """A whitespace-only value is not a configured key, so it must not end the search.
 
@@ -108,7 +95,6 @@ def test_a_blank_env_key_falls_through_to_the_remaining_tiers(monkeypatch):
     the remaining tiers: chat reported no key and insights fell back to rule-based output while a
     valid `ZHIPU_API_KEY` or Keychain entry sat unread.
     """
-    monkeypatch.setattr(ai_config, "streamlit_secret", lambda name: None)
     monkeypatch.setattr(ai_config, "_get_keychain_password", lambda: "keychain-key")
     monkeypatch.setenv("ZAI_API_KEY", "   ")
     monkeypatch.setenv("ZHIPU_API_KEY", "real-key")
@@ -123,50 +109,6 @@ def test_a_blank_env_key_falls_through_to_the_remaining_tiers(monkeypatch):
     assert ai_config.get_zhipu_api_key() is None
 
 
-def test_every_navigable_page_has_a_dispatch_branch():
-    """A nav entry with no branch in `main` renders an empty content area.
-
-    `PAGES` derives from `NAV_SECTIONS`, so a new section entry is routable the moment it is added --
-    where the old hand-written list would have bounced an unregistered page to the Dashboard
-    fallback in `page_navigation`. This walks `main`'s own source for the names it dispatches on
-    rather than restating them, which would reintroduce the second list the derivation removed.
-    """
-    dispatched = set()
-    for node in ast.walk(ast.parse(inspect.getsource(app.main))):
-        if not (isinstance(node, ast.Compare) and isinstance(node.left, ast.Name) and node.left.id == "page"):
-            continue
-        # strict=True is safe: ast.Compare always carries one comparator per operator.
-        for operator, comparator in zip(node.ops, node.comparators, strict=True):
-            if isinstance(operator, ast.Eq) and isinstance(comparator, ast.Constant):
-                dispatched.add(comparator.value)
-            elif isinstance(operator, ast.In) and isinstance(comparator, ast.Name):
-                dispatched.update(getattr(app, comparator.id))
-
-    assert app.PAGES <= dispatched, f"navigable but never dispatched: {sorted(app.PAGES - dispatched)}"
-    # The other direction: a record page configured but never linked from a section is unreachable
-    # rather than blank, and a subset check only ever catches one of those two.
-    # Also covers `RECORD_PAGE_TABLES`, whose keys are folded into `dispatched` above.
-    assert dispatched <= app.PAGES, f"dispatched but not navigable: {sorted(dispatched - app.PAGES)}"
-    # `RECORD_PAGE_TABLES` inverts `FIELD_CONFIGS`, so two configs sharing a title would silently
-    # collapse into one route and leave the earlier table unreachable with every assertion above green.
-    assert len(app.RECORD_PAGE_TABLES) == len(app.FIELD_CONFIGS), "two FIELD_CONFIGS share a title"
-
-
-def test_export_scope_options_refuses_all_profile_export_while_a_profile_is_locked():
-    """The refusal is unreachable through `main` today and still has to hold.
-
-    `person` is None only when there are no profiles, and then none can be locked, so no amount of
-    driving the app produces the empty case. It is what stops an all-profile export carrying locked
-    records if a future caller ever pairs "no profile selected" with one locked.
-    """
-    person = {"id": 1, "name": "Fictional Person"}
-
-    assert app.export_scope_options(person, True) == ["Selected profile", "All profiles"]
-    assert app.export_scope_options(person, False) == ["Selected profile"]
-    assert app.export_scope_options(None, True) == ["All profiles"]
-    assert app.export_scope_options(None, False) == []
-
-
 def test_clean_payload_passes_non_string_values_through_untouched():
     """`value == ""` is a no-op for a date or a number, and must not raise on the way past.
 
@@ -175,7 +117,7 @@ def test_clean_payload_passes_non_string_values_through_untouched():
     comprehension written `if not value` would erase it, and a recorded 0 is a real reading rather
     than an absence -- the same distinction `clean_payload` already draws for `numeric_value`.
     """
-    cleaned = app.clean_payload(
+    cleaned = validation.clean_payload(
         "health_entries",
         {"entry_date": date(2026, 1, 2), "severity": 0, "title": "", "notes": None},
     )
@@ -184,64 +126,6 @@ def test_clean_payload_passes_non_string_values_through_untouched():
     assert cleaned["severity"] == 0
     assert cleaned["title"] is None
     assert cleaned["notes"] is None
-
-
-def test_column_headers_the_label_map_no_longer_lists_are_still_derived_correctly():
-    """`DISPLAY_COLUMN_LABELS` holds only the headers `format_label` cannot derive.
-
-    These names were spelled out in the map until they were found to be byte-identical to the
-    derived result. Nothing else pins them, so a change to `format_label` -- dropping the ` Id` ->
-    ` ID` fixup, say -- would silently reword real table headers.
-    """
-    assert app.display_column_label("lab_date") == "Lab Date"
-    assert app.display_column_label("body_system") == "Body System"
-    assert app.display_column_label("reference_low") == "Reference Low"
-    assert app.display_column_label("latest_timestamp") == "Latest Timestamp"
-    assert app.display_column_label("emergency_contact") == "Emergency Contact"
-    # Still an exception: `.title()` would give "Date Of Birth" and "Person Id".
-    assert app.display_column_label("date_of_birth") == "Date of Birth"
-    assert app.display_column_label("person_id") == "Profile ID"
-    # An unlisted, unseen column derives rather than rendering the raw name.
-    assert app.display_column_label("some_new_id") == "Some New ID"
-
-
-def test_display_dataframe_uses_readable_column_titles_and_hides_internal_fields():
-    rows = [
-        {
-            "id": 1,
-            "person_id": 2,
-            "date_of_birth": "1990-01-02",
-            "profile_password_hash": "secret-hash",
-            "lab_date": "2026-01-01",
-            "result_value": "5.5",
-            "created_at": "2026-06-01T17:24:30",
-            "updated_at": "2026-06-01T17:30:00",
-        }
-    ]
-
-    frame = app.display_dataframe(rows)
-
-    assert list(frame.columns) == ["ID", "Date of Birth", "Lab Date", "Result", "Created", "Updated"]
-    assert frame.loc[0, "Date of Birth"] == "Jan 2, 1990"
-    assert frame.loc[0, "Lab Date"] == "Jan 1, 2026"
-    assert frame.loc[0, "Created"] == "5:24 PM, Jun 1, 2026"
-    assert frame.loc[0, "Updated"] == "5:30 PM, Jun 1, 2026"
-    assert rows[0]["created_at"] == "2026-06-01T17:24:30"
-
-
-def test_display_dataframe_keeps_unparseable_dates_unchanged():
-    frame = app.display_dataframe(
-        [
-            {
-                "id": 1,
-                "timestamp": "not-a-date",
-                "latest_timestamp": "2026-02-03",
-            }
-        ]
-    )
-
-    assert frame.loc[0, "Timestamp"] == "not-a-date"
-    assert frame.loc[0, "Latest Timestamp"] == "Feb 3, 2026"
 
 
 def test_person_medication_active_filter_lab_latest_password_reminder_insights_backup_and_csv(tmp_path, monkeypatch):
@@ -299,7 +183,6 @@ def test_person_medication_active_filter_lab_latest_password_reminder_insights_b
     stored_hash = security.hash_password("secret")
     assert security.verify_password("secret", stored_hash)
     assert not security.verify_password("wrong", stored_hash)
-    assert not security.health_data_visible({"id": person_id, "profile_password_enabled": 1}, unlocked=False)
 
     services.create_item(
         "reminders",
@@ -692,20 +575,20 @@ def test_ui_payload_normalization_preserves_allergy_text_and_health_severity(tmp
     person_id = services.create_person({"name": "Fictional Person"}, db_path=db_path)
 
     allergy_data = {"allergen": "Dust", "severity": "Severe"}
-    assert app.FIELD_CONFIGS["allergies"]["validator"](allergy_data) == []
+    assert validation.validate_allergy(allergy_data) == []
     allergy_id = services.create_item(
         "allergies",
         person_id,
-        app.clean_payload("allergies", allergy_data),
+        validation.clean_payload("allergies", allergy_data),
         db_path=db_path,
     )
     allergy_update = {"allergen": "Dust", "severity": "Moderate"}
-    assert app.FIELD_CONFIGS["allergies"]["validator"](allergy_update) == []
+    assert validation.validate_allergy(allergy_update) == []
     services.update_item(
         "allergies",
         person_id=person_id,
         record_id=allergy_id,
-        data=app.clean_payload("allergies", allergy_update),
+        data=validation.clean_payload("allergies", allergy_update),
         db_path=db_path,
     )
 
@@ -714,10 +597,10 @@ def test_ui_payload_normalization_preserves_allergy_text_and_health_severity(tmp
         "title": "Headache",
         "severity": "7",
     }
-    assert app.FIELD_CONFIGS["health_entries"]["validator"](health_data) == []
+    assert validation.validate_health_entry(health_data) == []
     # Assert the int conversion happens in clean_payload itself; the stored-type
     # assertions below are also satisfied by SQLite INTEGER column affinity.
-    cleaned_health = app.clean_payload("health_entries", health_data)
+    cleaned_health = validation.clean_payload("health_entries", health_data)
     assert cleaned_health["severity"] == 7
     assert type(cleaned_health["severity"]) is int
     health_id = services.create_item(
@@ -727,12 +610,12 @@ def test_ui_payload_normalization_preserves_allergy_text_and_health_severity(tmp
         db_path=db_path,
     )
     health_update = {**health_data, "severity": "4"}
-    assert app.FIELD_CONFIGS["health_entries"]["validator"](health_update) == []
+    assert validation.validate_health_entry(health_update) == []
     services.update_item(
         "health_entries",
         person_id=person_id,
         record_id=health_id,
-        data=app.clean_payload("health_entries", health_update),
+        data=validation.clean_payload("health_entries", health_update),
         db_path=db_path,
     )
 
@@ -746,117 +629,11 @@ def test_ui_payload_normalization_preserves_allergy_text_and_health_severity(tmp
 
 def test_blank_and_whitespace_severity_normalize_to_none_for_both_severity_tables():
     for table in ("allergies", "health_entries"):
-        assert app.clean_payload(table, {"severity": ""})["severity"] is None
-        assert app.clean_payload(table, {"severity": "   "})["severity"] is None
-    assert app.clean_payload("allergies", {"severity": "Severe"})["severity"] == "Severe"
+        assert validation.clean_payload(table, {"severity": ""})["severity"] is None
+        assert validation.clean_payload(table, {"severity": "   "})["severity"] is None
+    assert validation.clean_payload("allergies", {"severity": "Severe"})["severity"] == "Severe"
     # Payloads that never mention severity must not gain a severity key.
-    assert "severity" not in app.clean_payload("allergies", {"allergen": "Dust"})
-
-
-def test_record_add_draft_is_scoped_to_selected_profile_with_apptest(tmp_path, monkeypatch):
-    db_path = tmp_path / "real.db"
-    monkeypatch.setattr(db, "DB_PATH", db_path)
-    db.init_db(db_path)
-    alice = services.create_person({"name": "Alice"}, db_path=db_path)
-    bob = services.create_person({"name": "Bob"}, db_path=db_path)
-    test_app = AppTest.from_file(str(Path(app.__file__)))
-    test_app.session_state["nav_page"] = "Allergies"
-    test_app.session_state["selected_profile"] = f"Alice (ID {alice})"
-    test_app.run()
-
-    alice_scope = app.record_page_scope("allergies", alice, db_path)
-    test_app.button(key=f"{alice_scope}:add:toggle").click().run()
-    test_app.text_input(key=f"{alice_scope}:add:allergen").set_value(
-        "Unsubmitted Alice draft"
-    ).run()
-    test_app.selectbox(key="selected_profile").select(f"Bob (ID {bob})").run()
-
-    bob_scope = app.record_page_scope("allergies", bob, db_path)
-    assert not test_app.exception
-    assert test_app.session_state[f"{bob_scope}:add:open"] is False
-    test_app.button(key=f"{bob_scope}:add:toggle").click().run()
-    assert test_app.text_input(key=f"{bob_scope}:add:allergen").value == ""
-    assert services.list_items("allergies", bob, db_path=db_path) == []
-
-
-def test_record_edit_state_is_scoped_across_databases_with_overlapping_ids(
-    tmp_path, monkeypatch
-):
-    real_db = tmp_path / "real.db"
-    demo_db = tmp_path / "demo.db"
-    monkeypatch.setattr(db, "DB_PATH", real_db)
-    db.init_db(real_db)
-    db.init_db(demo_db)
-    real_person = services.create_person({"name": "Real Person"}, db_path=real_db)
-    demo_person = services.create_person({"name": "Demo Person"}, db_path=demo_db)
-    real_record = services.create_item(
-        "allergies", real_person, {"allergen": "Real allergy"}, db_path=real_db
-    )
-    demo_record = services.create_item(
-        "allergies", demo_person, {"allergen": "Demo allergy"}, db_path=demo_db
-    )
-    assert (real_person, real_record) == (demo_person, demo_record) == (1, 1)
-
-    test_app = AppTest.from_file(str(Path(app.__file__)))
-    test_app.session_state["nav_page"] = "Allergies"
-    test_app.session_state[app.DEMO_MODE_KEY] = True
-    test_app.session_state[app.DEMO_DB_PATH_KEY] = str(demo_db)
-    test_app.session_state["demo_selected_profile"] = "Demo Person (ID 1)"
-    test_app.run()
-
-    demo_scope = app.record_page_scope("allergies", demo_person, demo_db)
-    test_app.selectbox(key=f"{demo_scope}:edit:selection:0").select("1").run()
-    test_app.text_input(key=f"{demo_scope}:edit:1:allergen").set_value(
-        "Unsubmitted demo edit"
-    ).run()
-
-    test_app.session_state[app.DEMO_MODE_KEY] = False
-    test_app.session_state["selected_profile"] = "Real Person (ID 1)"
-    test_app.run()
-    real_scope = app.record_page_scope("allergies", real_person, real_db)
-    test_app.selectbox(key=f"{real_scope}:edit:selection:0").select("1").run()
-
-    assert not test_app.exception
-    assert test_app.text_input(key=f"{real_scope}:edit:1:allergen").value == "Real allergy"
-    save = next(
-        button
-        for button in test_app.button
-        if button.label == app.action_button_label("Save changes")
-    )
-    save.click().run()
-    assert db.get_record("allergies", 1, db_path=real_db)["allergen"] == "Real allergy"
-    assert db.get_record("allergies", 1, db_path=demo_db)["allergen"] == "Demo allergy"
-
-
-def test_ai_insight_consent_is_scoped_by_profile_and_database(tmp_path, monkeypatch):
-    real_db = tmp_path / "real.db"
-    demo_db = tmp_path / "demo.db"
-    monkeypatch.setattr(db, "DB_PATH", real_db)
-    db.init_db(real_db)
-    db.init_db(demo_db)
-    alice = services.create_person({"name": "Alice"}, db_path=real_db)
-    bob = services.create_person({"name": "Bob"}, db_path=real_db)
-    demo_person = services.create_person({"name": "Demo Person"}, db_path=demo_db)
-
-    test_app = AppTest.from_file(str(Path(app.__file__)))
-    test_app.session_state["nav_page"] = "Health Insights"
-    test_app.session_state["selected_profile"] = f"Alice (ID {alice})"
-    test_app.run()
-    alice_key = f"{app.record_page_scope('insights', alice, real_db)}:ai_consent"
-    test_app.checkbox(key=alice_key).check().run()
-    assert test_app.checkbox(key=alice_key).value is True
-
-    test_app.selectbox(key="selected_profile").select(f"Bob (ID {bob})").run()
-    bob_key = f"{app.record_page_scope('insights', bob, real_db)}:ai_consent"
-    assert test_app.checkbox(key=bob_key).value is False
-
-    test_app.session_state[app.DEMO_MODE_KEY] = True
-    test_app.session_state[app.DEMO_DB_PATH_KEY] = str(demo_db)
-    test_app.session_state["demo_selected_profile"] = f"Demo Person (ID {demo_person})"
-    test_app.run()
-    demo_key = f"{app.record_page_scope('insights', demo_person, demo_db)}:ai_consent"
-    assert not test_app.exception
-    assert test_app.checkbox(key=demo_key).value is False
+    assert "severity" not in validation.clean_payload("allergies", {"allergen": "Dust"})
 
 
 def test_a_record_reassigned_or_deleted_elsewhere_fails_closed(tmp_path):
@@ -904,27 +681,6 @@ def test_locked_write_uses_bounded_wait_and_clean_error(tmp_path, monkeypatch):
     assert db.get_record("allergies", record_id, db_path=db_path)["allergen"] == "Dust"
 
 
-@pytest.mark.parametrize(
-    ("error", "message"),
-    [
-        (db.RecordNotFound(), "no longer available"),
-        (db.DatabaseBusyError(), "database is busy"),
-    ],
-)
-def test_record_change_errors_return_false_with_clean_ui_message(
-    monkeypatch, error, message
-):
-    messages = []
-    fake_streamlit = type("FakeStreamlit", (), {"error": messages.append})()
-    monkeypatch.setattr(app, "st", fake_streamlit)
-
-    def fail():
-        raise error
-
-    assert app.apply_record_change(fail) is False
-    assert message in messages[0]
-
-
 def test_unscoped_db_writes_reject_tables_that_are_not_person_scoped(tmp_path):
     """`people` has no person_id column; scoping it is a programming error, not a silent pass."""
     db_path = tmp_path / "phr.db"
@@ -937,46 +693,6 @@ def test_unscoped_db_writes_reject_tables_that_are_not_person_scoped(tmp_path):
     # The unscoped path that services.update_person uses stays working.
     services.update_person(person_id, {"name": "Renamed"}, db_path=db_path)
     assert services.get_person(person_id, db_path=db_path)["name"] == "Renamed"
-
-
-def test_profile_unlock_state_is_scoped_by_database(monkeypatch, tmp_path):
-    fake_streamlit = type("FakeStreamlit", (), {"session_state": {}})()
-    monkeypatch.setattr(security, "st", fake_streamlit)
-    person = {"id": 1, "profile_password_enabled": 1}
-    first_db = tmp_path / "first.db"
-    second_db = tmp_path / "second.db"
-
-    security.unlock_profile(1, db_path=first_db)
-
-    assert security.health_data_visible(person, db_path=first_db)
-    assert not security.health_data_visible(person, db_path=second_db)
-
-
-def test_locked_profiles_are_masked_in_display_helpers(monkeypatch, tmp_path):
-    fake_streamlit = type("FakeStreamlit", (), {"session_state": {}})()
-    monkeypatch.setattr(security, "st", fake_streamlit)
-    locked = {
-        "id": 7,
-        "name": "Private Person",
-        "date_of_birth": "1990-01-01",
-        "sex": "Female",
-        "relationship": "Self",
-        "emergency_contact": "Private Contact",
-        "notes": "Private note",
-        "profile_password_enabled": 1,
-        "profile_password_hint": "hint",
-    }
-
-    assert app.profile_selection_label(locked, tmp_path / "phr.db") == "Protected profile (ID 7)"
-    safe_rows = app.display_safe_people([locked], tmp_path / "phr.db")
-
-    assert safe_rows == [
-        {
-            "id": 7,
-            "name": "Protected profile",
-            "profile_password_enabled": 1,
-        }
-    ]
 
 
 def test_selected_json_backup_excludes_other_profiles(tmp_path):
@@ -992,122 +708,6 @@ def test_selected_json_backup_excludes_other_profiles(tmp_path):
     assert [person["name"] for person in backup["tables"]["people"]] == ["Selected"]
     assert [med["name"] for med in backup["tables"]["medications"]] == ["Selected Med"]
     assert "Other" not in json.dumps(backup)
-
-
-def test_demo_database_loads_sample_data_without_touching_real_profiles(tmp_path):
-    real_db_path = tmp_path / "real.db"
-    demo_db_path = tmp_path / "demo.db"
-    db.init_db(real_db_path)
-    real_person_id = services.create_person({"name": "Real Person"}, db_path=real_db_path)
-
-    first_demo_id = app.create_demo_database(demo_db_path)
-
-    real_people = services.list_people(db_path=real_db_path)
-    demo_people = services.list_people(db_path=demo_db_path)
-    demo_labs = services.list_items("lab_results", int(first_demo_id), db_path=demo_db_path)
-    demo_context = insights.collect_health_context(int(first_demo_id), None, db_path=demo_db_path)
-
-    assert [person["id"] for person in real_people] == [real_person_id]
-    assert [person["name"] for person in real_people] == ["Real Person"]
-    assert [person["name"] for person in demo_people] == ["Alex Rivera", "Maya Rivera"]
-    assert demo_labs
-    assert demo_context["person"]["name"] == "Alex Rivera"
-    assert services.list_items("lab_results", real_person_id, db_path=real_db_path) == []
-
-
-def test_demo_only_mode_serves_only_the_demo(tmp_path, monkeypatch):
-    """A hosted deployment must not create, read or write the shared real database.
-
-    One process serves every visitor there, so `db.DB_PATH` is not one person's private
-    file but a database all visitors would share.
-    """
-    real_db_path = tmp_path / "never_created" / "phr.db"
-    monkeypatch.setattr(db, "DB_PATH", real_db_path)
-    monkeypatch.setenv("PHR_DEMO_ONLY", "1")
-
-    test_app = AppTest.from_file(str(Path(app.__file__)))
-    test_app.run(timeout=60)
-
-    assert not test_app.exception
-    # `init_db` creates parent directories, so an absent parent proves nothing tried.
-    assert not real_db_path.exists()
-    assert not real_db_path.parent.exists()
-    # The demo starts itself, so a first-time visitor never sees an empty app. The second
-    # profile proves the demo database loaded fully, not just its first row.
-    profile_picker = test_app.selectbox(key="demo_selected_profile")
-    assert profile_picker.value == "Alex Rivera (ID 1)"
-    assert profile_picker.options == ["Alex Rivera (ID 1)", "Maya Rivera (ID 2)"]
-    assert app.DEMO_FICTIONAL_NOTICE in [info.value for info in test_app.info]
-    # Exiting demo mode would drop the visitor onto the shared file the flag protects.
-    assert "exit_demo_mode" not in [button.key for button in test_app.button]
-    assert "start_demo_mode" not in [button.key for button in test_app.button]
-
-
-def test_demo_only_mode_reads_the_secret_before_the_environment(monkeypatch):
-    """A whitespace-only secret is the deployment's answer, not an absence.
-
-    `ai_config.streamlit_secret` strips, so `PHR_DEMO_ONLY = "  "` reaches the caller as `""`, and
-    falling through on that would let a stray environment variable decide instead. The claim is only
-    that narrow: a secret set to the empty string, `false` or `0` is falsy *inside* the helper, which
-    returns None, and there the environment does win -- unchanged by sharing the helper.
-    """
-    monkeypatch.setenv("PHR_DEMO_ONLY", "1")
-
-    monkeypatch.setattr(ai_config, "streamlit_secret", lambda name: "" if name == "PHR_DEMO_ONLY" else None)
-    assert app.demo_only_mode() is False
-
-    monkeypatch.setattr(ai_config, "streamlit_secret", lambda name: "yes" if name == "PHR_DEMO_ONLY" else None)
-    assert app.demo_only_mode() is True
-
-    monkeypatch.setattr(ai_config, "streamlit_secret", lambda name: None)
-    assert app.demo_only_mode() is True
-
-
-@pytest.mark.sqlite_only
-def test_demo_only_mode_is_off_unless_configured(tmp_path, monkeypatch):
-    """`streamlit run app.py` is unchanged: the real database is still created locally."""
-    real_db_path = tmp_path / "real" / "phr.db"
-    monkeypatch.setattr(db, "DB_PATH", real_db_path)
-    monkeypatch.delenv("PHR_DEMO_ONLY", raising=False)
-
-    test_app = AppTest.from_file(str(Path(app.__file__)))
-    test_app.run(timeout=60)
-
-    assert not test_app.exception
-    assert real_db_path.exists()
-    assert "start_demo_mode" in [button.key for button in test_app.button]
-
-
-@pytest.mark.parametrize("supplied_path", [None, "explicit"])
-def test_resolving_the_real_database_is_blocked_in_demo_only_mode(tmp_path, monkeypatch, supplied_path):
-    """The guard sits at the resolver, so an explicit path is refused like an omitted one.
-
-    `app.py` resolves `db.DB_PATH` into a concrete value in roughly two dozen call sites
-    before calling down, so a check that only caught `db_path is None` would miss the
-    leak entirely.
-    """
-    real_db_path = tmp_path / "real.db"
-    monkeypatch.setattr(db, "DB_PATH", real_db_path)
-    db.init_db(real_db_path)
-    services.create_person({"name": "Real Person"}, db_path=real_db_path)
-    monkeypatch.setattr(db, "DEMO_ONLY_MODE", True)
-
-    requested = None if supplied_path is None else real_db_path
-    with pytest.raises(RuntimeError, match="demo-only mode"):
-        services.list_people(db_path=requested)
-
-
-def test_demo_only_mode_still_allows_the_session_demo_database(tmp_path, monkeypatch):
-    """The guard blocks only the shared real file, not the per-session demo database."""
-    monkeypatch.setattr(db, "DB_PATH", tmp_path / "real.db")
-    demo_db_path = tmp_path / "demo.db"
-    app.create_demo_database(demo_db_path)
-    monkeypatch.setattr(db, "DEMO_ONLY_MODE", True)
-
-    assert [person["name"] for person in services.list_people(db_path=demo_db_path)] == [
-        "Alex Rivera",
-        "Maya Rivera",
-    ]
 
 
 def test_fhir_r4_and_r5_export_and_import_round_trip(tmp_path):
@@ -1646,53 +1246,6 @@ def test_fhir_patient_note_extension_overrides_the_generic_import_note(tmp_path)
     assert notes["Plain"] == "Imported from FHIR."
 
 
-def _import_export_app(tmp_path, monkeypatch, name="import-export.db"):
-    """An app wired to a throwaway database, parked on the Import/Export page."""
-    app_db_path = tmp_path / name
-    monkeypatch.setattr(db, "DB_PATH", app_db_path)
-    db.init_db(app_db_path)
-    services.create_person({"name": "Fictional Person"}, db_path=app_db_path)
-    test_app = AppTest.from_file(str(Path(app.__file__)))
-    test_app.session_state["nav_page"] = "Import/Export"
-    test_app.run(timeout=60)
-    return app_db_path, test_app
-
-
-def test_a_locked_profile_removes_the_all_profile_export_scope(tmp_path, monkeypatch):
-    """The lock gate itself, not just the pure helper that formats its answer.
-
-    `export_scope_options` is handed a bool, so its unit test cannot catch the wiring that produces
-    that bool. Setting `all_profile_export_available = True` in `page_import_export` leaves every
-    assertion in that unit test passing while a locked profile's records leave in the all-profile
-    FHIR bundle and JSON backup -- the export leak AGENTS.md section 4 exists to prevent.
-
-    Two profiles are needed: the locked one cannot be the selected one, because a locked selection
-    is stopped by the unlock gate long before this page renders.
-    """
-    monkeypatch.delenv("PHR_DEMO_ONLY", raising=False)
-    app_db_path = tmp_path / "locked-export.db"
-    monkeypatch.setattr(db, "DB_PATH", app_db_path)
-    db.init_db(app_db_path)
-    visible = services.create_person({"name": "Visible Person"}, db_path=app_db_path)
-    protected = services.create_person({"name": "Protected Person"}, db_path=app_db_path)
-    db.update_record(
-        "people",
-        protected,
-        {"profile_password_enabled": 1, "profile_password_hash": security.hash_password("correct horse")},
-        db_path=app_db_path,
-    )
-
-    test_app = AppTest.from_file(str(Path(app.__file__)))
-    test_app.session_state["nav_page"] = "Import/Export"
-    test_app.session_state["selected_profile"] = f"Visible Person (ID {visible})"
-    test_app.run(timeout=60)
-
-    assert not test_app.exception
-    for key in ("fhir_export_scope", "json_backup_scope"):
-        scope = next(widget for widget in test_app.selectbox if widget.key == key)
-        assert list(scope.options) == ["Selected profile"], f"{key} still offers an all-profile export"
-
-
 def _fhir_uploader(test_app):
     return next(widget for widget in test_app.file_uploader if widget.label == "Import FHIR Bundle")
 
@@ -1708,95 +1261,6 @@ SMALL_BUNDLE = json.dumps(
 ).encode()
 
 
-def test_successful_fhir_import_empties_the_uploader_so_it_cannot_run_twice(tmp_path, monkeypatch):
-    """The double-import this fixes: the file used to stay queued with the button still live, and a
-    second click created a complete duplicate profile with no warning."""
-    app_db_path, test_app = _import_export_app(tmp_path, monkeypatch)
-    _fhir_uploader(test_app).set_value(("bundle.json", SMALL_BUNDLE, "application/json")).run(timeout=60)
-
-    next(button for button in test_app.button if "Import FHIR Bundle" in str(button.label)).click().run(timeout=60)
-
-    assert not test_app.exception
-    names = [person["name"] for person in services.list_people(db_path=app_db_path)]
-    assert names == ["Fictional Person", "Uploaded Person"]
-    # The widget is remounted under a new key, so it comes back empty and the Import button is gone.
-    assert _fhir_uploader(test_app).value is None
-    assert not [button for button in test_app.button if "Import FHIR Bundle" in str(button.label)]
-
-
-def test_successful_import_reports_what_landed(tmp_path, monkeypatch):
-    """A successful import used to display nothing at all: st.rerun() discarded the success message
-    written immediately before it, which is very likely why anyone would click Import twice."""
-    _, test_app = _import_export_app(tmp_path, monkeypatch)
-    _fhir_uploader(test_app).set_value(("bundle.json", SMALL_BUNDLE, "application/json")).run(timeout=60)
-
-    next(button for button in test_app.button if "Import FHIR Bundle" in str(button.label)).click().run(timeout=60)
-
-    # Exactly one, not `any`: the result is rendered by a single inline panel now, and an `any`
-    # would keep passing if a second surface were reintroduced and started duplicating every message.
-    landed = [message for message in test_app.success if "Imported 2 record(s)" in message.value]
-    assert len(landed) == 1, f"expected one inline panel, got {len(landed)}"
-
-
-def test_a_failed_import_keeps_the_file_queued_and_says_nothing_was_imported(tmp_path, monkeypatch):
-    """Keeping the file is only safe because the import is atomic -- before that, a retry could
-    compound a partial import rather than repeat a no-op."""
-    app_db_path, test_app = _import_export_app(tmp_path, monkeypatch)
-    _fhir_uploader(test_app).set_value(("bundle.json", b"{not valid json", "application/json")).run(timeout=60)
-
-    next(button for button in test_app.button if "Import FHIR Bundle" in str(button.label)).click().run(timeout=60)
-
-    assert not test_app.exception
-    assert [person["name"] for person in services.list_people(db_path=app_db_path)] == ["Fictional Person"]
-    assert any("Nothing was imported" in message.value for message in test_app.error)
-    # Still queued, so the user can fix the cause and retry without browsing for the file again.
-    assert _fhir_uploader(test_app).value is not None
-
-
-def test_uploader_key_changes_only_after_a_successful_import(monkeypatch):
-    """The reset counter is what remounts the widget; bumping it on failure would drop the file."""
-    fake = type("FakeStreamlit", (), {"session_state": {}})()
-    monkeypatch.setattr(app, "st", fake)
-    scope = app.import_scope("/tmp/phr.db", 1)
-
-    first = app.import_uploader_key(scope, "fhir_bundle")
-
-    assert app.import_uploader_key(scope, "fhir_bundle") == first
-    app.clear_import_uploader(scope, "fhir_bundle")
-    assert app.import_uploader_key(scope, "fhir_bundle") != first
-
-
-def test_a_queued_csv_cannot_follow_the_user_to_another_profile(monkeypatch):
-    """A file chosen while one profile is selected must not import into a different one.
-
-    The rows land on whoever is selected when Import is clicked, so an unscoped uploader key would
-    silently write one profile's file into another's records -- a misdirected write, not a visible
-    error. Same reason `record_page_scope` scopes CRUD widget state.
-    """
-    fake = type("FakeStreamlit", (), {"session_state": {}})()
-    monkeypatch.setattr(app, "st", fake)
-
-    alpha = app.import_uploader_key(app.import_scope("/tmp/phr.db", 1), "labs_csv")
-    beta = app.import_uploader_key(app.import_scope("/tmp/phr.db", 2), "labs_csv")
-    demo = app.import_uploader_key(app.import_scope("/tmp/demo.db", 1), "labs_csv")
-
-    assert alpha != beta, "a queued CSV would carry across a profile switch"
-    assert alpha != demo, "a queued CSV would carry across a real/demo database switch"
-
-
-def test_clearing_one_uploader_leaves_other_scopes_queued(monkeypatch):
-    """Clearing is per (database, profile, importer) -- a success in one scope must not drop a file
-    queued in another."""
-    fake = type("FakeStreamlit", (), {"session_state": {}})()
-    monkeypatch.setattr(app, "st", fake)
-    mine, theirs = app.import_scope("/tmp/phr.db", 1), app.import_scope("/tmp/phr.db", 2)
-    before = app.import_uploader_key(theirs, "labs_csv")
-
-    app.clear_import_uploader(mine, "labs_csv")
-
-    assert app.import_uploader_key(theirs, "labs_csv") == before
-
-
 @pytest.mark.parametrize(
     "label, payload, importer",
     [
@@ -1806,8 +1270,8 @@ def test_clearing_one_uploader_leaves_other_scopes_queued(monkeypatch):
         ("backup with an orphan foreign key", json.dumps({"version": 1, "tables": {"allergies": [{"id": 1, "person_id": 999, "allergen": "X"}]}}), "backup"),
     ],
 )
-def test_import_failures_the_ui_must_catch_are_all_in_the_caught_tuple(tmp_path, label, payload, importer):
-    """These reach the UI as a raw traceback unless caught, which is the no-feedback bug again.
+def test_every_import_failure_is_one_the_api_answers(tmp_path, label, payload, importer):
+    """Anything else would answer a bare 500 with no explanation.
 
     Neither is a `ValueError`: the first raises AttributeError inside the bundle parser, the second
     sqlite3.IntegrityError inside the write. Enumerating only the obvious exception types is how the
@@ -1821,7 +1285,7 @@ def test_import_failures_the_ui_must_catch_are_all_in_the_caught_tuple(tmp_path,
         else (lambda: imports_exports.import_json_backup(payload, db_path=db_path))
     )
 
-    with pytest.raises(app.IMPORT_FAILURES):
+    with pytest.raises(ANSWERED_FAILURES):
         call()
 
 
@@ -1861,21 +1325,11 @@ def test_json_restore_rolls_back_a_clear_existing_that_fails_mid_write(tmp_path)
                                   "allergies": [{"id": 1, "person_id": 999, "allergen": "Nuts"}]}}
     )
 
-    with pytest.raises(app.IMPORT_FAILURES):
+    with pytest.raises(ANSWERED_FAILURES):
         imports_exports.import_json_backup(payload, clear_existing=True, db_path=db_path)
 
     assert [person["name"] for person in services.list_people(db_path=db_path)] == ["Pre-existing"]
     assert len(services.list_items("lab_results", keeper, db_path=db_path)) == 1
-
-
-def test_import_result_counts_normalises_all_three_importer_shapes():
-    """FHIR returns per-table counts, CSV returns an integer, JSON restore returns nothing."""
-    assert app.import_result_counts({"imported": {"people": 1, "lab_results": 4, "allergies": 0}}) == {
-        "people": 1,
-        "lab_results": 4,
-    }
-    assert app.import_result_counts({"imported": 7}) == {"records": 7}
-    assert app.import_result_counts(None) == {}
 
 
 def test_latest_labs_tie_breaks_same_day_by_newer_record(tmp_path):
@@ -2143,7 +1597,7 @@ def test_ai_chat_api_key_has_no_precedence_of_its_own(monkeypatch):
 
     It used to run the secret and environment tiers itself before delegating, so the delegation
     branch and the Keychain tier behind it were never reached from here. Precedence between the
-    three sources stays pinned by `test_zhipu_api_key_prefers_streamlit_secret_then_env_then_keychain`;
+    three sources stays pinned by `test_a_blank_env_key_falls_through_to_the_remaining_tiers`;
     duplicating it here would be a second copy that can drift.
     """
     monkeypatch.setenv("ZAI_API_KEY", "env-key-that-must-be-ignored")
@@ -2644,34 +2098,6 @@ def test_http_error_details_never_carry_provider_text(body):
     assert insights.parse_http_error(error) == (None, "HTTP 429")
 
 
-def test_profile_write_busy_shows_clean_error_with_apptest(tmp_path, monkeypatch):
-    db_path = tmp_path / "real.db"
-    monkeypatch.setattr(db, "DB_PATH", db_path)
-    db.init_db(db_path)
-    alice = services.create_person({"name": "Alice"}, db_path=db_path)
-
-    test_app = AppTest.from_file(str(Path(app.__file__)))
-    test_app.session_state["nav_page"] = "Profiles"
-    test_app.run()
-    test_app.selectbox(key="edit_profile_selection_0").select(str(alice)).run()
-
-    def busy_update(*_args, **_kwargs):
-        raise db.DatabaseBusyError(
-            "The health record database is busy. Wait a moment and try again."
-        )
-
-    monkeypatch.setattr(services, "update_person", busy_update)
-    save = next(
-        button
-        for button in test_app.button
-        if button.label == app.action_button_label("Save changes")
-    )
-    save.click().run()
-
-    assert not test_app.exception
-    assert any("database is busy" in error.value for error in test_app.error)
-
-
 @pytest.mark.sqlite_only
 def test_omitted_db_path_resolves_at_call_time_not_import_time(tmp_path, monkeypatch):
     """A bare call must honour a repointed db.DB_PATH.
@@ -2689,51 +2115,6 @@ def test_omitted_db_path_resolves_at_call_time_not_import_time(tmp_path, monkeyp
     assert patched.exists()
     assert [row["name"] for row in services.list_people()] == ["Late Bound"]
     assert services.get_person(person_id)["name"] == "Late Bound"
-
-
-def test_no_caller_forwards_none_into_profile_unlock_scoping(tmp_path, monkeypatch):
-    """`security._db_scope(None)` is a real bucket, not a sentinel -- so None must never reach it.
-
-    `_db_scope` hashes a real path but returns the literal "default" for None. If a caller
-    forwarded None, unlock state for a locked profile would be shared across every database,
-    merging demo and real sessions. security.py imports no `db`, so it cannot resolve the
-    path itself; the caller must.
-    """
-    fake_streamlit = type("FakeStreamlit", (), {"session_state": {}})()
-    monkeypatch.setattr(security, "st", fake_streamlit)
-    monkeypatch.setattr(app, "st", type("FakeAppSt", (), {"markdown": staticmethod(lambda *a, **k: None)})())
-    real_db = tmp_path / "real.db"
-    monkeypatch.setattr(db, "DB_PATH", real_db)
-
-    seen = []
-    original_scope = security._db_scope
-    monkeypatch.setattr(security, "_db_scope", lambda db_path=None: seen.append(db_path) or original_scope(db_path))
-
-    person = {"id": 1, "name": "Scoped Person", "profile_password_enabled": 1}
-    security.unlock_profile(1, db_path=real_db)
-    before = len(seen)  # the unlock above already recorded one call
-
-    assert app.is_locked_profile(person) is False
-    app.selected_profile_banner(person)
-    app.display_safe_people([person])
-    app.profile_selection_label(person)
-
-    assert len(seen) > before, "expected the profile helpers to consult _db_scope"
-    assert None not in seen, f"a caller forwarded None into _db_scope: {seen}"
-
-
-def test_locked_profile_stays_locked_when_db_path_is_omitted(tmp_path, monkeypatch):
-    """Unlocking under one database must not unlock a bare call scoped to another."""
-    fake_streamlit = type("FakeStreamlit", (), {"session_state": {}})()
-    monkeypatch.setattr(security, "st", fake_streamlit)
-    other_db = tmp_path / "other.db"
-    monkeypatch.setattr(db, "DB_PATH", tmp_path / "real.db")
-
-    person = {"id": 1, "profile_password_enabled": 1}
-    security.unlock_profile(1, db_path=other_db)
-
-    assert app.is_locked_profile(person, other_db) is False
-    assert app.is_locked_profile(person) is True
 
 
 # --- Chronic conditions (person-scoped record type) ---------------------------------------------
@@ -2900,17 +2281,6 @@ def test_init_db_adds_conditions_table_to_a_pre_existing_database(tmp_path):
     assert [row["condition_name"] for row in services.tracked_conditions(person_id, db_path=db_path)] == [
         "Asthma"
     ]
-
-
-def test_condition_display_lines_omits_missing_source_and_blank_rows():
-    lines = app.condition_display_lines(
-        [
-            {"condition_name": "Diabetes", "source": "Endocrinologist"},
-            {"condition_name": "Asthma", "source": None},
-            {"condition_name": "  ", "source": "Primary Care"},
-        ]
-    )
-    assert lines == ["Diabetes — Endocrinologist", "Asthma"]
 
 
 # --- regressions from the 2026-08-04 independent review ---------------------------------------
@@ -3109,7 +2479,7 @@ def test_the_fhir_clear_guard_sees_every_profile_not_just_the_bundle_s_own(tmp_p
 
 
 def test_the_fhir_clear_refusal_names_what_is_lost_but_never_how_much(tmp_path):
-    """A locked profile's row count is health data, and this string reaches st.error verbatim.
+    """A locked profile's row count is health data, and this string is shown verbatim.
 
     AGENTS.md section 4 lists error messages among the channels a locked profile must not leak
     through, and the guard is database-global by necessity -- it sees locked profiles too.
@@ -3326,62 +2696,13 @@ def test_nesting_write_transaction_fails_fast_rather_than_half_committing(tmp_pa
     assert len(services.list_people(db_path=database)) == 2
 
 
-def test_an_all_invalid_csv_does_not_report_a_bare_success(tmp_path):
-    """"Import complete." dropped the skip count in exactly the case that needs it."""
-    outcome = {
-        "title": "Import labs CSV",
-        "succeeded": True,
-        "message": "",
-        "counts": app.import_result_counts({"imported": 0, "skipped": [{"row": 1}, {"row": 2}]}),
-        "skipped": [{"row": 1}, {"row": 2}],
-    }
-
-    summary = app.import_outcome_summary(outcome)
-
-    assert "No records imported" in summary
-    assert "2 entr(y/ies) skipped" in summary
-    # No zero-row table, but still distinguishable from "this importer reports no counts at all".
-    assert app.import_result_counts({"imported": 0}) == {app.NO_RECORDS_IMPORTED: 0}
-    assert app.import_result_counts({"imported": 3}) == {"records": 3}
-    assert app.import_result_counts(None) == {}
-
-
-def test_an_import_that_stored_nothing_does_not_read_like_a_successful_restore(tmp_path):
-    """A clear-existing import of an empty bundle wipes every table and returns all-zero counts.
-
-    Collapsing that to `{}` made it indistinguishable from the JSON restore, which reports no counts
-    by design -- so the most destructive outcome in the app rendered the same bare green
-    "Import complete." as an ordinary success.
-    """
-    empty_bundle_result = {"imported": {table: 0 for table in db.TABLES}, "skipped": []}
-    restore_result = None
-
-    empty = {
-        "title": "Import FHIR Bundle",
-        "succeeded": True,
-        "message": "",
-        "counts": app.import_result_counts(empty_bundle_result),
-        "skipped": [],
-    }
-    restore = {
-        "title": "Restore backup",
-        "succeeded": True,
-        "message": "",
-        "counts": app.import_result_counts(restore_result),
-        "skipped": [],
-    }
-
-    assert "No records were imported" in app.import_outcome_summary(empty)
-    assert app.import_outcome_summary(restore) == "Import complete."
-
-
 def test_two_threads_importing_get_a_retryable_failure_not_a_traceback(tmp_path):
     """The nesting guard must not fire on ordinary cross-session concurrency.
 
     Nesting is a `with` inside a `with` -- same thread by definition. Two browser tabs importing at
     once is concurrency SQLite's busy timeout already handles, and a module-level guard turned it
-    into a bare RuntimeError that `IMPORT_FAILURES` does not catch, so Streamlit rendered a
-    traceback (printing the database path) instead of the retryable failure message.
+    into a bare RuntimeError that the API does not catch, so the answer was a
+    bare 500 instead of the retryable failure message.
     """
     database = tmp_path / "concurrent.db"
     db.init_db(database)
@@ -3406,189 +2727,10 @@ def test_two_threads_importing_get_a_retryable_failure_not_a_traceback(tmp_path)
 
     exc = seen["exc"]
     if exc is not None:
-        assert isinstance(exc, app.IMPORT_FAILURES), f"{type(exc).__name__} would render as a traceback"
+        assert isinstance(exc, ANSWERED_FAILURES), f"{type(exc).__name__} would render as a traceback"
         assert str(database) not in str(exc)
     # A genuine same-thread nest is still refused.
     with db.write_transaction(database):
         with pytest.raises(RuntimeError, match="already open"):
             with db.write_transaction(database):
                 pass
-
-
-# --- Demo replay mode -------------------------------------------------------------
-#
-# The hosted demo has no API key, so AI_REPLAY serves a recorded response instead of
-# calling a provider. These tests patch urlopen to raise, which proves the network is
-# never touched rather than merely that a response came back.
-
-
-def _explode_urlopen(*_args, **_kwargs):
-    raise AssertionError("replay mode must not call the provider")
-
-
-def test_replay_disabled_by_default(monkeypatch):
-    monkeypatch.delenv("AI_REPLAY", raising=False)
-
-    assert ai_config.replay_enabled() is False
-
-
-def test_replay_flag_is_read_after_ai_config_import(monkeypatch):
-    # ai_config's other flags are module constants frozen at import time. replay_enabled()
-    # deliberately is not: this module has long been imported by the time a test runs, so a
-    # constant would make setenv a no-op and silently void the replay tests below.
-    monkeypatch.setenv("AI_REPLAY", "1")
-    assert ai_config.replay_enabled() is True
-
-    monkeypatch.setenv("AI_REPLAY", "0")
-    assert ai_config.replay_enabled() is False
-
-
-def test_replay_insights_returns_recorded_report_without_calling_provider(monkeypatch):
-    monkeypatch.setenv("AI_REPLAY", "1")
-    monkeypatch.setattr(ai_config, "AI_PROVIDER", "zhipu")
-    monkeypatch.setattr(insights.urllib.request, "urlopen", _explode_urlopen)
-
-    result = insights.generate_ai_insight_result({"person": {"relationship": "Self"}}, "General overview")
-
-    assert insights.REPLAY_INSIGHT_RESPONSE in result["report"]
-    assert result["used_fallback"] is False
-    assert result["warning"] is None
-
-
-def test_replay_chat_returns_recorded_answer_without_calling_provider(monkeypatch):
-    monkeypatch.setenv("AI_REPLAY", "1")
-    monkeypatch.setattr(ai_chat.urllib.request, "urlopen", _explode_urlopen)
-
-    answer = ai_chat.call_zhipu_chat([{"role": "user", "content": "Summarize my recent labs."}])
-
-    assert answer == ai_chat.REPLAY_CHAT_RESPONSE
-
-
-def test_replay_works_with_no_api_key_configured(monkeypatch):
-    # The load-bearing case: the hosted demo has no key at all.
-    monkeypatch.setenv("AI_REPLAY", "1")
-    monkeypatch.setattr(ai_config, "AI_PROVIDER", "zhipu")
-    monkeypatch.setattr(ai_config, "get_zhipu_api_key", lambda: None)
-    monkeypatch.setattr(ai_chat, "get_zhipu_api_key", lambda: None)
-
-    result = insights.generate_ai_insight_result({"person": {"relationship": "Self"}}, None)
-    answer = ai_chat.call_zhipu_chat([{"role": "user", "content": "Hello."}])
-
-    assert result["used_fallback"] is False
-    assert answer == ai_chat.REPLAY_CHAT_RESPONSE
-
-
-def test_replay_takes_precedence_over_a_configured_key(monkeypatch):
-    # A developer machine has a Keychain entry; an AI_REPLAY in the environment still wins.
-    monkeypatch.setenv("AI_REPLAY", "1")
-    monkeypatch.setattr(ai_config, "AI_PROVIDER", "zhipu")
-    monkeypatch.setattr(ai_config, "get_zhipu_api_key", lambda: "real-key")
-    monkeypatch.setattr(ai_chat, "get_zhipu_api_key", lambda: "real-key")
-    monkeypatch.setattr(insights.urllib.request, "urlopen", _explode_urlopen)
-    monkeypatch.setattr(ai_chat.urllib.request, "urlopen", _explode_urlopen)
-
-    assert insights.REPLAY_INSIGHT_RESPONSE in insights.generate_ai_insight_result({}, None)["report"]
-    assert ai_chat.call_zhipu_chat([{"role": "user", "content": "Hi."}]) == ai_chat.REPLAY_CHAT_RESPONSE
-
-
-def test_replay_insight_report_still_carries_the_disclaimer(monkeypatch):
-    monkeypatch.setenv("AI_REPLAY", "1")
-    monkeypatch.setattr(ai_config, "AI_PROVIDER", "zhipu")
-
-    report = insights.generate_ai_insight_result({}, None)["report"]
-
-    assert insights.DISCLAIMER in report
-
-
-def test_replay_respects_ai_provider_none(monkeypatch):
-    # An explicit disable outranks the demo flag.
-    monkeypatch.setenv("AI_REPLAY", "1")
-    monkeypatch.setattr(ai_config, "AI_PROVIDER", "none")
-
-    result = insights.generate_ai_insight_result({}, None)
-
-    assert result["used_fallback"] is True
-    assert insights.REPLAY_INSIGHT_RESPONSE not in result["report"]
-
-
-def test_replay_chat_labels_the_demo_without_claiming_data_is_sent(tmp_path, monkeypatch):
-    monkeypatch.setenv("AI_REPLAY", "1")
-    db_path = tmp_path / "real.db"
-    monkeypatch.setattr(db, "DB_PATH", db_path)
-    db.init_db(db_path)
-    alice = services.create_person({"name": "Alice"}, db_path=db_path)
-    services.create_item("allergies", alice, {"allergen": "Penicillin"}, db_path=db_path)
-
-    test_app = AppTest.from_file(str(Path(app.__file__)))
-    test_app.session_state["nav_page"] = "AI Chat"
-    test_app.session_state["selected_profile"] = f"Alice (ID {alice})"
-    test_app.run()
-
-    # The recorded-response banner must be present, and the consent copy must not claim
-    # data is sent to a provider when replay means nothing leaves the app.
-    banners = [element.value for element in test_app.info]
-    assert any("recorded sample text" in text for text in banners)
-    consent_labels = [box.label for box in test_app.checkbox]
-    assert any("no data is sent" in label for label in consent_labels)
-    assert not any("sent to Zhipu AI" in label for label in consent_labels)
-
-
-def test_ai_settings_hides_key_form_where_keychain_storage_is_unavailable(tmp_path, monkeypatch):
-    db_path = tmp_path / "real.db"
-    monkeypatch.setattr(db, "DB_PATH", db_path)
-    db.init_db(db_path)
-    alice = services.create_person({"name": "Alice"}, db_path=db_path)
-    monkeypatch.setattr(app.sys, "platform", "linux")
-
-    test_app = AppTest.from_file(str(Path(app.__file__)))
-    test_app.session_state["nav_page"] = "Settings"
-    test_app.session_state["selected_profile"] = f"Alice (ID {alice})"
-    test_app.run()
-
-    # store_zhipu_api_key can only succeed on macOS, so off-platform the form would invite a
-    # paste that always fails. Point at the channels that do work instead.
-    assert "Zhipu AI API key" not in [field.label for field in test_app.text_input]
-    assert any("ZAI_API_KEY" in element.value for element in test_app.caption)
-
-
-def test_ai_settings_keeps_key_form_on_macos(tmp_path, monkeypatch):
-    db_path = tmp_path / "real.db"
-    monkeypatch.setattr(db, "DB_PATH", db_path)
-    db.init_db(db_path)
-    alice = services.create_person({"name": "Alice"}, db_path=db_path)
-    monkeypatch.setattr(app.sys, "platform", "darwin")
-
-    test_app = AppTest.from_file(str(Path(app.__file__)))
-    test_app.session_state["nav_page"] = "Settings"
-    test_app.session_state["selected_profile"] = f"Alice (ID {alice})"
-    test_app.run()
-
-    assert "Zhipu AI API key" in [field.label for field in test_app.text_input]
-
-
-def test_replay_activates_from_streamlit_secrets_without_an_env_var(monkeypatch):
-    # Hosted Streamlit offers a secrets editor, not an environment-variable field. Streamlit
-    # does promote top-level secrets into os.environ, but only inside its own lazy secrets
-    # parse, which the replay checks deliberately run ahead of.
-    monkeypatch.delenv("AI_REPLAY", raising=False)
-    monkeypatch.setattr(
-        ai_config, "streamlit_secret", lambda name: "1" if name == "AI_REPLAY" else None
-    )
-
-    assert ai_config.replay_enabled() is True
-
-
-def test_replay_chat_page_does_not_claim_context_is_sent(tmp_path, monkeypatch):
-    monkeypatch.setenv("AI_REPLAY", "1")
-    db_path = tmp_path / "real.db"
-    monkeypatch.setattr(db, "DB_PATH", db_path)
-    db.init_db(db_path)
-    alice = services.create_person({"name": "Alice"}, db_path=db_path)
-
-    test_app = AppTest.from_file(str(Path(app.__file__)))
-    test_app.session_state["nav_page"] = "AI Chat"
-    test_app.session_state["selected_profile"] = f"Alice (ID {alice})"
-    test_app.run()
-
-    page_text = " ".join(element.value for element in test_app.markdown)
-    assert "sent to Zhipu AI" not in page_text

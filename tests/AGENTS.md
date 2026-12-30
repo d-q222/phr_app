@@ -14,4 +14,4 @@ These instructions supplement the repository-root `AGENTS.md` when working insid
 - Add regression tests near related coverage in `tests/test_basic.py` unless a focused new test module
   materially improves organization.
 - Do not weaken existing assertions or delete coverage to make new code pass.
-- Prefer focused service/pure-function tests over brittle Streamlit rendering tests.
+- Prefer focused service/pure-function tests over brittle page rendering tests.

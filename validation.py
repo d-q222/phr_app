@@ -40,10 +40,9 @@ def valid_number(value: object, label: str, required: bool = False) -> list[str]
     if isinstance(value, bool):
         return [f"{label} must be numeric."]
     try:
-        float(value)
-    except (TypeError, ValueError):
+        return [] if isfinite(float(value)) else [f"{label} must be numeric."]
+    except (TypeError, ValueError, OverflowError):
         return [f"{label} must be numeric."]
-    return []
 
 
 def normalize_optional_number(value: object) -> float | None:
@@ -88,12 +87,28 @@ def parse_plain_decimal(value: object) -> float | None:
     return parsed if isfinite(parsed) else None
 
 
+_CHANGES_A_NUMBER = re.compile(r"[<>\u2264\u2265~-]|\b(?:less|lower|below|under|above|over|greater|higher|more|not|least|most|about|approx)", re.I)
+
+
+def number_after_edit(written: object, number: float | None) -> float | None:
+    """The number for a corrected written result. The old one stays only where the new text still gives it alone,
+    as "5.6 (fasting)" and "1,200" do and "<5.6" does not."""
+    text = re.sub(r"(?<=[0-9]),(?=[0-9]{3}(?![0-9]))", "", str(written or ""))
+    found = re.findall(r"[0-9]+(?:\.[0-9]+)?", text)
+    is_alone = len(found) == 1 and text.strip().startswith(found[0]) and not _CHANGES_A_NUMBER.search(text)
+    if number is not None and is_alone and float(found[0]) == number:
+        return number
+    return parse_plain_decimal(written)
+
+
 def valid_severity(value: object) -> list[str]:
     if is_blank(value):
         return []
     try:
-        severity = int(value)
-    except (TypeError, ValueError):
+        severity = float(value)
+        if isinstance(value, bool) or not severity.is_integer():
+            raise ValueError
+    except (TypeError, ValueError, OverflowError):
         return ["Severity must be a whole number from 1 to 10."]
     if severity < 1 or severity > 10:
         return ["Severity must be between 1 and 10."]
@@ -180,3 +195,38 @@ def validate_wearable(data: dict) -> list[str]:
     errors += valid_number(data.get("value"), "Value", required=True)
     errors += require(data.get("timestamp"), "Timestamp")
     return errors
+
+
+# What the validators above take a blank status to mean. Stored as blank, a medication would drop out
+# of the active list and the emergency snapshot.
+STATUS_WHEN_BLANK = {"medications": "Active", "reminders": "Upcoming"}
+
+
+def clean_payload(table: str, payload: dict, *, derive_numeric_value: bool = True) -> dict:
+    """Normalize a submitted form payload for storage.
+
+    `derive_numeric_value` is False on the edit path. Deriving there would rewrite a record that
+    already exists: opening a legacy lab to correct its notes would also fill in a `numeric_value`
+    the person never entered, which is the backfill README explicitly promises does not happen
+    ("existing records are never rewritten"). New entries and imports still derive it.
+    """
+
+    cleaned = {key: None if value == "" else value for key, value in payload.items()}
+    if table == "lab_results":
+        for key in ["numeric_value", "reference_low", "reference_high"]:
+            if key in cleaned:
+                cleaned[key] = normalize_optional_number(cleaned[key])
+        if derive_numeric_value and cleaned.get("numeric_value") is None:
+            # Only when the numeric field was left blank -- a stored 0 is a real reading, not an
+            # absence, so `is None` rather than a falsiness check.
+            cleaned["numeric_value"] = parse_plain_decimal(cleaned.get("result_value"))
+    if table == "wearable_records" and "value" in cleaned and not is_blank(cleaned["value"]):
+        cleaned["value"] = float(cleaned["value"])
+    if table in {"allergies", "health_entries"} and "severity" in cleaned:
+        if is_blank(cleaned["severity"]):
+            cleaned["severity"] = None
+        elif table == "health_entries":
+            cleaned["severity"] = int(float(cleaned["severity"]))
+    if table in STATUS_WHEN_BLANK and "status" in cleaned and is_blank(cleaned["status"]):
+        cleaned["status"] = STATUS_WHEN_BLANK[table]
+    return cleaned

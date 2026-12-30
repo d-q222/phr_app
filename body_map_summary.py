@@ -8,6 +8,7 @@ from typing import Literal
 
 from body_map_config import normalize_record_name
 from body_map_services import NormalizedBodyRecord
+from models import is_source_flagged
 
 StatusLabel = Literal[
     "No data",
@@ -71,10 +72,10 @@ def _flag(record: NormalizedBodyRecord) -> tuple[Literal["abnormal", "normal"] |
     }
     if flag in abnormal:
         return "abnormal", abnormal[flag]
-    if flag == "positive" and record.source_table == "lab_results":
-        return "abnormal", "positive"
     if flag in {"normal", "within range", "within normal range", "negative", "not detected"}:
         return "normal", flag
+    if record.source_table == "lab_results" and is_source_flagged(flag):
+        return "abnormal", flag
     return None, None
 
 

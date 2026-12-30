@@ -98,6 +98,27 @@ def unpack(text: str | None) -> dict:
     return json.loads(text, object_hook=_decode) if text else {}
 
 
+def readable(text: bytes) -> str:
+    """Old files can hold text saved as Latin-1, which would otherwise stop everything around it from loading."""
+    try:
+        return text.decode("utf-8")
+    except UnicodeDecodeError:
+        return text.decode("latin-1")
+
+
+def as_shown(row: Mapping[str, object], rules: Mapping[str, Rule]) -> dict:
+    """``as_written``, but with nothing that breaks a page: bytes become text, and "20260428" a normal date."""
+    values = {key: readable(value) if isinstance(value, bytes) else value for key, value in as_written(row).items()}
+    for column, rule in rules.items():
+        if rule == DATE and values.get(column) is not None:
+            text = str(values[column])
+            try:
+                values[column] = date.fromisoformat(text.strip()).isoformat()
+            except ValueError:
+                values[column] = text
+    return values
+
+
 def as_written(row: Mapping[str, object]) -> dict:
     """A stored row the way its source wrote it: ISO text for dates, set-aside values in place."""
     values = {key: value.isoformat() if isinstance(value, date) else value for key, value in row.items() if key != "unreadable_values"}
