@@ -630,7 +630,7 @@ def _with_day_repeated(sentence: str, last_measure: str) -> str:
 # "No critical results", "not flagged", "none of them were high". What it denies is in the group.
 _DENIAL = re.compile(
     r"\b(?:no|not|never|none|nothing|neither|without|lacks?|missing|isn't|wasn't|aren't|weren't|hasn't|haven't|don't|doesn't|didn't)\b"
-    r"(?:[ -](?!(?:a|the same|only|just)\b)[a-z]+){0,5}?[ -](?:(?:source-)?flag(?:s|ged)?(?: as)?(?: (critical|abnormal|high|low))?|(critical|abnormal|high|low|elevated|out of range|outside))\b|\bunflagged\b"
+    r"(?:[ -](?!(?:a|the same|only|just)\b)[a-z]+){0,5}?[ -](?:(?:source-)?flag(?:s|ged)?(?: as)?(?: (critical|abnormal|high|low|normal))?|(critical|abnormal|high|low|elevated|out of range|outside|normal(?= (?:labs?|results?|values?|readings?))))\b|\bunflagged\b"
 )
 _TALKS_ABOUT_FLAGS = re.compile(r"missing|without|lacks?")  # "a missing flag is not a normal result" is about no record
 _LEAVES_OUT = re.compile(r"\b(?:other|else|besides|except|apart|another|remaining|rest)\b")
@@ -653,7 +653,7 @@ def _denies_a_flag(sentence: str, last_measure: str, evidence: RecordEvidence) -
         names = set(evidence.lab_dates) - left_out if left_out or not named else {before[-1] if before else after[0]}
         flags = {flag for name in names for day, found in evidence.lab_dates.get(name, {}).items() if not days or day in days for flag in found}
         kind = denial[1] or denial[2]
-        if any(flag in _SUPPORTING_FLAGS[kind] if kind in {"critical", "high", "low"} else is_source_flagged(flag) for flag in flags):
+        if any(flag in _SUPPORTING_FLAGS[kind] if kind in {"critical", "high", "low", "normal"} else is_source_flagged(flag) for flag in flags):
             return True
     return False
 
@@ -675,6 +675,13 @@ def _speaks_for_too_many(sentence: str, last_measure: str, evidence: RecordEvide
     return not all(_supported(grades, flags) for flags in evidence.lab_dates.get(names.pop(), {}).values())
 
 
+def _quotes_another_test(sentence: str, mentions: list[_Mention]) -> bool:
+    """True for "Sodium was 6.2" when 6.2 is a potassium result and potassium is not named."""
+    is_figure = [bool(_NUMBER.fullmatch(sentence[mention.start : mention.end])) for mention in mentions]
+    named = {mention.name for mention, figure in zip(mentions, is_figure, strict=True) if not figure}
+    return any(figure and mention.name not in named and not all(is_figure[:index]) for index, (mention, figure) in enumerate(zip(mentions, is_figure, strict=True)))
+
+
 def _graded_wrongly(sentence: str, last_measure: str, evidence: RecordEvidence) -> set[str]:
     # "Not flagged critical" is checked as a denial. "Not high" stays a grade, since no flag says so.
     text = _ungraded(_DENIAL.sub(lambda match: " " * len(match.group()) if "flag" in match.group() else match.group(), sentence))
@@ -688,11 +695,16 @@ def _graded_wrongly(sentence: str, last_measure: str, evidence: RecordEvidence) 
     if _WANTS_CHANGE.search(sentence) or _NEEDS_WORK.search(sentence):
         return {UNSUPPORTED_LAB_CLAIM}
     grades = _grades(text)
-    if grades and _COUNTED.search(sentence):
+    counted = _COUNTED.search(sentence)
+    # "All of your potassium results" can be checked one by one, which _speaks_for_too_many does.
+    is_every_one = counted and counted[0].startswith("all") and len({mention.name for mention in mentions}) == 1 and mentions[0].name
+    if grades and counted and not is_every_one:
         return {UNSUPPORTED_LAB_CLAIM}
     if not mentions:
         return _judge_labs_in_general(sentence, grades, evidence) if grades else set()
     problems: set[str] = set()
+    if _quotes_another_test(sentence, mentions):
+        problems.add(UNVERIFIED)
     if grades and not _holds_all_month(text, grades, mentions, evidence):
         problems.add(UNVERIFIED)
     if _CARRIES_OVER.search(sentence) or mentions[-1].end == 0:
