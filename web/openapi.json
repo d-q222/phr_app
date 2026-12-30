@@ -25,26 +25,6 @@
         }
       }
     },
-    "/api/people/count": {
-      "get": {
-        "summary": "Get People Count",
-        "operationId": "get_people_count_api_people_count_get",
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "additionalProperties": true,
-                  "type": "object",
-                  "title": "Response Get People Count Api People Count Get"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/api/people": {
       "get": {
         "summary": "List People",

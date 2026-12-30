@@ -8,7 +8,8 @@
 !/backend
 !/web
 !/db.py
-!/schema.sql
+!/models.py
+!/services.py
 !/sample_test_data.json
 web/node_modules
 web/dist

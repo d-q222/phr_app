@@ -1,7 +1,7 @@
 .streamlit/secrets.toml
 __pycache__/
 .pytest_cache/
-data/*.db
+data/
 .venv/
 .DS_Store
 .Rhistory

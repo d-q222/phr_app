@@ -1,3 +1,20 @@
+"""The schema every file had before migrations existed.
+
+Uses IF NOT EXISTS on purpose: running it on an older file adds only the tables that file lacks.
+
+Revision ID: 0001
+"""
+
+from __future__ import annotations
+
+from alembic import op
+
+revision = "0001"
+down_revision = None
+branch_labels = None
+depends_on = None
+
+SCHEMA = """
 CREATE TABLE IF NOT EXISTS people (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     name TEXT NOT NULL,
@@ -134,3 +151,14 @@ CREATE INDEX IF NOT EXISTS idx_reminders_person_due_status ON reminders(person_i
 CREATE INDEX IF NOT EXISTS idx_wearable_records_person_timestamp ON wearable_records(person_id, timestamp);
 CREATE INDEX IF NOT EXISTS idx_wearable_records_person_metric ON wearable_records(person_id, metric_type);
 CREATE INDEX IF NOT EXISTS idx_conditions_person_name ON conditions(person_id, condition_name);
+"""
+
+
+def upgrade() -> None:
+    for statement in SCHEMA.split(";"):
+        if statement.strip():
+            op.execute(statement)
+
+
+def downgrade() -> None:
+    raise NotImplementedError("Restore the backup written before the upgrade.")

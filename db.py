@@ -1,15 +1,47 @@
+"""Storage: one connection policy and allowlisted reads and writes over the tables in backend/models.
+
+A ``db_path`` is a SQLite file. It may also be a ``file:`` URI (how the hosted demo opens its
+database read-only) or a ``postgresql`` URL, which the test suite uses to prove portability.
+
+Rows go out as plain dicts with ISO dates, exactly as their source wrote them.
+"""
+
 from __future__ import annotations
 
 import sqlite3
 import threading
+from collections.abc import Iterator
 from contextlib import contextmanager, nullcontext
 from datetime import datetime
+from functools import lru_cache
 from pathlib import Path
+
+from sqlalchemy import (
+    Connection,
+    Date,
+    DateTime,
+    Engine,
+    Numeric,
+    Text,
+    create_engine,
+    delete,
+    event,
+    false,
+    func,
+    insert,
+    select,
+    text,
+    update,
+)
+from sqlalchemy.exc import DBAPIError, IntegrityError
+from sqlalchemy.pool import NullPool
+
+from backend import typed_values
+from backend.models import MODELS
 
 APP_DIR = Path(__file__).resolve().parent
 DATA_DIR = APP_DIR / "data"
 DB_PATH = DATA_DIR / "phr.db"
-SCHEMA_PATH = APP_DIR / "schema.sql"
 DATABASE_BUSY_TIMEOUT_MS = 1_000
 
 # Set by `app.main`; enforced in `_resolve_db_path`. One process serves every visitor on a
@@ -26,89 +58,38 @@ class RecordNotFound(LookupError):
     """
 
 
+class RecordRejected(ValueError):
+    """The database refused a record: a missing required value, or a profile that does not exist."""
+
+
 class DatabaseBusyError(RuntimeError):
     """SQLite could not acquire its write lock within the bounded wait."""
 
-TABLES = [
-    "people",
-    "allergies",
-    "medications",
-    "lab_results",
-    "health_entries",
-    "appointments",
-    "reminders",
-    "wearable_records",
-    "conditions",
-]
 
+_TABLE = {model.__tablename__: model.__table__ for model in MODELS}
+TABLES = list(_TABLE)
+# What callers may read and write. `unreadable_values` is this module's own bookkeeping.
 TABLE_COLUMNS = {
-    "people": [
-        "name",
-        "date_of_birth",
-        "sex",
-        "relationship",
-        "emergency_contact",
-        "notes",
-        "profile_password_enabled",
-        "profile_password_hash",
-        "profile_password_hint",
-        "created_at",
-        "updated_at",
-    ],
-    "allergies": ["person_id", "allergen", "reaction", "severity", "notes", "created_at", "updated_at"],
-    "medications": [
-        "person_id",
-        "name",
-        "dose",
-        "frequency",
-        "start_date",
-        "end_date",
-        "status",
-        "reason",
-        "notes",
-        "created_at",
-        "updated_at",
-    ],
-    "lab_results": [
-        "person_id",
-        "test_name",
-        "result_value",
-        "numeric_value",
-        "unit",
-        "reference_low",
-        "reference_high",
-        "flag",
-        "lab_date",
-        "notes",
-        "created_at",
-        "updated_at",
-    ],
-    "health_entries": [
-        "person_id",
-        "entry_date",
-        "title",
-        "body_system",
-        "body_part",
-        "severity",
-        "note",
-        "created_at",
-        "updated_at",
-    ],
-    "appointments": [
-        "person_id",
-        "appointment_date",
-        "title",
-        "provider",
-        "location",
-        "status",
-        "notes",
-        "created_at",
-        "updated_at",
-    ],
-    "reminders": ["person_id", "reminder_type", "title", "due_date", "status", "notes", "created_at", "updated_at"],
-    "wearable_records": ["person_id", "metric_type", "value", "unit", "timestamp", "source", "created_at"],
-    "conditions": ["person_id", "condition_name", "source", "noted_date", "notes", "created_at", "updated_at"],
+    name: [column.name for column in table.columns if column.name not in {"id", "unreadable_values"}]
+    for name, table in _TABLE.items()
 }
+
+
+def _rule(column) -> typed_values.Rule | None:
+    if "choices" in column.info:
+        return tuple(column.info["choices"])
+    kinds = ((DateTime, typed_values.TIMESTAMP), (Date, typed_values.DATE), (Numeric, typed_values.NUMBER))
+    return next((kind for column_type, kind in kinds if isinstance(column.type, column_type)), None)
+
+
+RULES = {
+    name: {column.name: rule for column in table.columns if (rule := _rule(column)) is not None}
+    for name, table in _TABLE.items()
+}
+
+
+def is_url(db_path: Path | str) -> bool:
+    return isinstance(db_path, str) and db_path.startswith(("file:", "postgresql"))
 
 
 def _resolve_db_path(db_path: Path | str | None) -> Path | str:
@@ -128,6 +109,8 @@ def _resolve_db_path(db_path: Path | str | None) -> Path | str:
     ``db_path is None``, because callers resolve the default before calling down.
     """
     resolved = DB_PATH if db_path is None else db_path
+    if is_url(resolved):
+        return resolved
     if DEMO_ONLY_MODE and Path(resolved).expanduser().resolve() == Path(DB_PATH).expanduser().resolve():
         raise RuntimeError(
             "This deployment runs in demo-only mode, so the real database is not available. "
@@ -137,28 +120,59 @@ def _resolve_db_path(db_path: Path | str | None) -> Path | str:
     return resolved
 
 
-def get_connection(db_path: Path | str | None = None) -> sqlite3.Connection:
-    """Return a SQLite connection with foreign keys and a bounded native lock wait."""
-    connection = sqlite3.connect(_resolve_db_path(db_path), timeout=DATABASE_BUSY_TIMEOUT_MS / 1_000)
-    connection.row_factory = sqlite3.Row
-    connection.execute("PRAGMA foreign_keys = ON")
-    connection.execute(f"PRAGMA busy_timeout = {DATABASE_BUSY_TIMEOUT_MS}")
-    return connection
+@lru_cache(maxsize=256)
+def _engine(target: str) -> Engine:
+    """One engine per database. NullPool: a connection is opened per operation and never kept."""
+    if target.startswith("postgresql"):
+        return create_engine(target, poolclass=NullPool)
+
+    def connect() -> sqlite3.Connection:
+        return sqlite3.connect(
+            target, timeout=DATABASE_BUSY_TIMEOUT_MS / 1_000, uri=target.startswith("file:"), check_same_thread=False
+        )
+
+    engine = create_engine("sqlite://", creator=connect, poolclass=NullPool)
+
+    @event.listens_for(engine, "connect")
+    def enforce_foreign_keys(connection, _record) -> None:
+        connection.execute("PRAGMA foreign_keys = ON")
+
+    return engine
 
 
 @contextmanager
-def _write_connection(db_path: Path | str | None):
-    """Use SQLite's one-shot busy wait and map only busy/locked failures."""
+def _native_errors() -> Iterator[None]:
+    """Raise the driver's own exceptions, and one retryable error when the database is locked."""
     try:
-        with get_connection(db_path) as connection:
-            yield connection
-    except sqlite3.OperationalError as exc:
-        error_code = (getattr(exc, "sqlite_errorcode", 0) or 0) & 0xFF
-        if error_code in {sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED}:
+        yield
+    except (DBAPIError, sqlite3.Error) as exc:
+        original = exc.orig if isinstance(exc, DBAPIError) else exc
+        code = (getattr(original, "sqlite_errorcode", 0) or 0) & 0xFF
+        if code in {sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED} or getattr(original, "sqlstate", "") == "55P03":
             raise DatabaseBusyError(
                 "The health record database is busy. Wait a moment and try again."
-            ) from exc
-        raise
+            ) from original
+        if isinstance(exc, IntegrityError) or isinstance(original, sqlite3.IntegrityError):
+            raise RecordRejected(str(original)) from original
+        raise original from None
+
+
+@contextmanager
+def get_connection(db_path: Path | str | None = None) -> Iterator[Connection]:
+    """Open a connection for reading."""
+    with _native_errors(), _engine(str(_resolve_db_path(db_path))).connect() as connection:
+        yield connection
+
+
+@contextmanager
+def _write_connection(db_path: Path | str | None) -> Iterator[Connection]:
+    """Open one transaction that commits on success and rolls back on any exception."""
+    with get_connection(db_path) as connection, connection.begin():
+        if connection.dialect.name == "sqlite":
+            # Take the write lock up front: a transaction that reads first and writes later can
+            # otherwise fail at once instead of waiting its turn.
+            connection.execute(text("BEGIN IMMEDIATE"))
+        yield connection
 
 
 # Databases with a `write_transaction` open **on this thread**, so nesting fails fast instead of
@@ -184,10 +198,8 @@ def write_transaction(db_path: Path | str | None = None):
     """Open one write connection whose whole context commits together or not at all.
 
     Pass the yielded connection to `create_record` / `create_item` and every write inside becomes
-    one transaction: sqlite3's connection context manager commits on clean exit and **rolls back on
-    any exception**, including writes that already succeeded. This works only because
-    `get_connection` leaves `isolation_level` at the default `''` (deferred). Setting it to None
-    would make every execute autocommit and silently turn this into a no-op.
+    one transaction: it commits on clean exit and **rolls back on any exception**, including writes
+    that already succeeded.
 
     Importers need this because they write many rows per run. Without it each row is its own
     transaction, so a failure partway leaves the earlier rows committed -- and with a clear-existing
@@ -203,7 +215,8 @@ def write_transaction(db_path: Path | str | None = None):
     starts after the outer has written deadlocks into `DatabaseBusyError` instead. No importer nests
     today; failing fast is what stops the first one that tries from getting a silent half-write.
     """
-    resolved = str(Path(_resolve_db_path(db_path)).resolve())
+    resolved = _resolve_db_path(db_path)
+    resolved = str(resolved if is_url(resolved) else Path(resolved).resolve())
     open_paths = _open_transactions()
     if resolved in open_paths:
         raise RuntimeError(
@@ -219,66 +232,100 @@ def write_transaction(db_path: Path | str | None = None):
         open_paths.discard(resolved)
 
 
-def init_db(db_path: Path | str | None = None) -> Path:
-    """Create the local SQLite database and all MVP tables if needed."""
-    db_path = Path(_resolve_db_path(db_path))
-    db_path.parent.mkdir(parents=True, exist_ok=True)
-    schema = SCHEMA_PATH.read_text(encoding="utf-8")
+def init_db(db_path: Path | str | None = None) -> Path | str:
+    """Create the database, or bring an existing one up to the current schema.
 
-    with _write_connection(db_path) as connection:
-        connection.executescript(schema)
+    An older file is backed up first and converted on a copy, so a failure leaves it untouched. See
+    ``backend/upgrade.py``.
+    """
+    from backend import upgrade  # imports this module's error type
 
-    return db_path
+    resolved = _resolve_db_path(db_path)
+    if not is_url(resolved):
+        resolved = Path(resolved)
+        resolved.parent.mkdir(parents=True, exist_ok=True)
+        with _native_errors():
+            upgrade.upgrade_file(resolved, DATABASE_BUSY_TIMEOUT_MS)
+    with _write_connection(resolved) as connection:
+        upgrade.create_missing_tables(connection)
+    return resolved
 
 
 def now_iso() -> str:
     return datetime.now().replace(microsecond=0).isoformat()
 
 
-def row_to_dict(row: sqlite3.Row | None) -> dict | None:
-    return dict(row) if row is not None else None
+def _table(name: str):
+    if name not in _TABLE:
+        raise ValueError(f"Unknown table: {name}")
+    return _TABLE[name]
 
 
-def rows_to_dicts(rows: list[sqlite3.Row]) -> list[dict]:
-    return [dict(row) for row in rows]
+def _column(name: str, column: str, purpose: str):
+    if column != "id" and column not in TABLE_COLUMNS[name]:
+        raise ValueError(f"Unsupported {purpose} column: {column}")
+    return _TABLE[name].c[column]
+
+
+def _storable(name: str, data: dict) -> tuple[dict, dict]:
+    """Keep known columns, with text as text, and split off what a typed column cannot hold."""
+    values = {}
+    for key in ("id", *TABLE_COLUMNS[name]):
+        if key not in data:
+            continue
+        value = data[key]
+        if isinstance(value, (dict, list)):
+            raise TypeError(f"{key} must be a single value")
+        is_text = isinstance(_TABLE[name].c[key].type, Text) and key not in RULES[name]
+        values[key] = str(value) if is_text and value is not None else value
+    return typed_values.split(values, RULES[name])
+
+
+def _insert(connection: Connection, name: str, values: dict, set_aside: dict) -> int:
+    row = values | {"unreadable_values": typed_values.pack(set_aside)}
+    return int(connection.execute(insert(_TABLE[name]).values(row)).inserted_primary_key[0])
+
+
+def _update(connection: Connection, name: str, where: list, values: dict, set_aside: dict) -> bool:
+    """Update the one matching row. A set-aside value survives until its own column is written."""
+    table = _TABLE[name]
+    current = connection.execute(select(table.c.unreadable_values).where(*where)).first()
+    if current is None:
+        return False
+    kept = {key: value for key, value in typed_values.unpack(current[0]).items() if key not in values}
+    row = values | {"unreadable_values": typed_values.pack(kept | set_aside)}
+    return connection.execute(update(table).where(*where).values(row)).rowcount == 1
 
 
 def create_record(
     table: str,
     data: dict,
     db_path: Path | str | None = None,
-    connection: sqlite3.Connection | None = None,
+    connection: Connection | None = None,
 ) -> int:
-    if table not in TABLE_COLUMNS:
-        raise ValueError(f"Unknown table: {table}")
+    _table(table)
     if "person_id" in TABLE_COLUMNS[table]:
         if data.get("person_id") is None:
             raise ValueError(f"person_id is required for table {table}")
     elif "person_id" in data:
         raise ValueError(f"Table {table} is not person-scoped; omit person_id")
-    values = {key: value for key, value in data.items() if key in TABLE_COLUMNS[table]}
     stamp = now_iso()
-    if "created_at" in TABLE_COLUMNS[table]:
-        values.setdefault("created_at", stamp)
-    if "updated_at" in TABLE_COLUMNS[table]:
-        values.setdefault("updated_at", stamp)
-    columns = list(values)
-    placeholders = ", ".join("?" for _ in columns)
-    column_sql = ", ".join(columns)
-    sql = f"INSERT INTO {table} ({column_sql}) VALUES ({placeholders})"
+    stamps = {key: stamp for key in ("created_at", "updated_at") if key in TABLE_COLUMNS[table]}
+    values, set_aside = _storable(table, stamps | {key: value for key, value in data.items() if key != "id"})
     connection_context = nullcontext(connection) if connection is not None else _write_connection(db_path)
     with connection_context as connection:
-        cursor = connection.execute(sql, [values[column] for column in columns])
-        return int(cursor.lastrowid)
+        return _insert(connection, table, values, set_aside)
 
 
-def _mutation_scope(table: str, person_id: int | None) -> tuple[str, list[int]]:
+def _mutation_scope(table: str, record_id: int, person_id: int | None) -> list:
+    columns = _table(table).c
     person_scoped = "person_id" in TABLE_COLUMNS[table]
     if person_scoped and person_id is None:
         raise ValueError(f"person_id is required for table {table}")
     if not person_scoped and person_id is not None:
         raise ValueError(f"Table {table} is not person-scoped; omit person_id")
-    return ("id = ? AND person_id = ?", [person_id]) if person_scoped else ("id = ?", [])
+    where = [columns.id == record_id]
+    return [*where, columns.person_id == person_id] if person_scoped else where
 
 
 def update_record(
@@ -290,21 +337,13 @@ def update_record(
     person_id: int | None = None,
 ) -> None:
     """Update one record, requiring scope for person-owned tables."""
-    if table not in TABLE_COLUMNS:
-        raise ValueError(f"Unknown table: {table}")
+    where = _mutation_scope(table, record_id, person_id)
     if "person_id" in data:
         raise ValueError("person_id cannot be changed by an ordinary update")
-    where, scope_params = _mutation_scope(table, person_id)
-    values = {key: value for key, value in data.items() if key in TABLE_COLUMNS[table]}
-    if "updated_at" in TABLE_COLUMNS[table]:
-        values["updated_at"] = now_iso()
-    assignments = ", ".join(f"{column} = ?" for column in values) or "id = id"
+    stamp = {"updated_at": now_iso()} if "updated_at" in TABLE_COLUMNS[table] else {}
+    values, set_aside = _storable(table, {key: value for key, value in data.items() if key != "id"} | stamp)
     with _write_connection(db_path) as connection:
-        cursor = connection.execute(
-            f"UPDATE {table} SET {assignments} WHERE {where}",
-            [*values.values(), record_id, *scope_params],
-        )
-        if cursor.rowcount != 1:
+        if not _update(connection, table, where, values, set_aside):
             raise RecordNotFound(f"No {table} record {record_id} for the requested scope")
 
 
@@ -316,38 +355,42 @@ def delete_record(
     person_id: int | None = None,
 ) -> None:
     """Delete one record, requiring scope for person-owned tables."""
-    if table not in TABLE_COLUMNS:
-        raise ValueError(f"Unknown table: {table}")
-    where, scope_params = _mutation_scope(table, person_id)
+    where = _mutation_scope(table, record_id, person_id)
     with _write_connection(db_path) as connection:
-        cursor = connection.execute(
-            f"DELETE FROM {table} WHERE {where}", (record_id, *scope_params)
-        )
-        if cursor.rowcount != 1:
+        if connection.execute(delete(_TABLE[table]).where(*where)).rowcount != 1:
             raise RecordNotFound(f"No {table} record {record_id} for the requested scope")
 
 
 def delete_person(person_id: int, db_path: Path | str | None = None) -> None:
-    """Delete one profile and all child rows atomically."""
-    with _write_connection(db_path) as connection:
-        for table in reversed(TABLES):
-            if table == "people":
-                continue
-            connection.execute(f"DELETE FROM {table} WHERE person_id = ?", (person_id,))
-        cursor = connection.execute("DELETE FROM people WHERE id = ?", (person_id,))
-        if cursor.rowcount != 1:
-            raise RecordNotFound(f"No people record {person_id}")
+    """Delete one profile. The database deletes its records with it (ON DELETE CASCADE)."""
+    delete_record("people", person_id, db_path=db_path)
 
 
 def get_record(table: str, record_id: int, db_path: Path | str | None = None) -> dict | None:
-    if table not in TABLE_COLUMNS:
-        raise ValueError(f"Unknown table: {table}")
+    source = _table(table)
     with get_connection(db_path) as connection:
-        row = connection.execute(f"SELECT * FROM {table} WHERE id = ?", (record_id,)).fetchone()
-    return row_to_dict(row)
+        row = connection.execute(select(source).where(source.c.id == record_id)).mappings().first()
+    return typed_values.as_written(row) if row is not None else None
 
 
-def list_records(  # noqa: C901
+def _filter(table: str, key: str, value: object):
+    name, _, operator = key.partition("__")
+    column = _column(table, name, "filter")
+    if operator == "like":
+        return column.icontains(str(value), autoescape=True)
+    stored = typed_values.split({name: value}, RULES[table])[0][name]
+    if stored is None:
+        return false()  # not a value this column can hold, so nothing matches it
+    if operator == "gte":
+        return column >= stored
+    if operator == "lte":
+        return column <= stored
+    if operator:
+        raise ValueError(f"Unsupported filter column: {key}")
+    return column == stored
+
+
+def list_records(
     table: str,
     person_id: int | None = None,
     filters: dict | None = None,
@@ -356,56 +399,21 @@ def list_records(  # noqa: C901
     limit: int | None = None,
     db_path: Path | str | None = None,
 ) -> list[dict]:
-    if table not in TABLE_COLUMNS:
-        raise ValueError(f"Unknown table: {table}")
-    allowed_columns = {"id", *TABLE_COLUMNS[table]}
-    if order_by not in allowed_columns:
-        raise ValueError(f"Unsupported order_by column: {order_by}")
-
-    where = []
-    params = []
-    if person_id is not None and "person_id" in allowed_columns:
-        where.append("person_id = ?")
-        params.append(person_id)
+    source = _table(table)
+    order = _column(table, order_by, "order_by")
+    query = select(source)
+    if person_id is not None and "person_id" in TABLE_COLUMNS[table]:
+        query = query.where(source.c.person_id == person_id)
     for key, value in (filters or {}).items():
-        if value in (None, ""):
-            continue
-        if key.endswith("__like"):
-            column = key.removesuffix("__like")
-            if column not in allowed_columns:
-                raise ValueError(f"Unsupported filter column: {column}")
-            where.append(f"{column} LIKE ?")
-            params.append(f"%{value}%")
-        elif key.endswith("__gte"):
-            column = key.removesuffix("__gte")
-            if column not in allowed_columns:
-                raise ValueError(f"Unsupported filter column: {column}")
-            where.append(f"{column} >= ?")
-            params.append(value)
-        elif key.endswith("__lte"):
-            column = key.removesuffix("__lte")
-            if column not in allowed_columns:
-                raise ValueError(f"Unsupported filter column: {column}")
-            where.append(f"{column} <= ?")
-            params.append(value)
-        else:
-            if key not in allowed_columns:
-                raise ValueError(f"Unsupported filter column: {key}")
-            where.append(f"{key} = ?")
-            params.append(value)
-
-    direction = "DESC" if descending else "ASC"
-    sql = f"SELECT * FROM {table}"
-    if where:
-        sql += " WHERE " + " AND ".join(where)
-    sql += f" ORDER BY {order_by} {direction}"
-    if limit is not None:
-        sql += " LIMIT ?"
-        params.append(limit)
-
+        if value not in (None, ""):
+            query = query.where(_filter(table, key, value))
+    # Blank and unreadable values sort before everything else, and ties follow the record id.
+    if descending:
+        query = query.order_by(order.desc().nulls_last(), source.c.id.desc())
+    else:
+        query = query.order_by(order.asc().nulls_first(), source.c.id.asc())
     with get_connection(db_path) as connection:
-        rows = connection.execute(sql, params).fetchall()
-    return rows_to_dicts(rows)
+        return [typed_values.as_written(row) for row in connection.execute(query.limit(limit)).mappings()]
 
 
 def list_people(db_path: Path | str | None = None) -> list[dict]:
@@ -415,7 +423,7 @@ def list_people(db_path: Path | str | None = None) -> list[dict]:
 def create_person(
     data: dict,
     db_path: Path | str | None = None,
-    connection: sqlite3.Connection | None = None,
+    connection: Connection | None = None,
 ) -> int:
     return create_record("people", data, db_path=db_path, connection=connection)
 
@@ -424,32 +432,22 @@ def export_all_tables(db_path: Path | str | None = None) -> dict:
     return {table: list_records(table, order_by="id", descending=False, db_path=db_path) for table in TABLES}
 
 
-def _import_row_sql(table: str, values: dict) -> tuple[str, list]:
-    columns = list(values)
-    placeholders = ", ".join("?" for _ in columns)
-    column_sql = ", ".join(columns)
-    params = [values[column] for column in columns]
-
-    if "id" not in values:
-        return f"INSERT INTO {table} ({column_sql}) VALUES ({placeholders})", params
-
-    update_columns = [column for column in columns if column != "id"]
-    if not update_columns:
-        return f"INSERT INTO {table} ({column_sql}) VALUES ({placeholders}) ON CONFLICT(id) DO NOTHING", params
-
-    assignments = ", ".join(f"{column} = excluded.{column}" for column in update_columns)
-    sql = (
-        f"INSERT INTO {table} ({column_sql}) VALUES ({placeholders}) "
-        f"ON CONFLICT(id) DO UPDATE SET {assignments}"
-    )
-    return sql, params
+def _restore_row(connection: Connection, table: str, row: dict) -> None:
+    """Insert a backup row, or update the record that already has its id."""
+    values, set_aside = _storable(table, row)
+    if not values:
+        return
+    record_id = values.get("id")
+    if record_id is not None and _update(connection, table, [_TABLE[table].c.id == record_id], values, set_aside):
+        return
+    _insert(connection, table, values, set_aside)
 
 
 def import_all_tables(
     payload: dict,
     clear_existing: bool = False,
     db_path: Path | str | None = None,
-    connection: sqlite3.Connection | None = None,
+    connection: Connection | None = None,
 ) -> None:
     if not isinstance(payload, dict):
         raise ValueError("Backup payload tables must be a JSON object.")
@@ -458,7 +456,7 @@ def import_all_tables(
     with connection_context as connection:
         if clear_existing:
             for table in reversed(TABLES):
-                connection.execute(f"DELETE FROM {table}")
+                connection.execute(delete(_TABLE[table]))
         for table in TABLES:
             rows = payload.get(table, [])
             if not isinstance(rows, list):
@@ -466,8 +464,8 @@ def import_all_tables(
             for row in rows:
                 if not isinstance(row, dict):
                     raise ValueError(f"Backup table '{table}' contains a non-object record.")
-                values = {key: value for key, value in row.items() if key in {"id", *TABLE_COLUMNS[table]}}
-                if not values:
-                    continue
-                sql, params = _import_row_sql(table, values)
-                connection.execute(sql, params)
+                _restore_row(connection, table, row)
+            if connection.dialect.name == "postgresql" and rows:
+                # Rows restored with their own ids do not advance the id sequence.
+                highest = select(func.coalesce(func.max(_TABLE[table].c.id), 1)).scalar_subquery()
+                connection.execute(select(func.setval(func.pg_get_serial_sequence(table, "id"), highest)))
