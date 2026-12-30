@@ -18,22 +18,29 @@ _NUMBER = re.compile(r"[+-]?(?:[0-9]+\.?[0-9]*|\.[0-9]+)(?:[eE][+-]?[0-9]+)?")
 Rule = str | tuple  # one of the three kinds above, or the tuple of values the column accepts
 
 
+def _number(value: object) -> float:
+    """``value`` as a finite number, if that is plainly what its source wrote.
+
+    float() also reads b"1", "1_000", "５.６" and "0" in other scripts, none of which would be stored as written.
+    """
+    if isinstance(value, str) and not _NUMBER.fullmatch(value.strip(" \t\r\n")):
+        raise ValueError("not a plain number")
+    if isinstance(value, (bool, bytes)) or not isfinite(number := float(value)):
+        raise ValueError("not a number")
+    return number
+
+
 def _parse(value: object, rule: Rule) -> object:
     """Return ``value`` as the column stores it, or raise ValueError when it does not fit."""
     if isinstance(rule, tuple):
         if isinstance(rule[0], int) and not isinstance(value, bool):
-            number = float(value)
+            number = _number(value)
             value = int(number) if number.is_integer() else value
         if isinstance(value, bool) or value not in rule:
             raise ValueError("not an accepted value")
         return value
     if rule == NUMBER:
-        # float() also reads "1_000" and "５.６", which are not how their source wrote 1000 and 5.6.
-        if isinstance(value, str) and not _NUMBER.fullmatch(value.strip(" \t\r\n")):
-            raise ValueError("not a plain number")
-        if isinstance(value, bool) or not isfinite(number := float(value)):
-            raise ValueError("not a number")
-        return number
+        return _number(value)
     if rule == DATE:
         parsed = date.fromisoformat(str(value))
     else:

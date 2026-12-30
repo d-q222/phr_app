@@ -61,6 +61,14 @@ def create_missing_tables(connection: Connection) -> None:
         context.stamp(ScriptDirectory.from_config(_config()), "head")
 
 
+def _readable(text: bytes) -> str:
+    """Old files can hold text saved as Latin-1, which would otherwise stop the whole file from opening."""
+    try:
+        return text.decode("utf-8")
+    except UnicodeDecodeError:
+        return text.decode("latin-1")
+
+
 def _tables(connection: sqlite3.Connection) -> set[str]:
     return {row[0] for row in connection.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
 
@@ -106,6 +114,7 @@ def _convert(connection: Connection) -> None:
 
 def _check_nothing_changed(backup: Path, converted: sqlite3.Connection) -> None:
     with closing(sqlite3.connect(backup)) as before:
+        before.text_factory = _readable
         old, new = _records(before), _records(converted)
         for table, records in old.items():
             if new.get(table) != records:
@@ -129,7 +138,12 @@ def upgrade_file(path: Path, busy_timeout_ms: int) -> Path | None:
     backup = None
 
     def connect() -> sqlite3.Connection:
-        return sqlite3.connect(path, timeout=busy_timeout_ms / 1_000, isolation_level=None)
+        connection = sqlite3.connect(path, timeout=busy_timeout_ms / 1_000, isolation_level=None)
+        connection.text_factory = _readable
+        # Write to the file only at commit. Otherwise a big file waits out the timeout again for every
+        # page it spills while something else is reading, and nobody can open the app meanwhile.
+        connection.execute("PRAGMA cache_spill = OFF")
+        return connection
 
     with create_engine("sqlite://", creator=connect, poolclass=NullPool).connect() as connection:
         try:
@@ -148,7 +162,12 @@ def upgrade_file(path: Path, busy_timeout_ms: int) -> Path | None:
             connection.commit()
             return backup
         except Exception as error:
-            connection.rollback()
+            connection.connection.driver_connection.rollback()  # after a failed commit, SQLAlchemy's own does nothing
+            if backup and Path(f"{path}-journal").exists():
+                # A full disk can stop SQLite undoing its work until the file is next opened.
+                raise UpgradeError(
+                    f"The upgrade could not finish, perhaps because the disk is full. Make room and open the app again. A full copy is in {backup}."
+                ) from error
             if backup:
                 backup.unlink(missing_ok=True)  # the file itself is still as it was
             if isinstance(error, UpgradeError) or _is_busy(error):
