@@ -1,8 +1,9 @@
+import sqlite3
+
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import text
-from sqlalchemy.exc import OperationalError
 
+import db
 from backend.config import Settings, load_settings
 from backend.main import create_app
 from tests.test_basic import _two_profiles_with_allergies
@@ -54,7 +55,7 @@ def test_creating_person(client):
     assert data['relationship'] == "Child"
     assert data['emergency_contact'] == "Alice"
     assert data['notes'] == "New family member"
-    assert client.get("/api/people/count").json()['people_count'] == 3
+    assert len(client.get("/api/people").json()) == 3
 
 def test_create_with_name_only(client):
     client, alice, bob = client
@@ -88,9 +89,10 @@ def test_demo_refuses_every_write(demo_client, method):
     assert demo_client.get("/api/people").json() == before
 
 
+@pytest.mark.sqlite_only
 def test_demo_database_file_is_opened_read_only(demo_client):
-    with demo_client.app.state.session_factory() as session, pytest.raises(OperationalError, match="readonly"):
-        session.execute(text("DELETE FROM people"))
+    with pytest.raises(sqlite3.OperationalError, match="readonly"):
+        db.create_person({"name": "Visitor"}, db_path=demo_client.app.state.settings.db_path)
 
 
 @pytest.mark.parametrize("flag", ["", "0"])

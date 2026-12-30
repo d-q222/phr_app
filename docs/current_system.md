@@ -214,7 +214,7 @@ signature change rather than a rewrite for roughly 2,300 of these lines.
 
 ## 4. Schema and data model
 
-`schema.sql`: nine tables. `people` plus eight child tables, each with
+`backend/models.py` defines nine tables. `people` plus eight child tables, each with
 `person_id INTEGER NOT NULL REFERENCES people(id)` and a `(person_id, ...)` composite index.
 
 `people`, `allergies`, `medications`, `lab_results`, `health_entries`, `appointments`, `reminders`,
@@ -227,10 +227,12 @@ records provenance without the app asserting anything clinical.
 
 Facts that matter for migration:
 
-- **No `ON DELETE CASCADE` anywhere.** `db.delete_person` deletes every child table then the parent
-  inside a single transaction, and raises `RecordNotFound` if the parent delete matches no row — which
-  rolls the children back with it. The guarantee lives in application code, not the database, so it
-  does not survive anything that writes to SQLite without going through this function.
+- Deleting a person deletes their records through `ON DELETE CASCADE`, so the guarantee holds for any
+  writer that has foreign keys on.
+- **Columns are typed, and nothing is lost to that.** Dates, timestamps, numbers and controlled
+  vocabularies are enforced by the database. A source value its column cannot hold ("sometime last
+  year") is kept verbatim in the row's `unreadable_values`, and `db.py` puts it back on every read.
+  Callers see the value exactly as written until someone edits that field.
 - `wearable_records` has `created_at` but **no `updated_at`**; every other table has both.
   `db.create_record`/`update_record` branch on this.
 - `people` carries auth columns inline: `profile_password_enabled`, `profile_password_hash`,
@@ -239,15 +241,13 @@ Facts that matter for migration:
   **1–10 integer**. Do not unify them.
 - Timestamps are naive local time via `db.now_iso()` — no timezone.
 
-**Schema knowledge is triplicated** and hand-synced across `schema.sql` (DDL), `db.TABLE_COLUMNS`
-(the writable-column allowlist), and `app.FIELD_CONFIGS` (the form/table definition). Changing a column
-means editing three places with nothing enforcing agreement.
+**`backend/models.py` is the only definition of the schema.** `db.TABLE_COLUMNS` is derived from it.
+`app.FIELD_CONFIGS` still repeats the columns for Streamlit's forms.
 
-**There is no migration mechanism.** `schema.sql` is entirely `CREATE TABLE IF NOT EXISTS` /
-`CREATE INDEX IF NOT EXISTS`, so an added column silently no-ops against an existing `data/phr.db` and
-appears only in fresh databases. Tests never catch this because they build fresh databases. This is the
-single most consequential defect in the current system and the reason Alembic is not optional
-(see ADR-0003).
+**Migrations run at startup on the user's own file** (`backend/upgrade.py`, Alembic revisions in
+`backend/migrations/versions/`). The file is backed up to `data/backups/`, converted, and checked record
+by record against the backup, all in one transaction. Any failure, crash or full disk undoes it. A new revision needs a frozen copy of the schema it creates; a test fails when an upgraded
+file and a new one differ.
 
 ### There are no entity types
 
@@ -456,9 +456,8 @@ silent argument swap is impossible rather than merely untested
 3. For anything profile-scoped, create **two** profiles in the test and assert the non-selected profile
    is absent (`tests/AGENTS.md`).
 4. Never point tests at `data/phr.db`; use `tmp_path`.
-5. Adding a record type means editing `schema.sql`, `db.TABLE_COLUMNS`, **and** `app.FIELD_CONFIGS` —
-   all three, or the column will silently not persist. Remember that `CREATE TABLE IF NOT EXISTS` will
-   not apply the change to an existing database.
+5. Adding a column means editing `backend/models.py`, adding an Alembic revision, and adding the field
+   to `app.FIELD_CONFIGS`.
 6. New AI output paths must have a rule-based or safe failure mode and enforce the same safety
    constraints as `insights.py` and `ai_chat.py`.
 7. Keep `pyproject.toml`'s ruff `target-version` in sync with the venv interpreter. A target ahead of the

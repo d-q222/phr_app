@@ -10,16 +10,25 @@ This file lives at the repository root for two reasons:
 
 from __future__ import annotations
 
+import os
 import sqlite3
+from functools import cache
+from hashlib import md5
 from pathlib import Path
 
 import pytest
+from sqlalchemy import Engine, create_engine
+from sqlalchemy.schema import CreateSchema
 
 import db
 
 # Anchored to db.py's own DATA_DIR rather than recomputed from this file's location, so the
 # guard always tracks whatever the application considers the real data directory.
 REAL_DATA_DIR = db.DATA_DIR.resolve()
+
+# Set to run the same suite against PostgreSQL (ADR-0003): differences in types, constraints and
+# ordering then fail a pull request instead of a future migration.
+POSTGRES_URL = os.getenv("PHR_TEST_POSTGRES_URL", "")
 
 
 def _is_real_data_path(database: object) -> bool:
@@ -38,6 +47,26 @@ def _is_real_data_path(database: object) -> bool:
     except ValueError:
         return False
     return True
+
+
+_postgres_engines: list[Engine] = []
+
+
+@cache
+def _postgres_admin() -> Engine:
+    return create_engine(POSTGRES_URL, pool_size=1)
+
+
+@cache
+def _postgres_engine(target: str) -> Engine:
+    """Give each database file a test names its own PostgreSQL schema."""
+    schema = f"t{md5(target.removeprefix('file:').partition('?')[0].encode()).hexdigest()}"
+    with _postgres_admin().begin() as connection:
+        connection.execute(CreateSchema(schema, if_not_exists=True))
+    options = f"-csearch_path={schema} -clock_timeout={db.DATABASE_BUSY_TIMEOUT_MS}"
+    engine = create_engine(POSTGRES_URL, connect_args={"options": options}, pool_size=1)
+    _postgres_engines.append(engine)
+    return engine
 
 
 @pytest.fixture(autouse=True)
@@ -61,9 +90,16 @@ def guard_real_database(tmp_path, monkeypatch, request):
     # `app.main` assigns this module global, so an AppTest run leaks it into the next test.
     monkeypatch.setattr(db, "DEMO_ONLY_MODE", False)
 
+    if POSTGRES_URL:
+        if request.node.get_closest_marker("sqlite_only"):
+            pytest.skip("about SQLite files")
+        monkeypatch.setattr(db, "_engine", _postgres_engine)
+
     real_connect = sqlite3.connect
 
     def guarded_connect(database, *args, **kwargs):
+        if POSTGRES_URL:
+            pytest.skip("opens a SQLite file itself, so it says nothing about PostgreSQL")
         if _is_real_data_path(database):
             raise AssertionError(
                 f"{request.node.nodeid} attempted to open the real database at "
@@ -72,6 +108,11 @@ def guard_real_database(tmp_path, monkeypatch, request):
         return real_connect(database, *args, **kwargs)
 
     monkeypatch.setattr(sqlite3, "connect", guarded_connect)
+    yield
+    for engine in _postgres_engines:
+        engine.dispose()
+    _postgres_engines.clear()
+    _postgres_engine.cache_clear()
 
 
 @pytest.fixture(scope="session", autouse=True)

@@ -9,3 +9,5 @@ sqlalchemy
 uvicorn
 httpx2
 pytest-xdist
+alembic
+psycopg[binary]

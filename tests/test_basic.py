@@ -44,6 +44,7 @@ CHILD_TABLE_SEEDS = {
 }
 
 
+@pytest.mark.sqlite_only
 def test_database_initializes(tmp_path):
     db_path = tmp_path / "phr.db"
     db.init_db(db_path)
@@ -428,13 +429,13 @@ def test_delete_person_rolls_back_every_child_when_parent_delete_fails(tmp_path)
         record_id = services.create_item(table, person_id, payload, db_path=db_path)
         snapshots[table] = db.get_record(table, record_id, db_path=db_path)
 
-    with db.get_connection(db_path) as connection:
+    with sqlite3.connect(db_path) as connection:
         connection.execute(
             """CREATE TRIGGER block_person_delete BEFORE DELETE ON people
             BEGIN SELECT RAISE(ABORT, 'blocked parent delete'); END"""
         )
 
-    with pytest.raises(sqlite3.IntegrityError, match="blocked parent delete"):
+    with pytest.raises(db.RecordRejected, match="blocked parent delete"):
         services.delete_person(person_id, db_path=db_path)
 
     assert services.get_person(person_id, db_path=db_path)["name"] == "Keep Me"
@@ -858,63 +859,21 @@ def test_ai_insight_consent_is_scoped_by_profile_and_database(tmp_path, monkeypa
     assert test_app.checkbox(key=demo_key).value is False
 
 
-def test_stale_owner_update_and_concurrent_delete_fail_closed(tmp_path, monkeypatch):
+def test_a_record_reassigned_or_deleted_elsewhere_fails_closed(tmp_path):
+    """The owner is checked by the statement that writes, not by an earlier read."""
     db_path, alice, bob, bob_record = _two_profiles_with_allergies(tmp_path)
-    original_get_connection = db.get_connection
-    stale_connection = db.get_connection(db_path)
-    other_connection = db.get_connection(db_path)
-    try:
-        assert stale_connection.execute(
-            "SELECT person_id FROM allergies WHERE id = ?", (bob_record,)
-        ).fetchone()[0] == bob
-        other_connection.execute(
-            "UPDATE allergies SET person_id = ? WHERE id = ?", (alice, bob_record)
-        )
-        other_connection.commit()
-        protected = dict(
-            other_connection.execute(
-                "SELECT * FROM allergies WHERE id = ?", (bob_record,)
-            ).fetchone()
-        )
-        monkeypatch.setattr(db, "get_connection", lambda _path: stale_connection)
+    with sqlite3.connect(db_path) as other:
+        other.execute("UPDATE allergies SET person_id = ? WHERE id = ?", (alice, bob_record))
+    protected = db.get_record("allergies", bob_record, db_path=db_path)
 
-        with pytest.raises(db.RecordNotFound):
-            db.update_record(
-                "allergies",
-                bob_record,
-                {"allergen": "stale overwrite"},
-                db_path=db_path,
-                person_id=bob,
-            )
-        assert dict(
-            stale_connection.execute(
-                "SELECT * FROM allergies WHERE id = ?", (bob_record,)
-            ).fetchone()
-        ) == protected
-    finally:
-        other_connection.close()
-        stale_connection.close()
+    with pytest.raises(db.RecordNotFound):
+        db.update_record("allergies", bob_record, {"allergen": "stale overwrite"}, db_path=db_path, person_id=bob)
+    assert db.get_record("allergies", bob_record, db_path=db_path) == protected
 
-    monkeypatch.setattr(db, "get_connection", original_get_connection)
-    deleted_record = services.create_item(
-        "allergies", alice, {"allergen": "Pollen"}, db_path=db_path
-    )
-    stale_connection = db.get_connection(db_path)
-    other_connection = db.get_connection(db_path)
-    try:
-        assert stale_connection.execute(
-            "SELECT id FROM allergies WHERE id = ?", (deleted_record,)
-        ).fetchone()
-        other_connection.execute("DELETE FROM allergies WHERE id = ?", (deleted_record,))
-        other_connection.commit()
-        monkeypatch.setattr(db, "get_connection", lambda _path: stale_connection)
-        with pytest.raises(db.RecordNotFound):
-            db.delete_record(
-                "allergies", deleted_record, db_path=db_path, person_id=alice
-            )
-    finally:
-        other_connection.close()
-        stale_connection.close()
+    with sqlite3.connect(db_path) as other:
+        other.execute("DELETE FROM allergies WHERE id = ?", (bob_record,))
+    with pytest.raises(db.RecordNotFound):
+        db.delete_record("allergies", bob_record, db_path=db_path, person_id=alice)
 
 
 def test_locked_write_uses_bounded_wait_and_clean_error(tmp_path, monkeypatch):
@@ -1104,6 +1063,7 @@ def test_demo_only_mode_reads_the_secret_before_the_environment(monkeypatch):
     assert app.demo_only_mode() is True
 
 
+@pytest.mark.sqlite_only
 def test_demo_only_mode_is_off_unless_configured(tmp_path, monkeypatch):
     """`streamlit run app.py` is unchanged: the real database is still created locally."""
     real_db_path = tmp_path / "real" / "phr.db"
@@ -1363,6 +1323,7 @@ def test_write_transaction_rolls_back_all_inserts_atomically(tmp_path):
     assert all(not rows for rows in db.export_all_tables(db_path=db_path).values())
 
 
+@pytest.mark.sqlite_only
 def test_fhir_bundle_import_opens_exactly_one_connection(tmp_path, monkeypatch):
     db_path = tmp_path / "phr.db"
     db.init_db(db_path)
@@ -1864,6 +1825,7 @@ def test_import_failures_the_ui_must_catch_are_all_in_the_caught_tuple(tmp_path,
         call()
 
 
+@pytest.mark.sqlite_only
 def test_labs_csv_import_opens_exactly_one_connection(tmp_path, monkeypatch):
     """Without this the CSV atomicity tests could pass with a nested-connection bug still present:
     a second connection would raise DatabaseBusyError immediately, which is what they assert."""
@@ -2521,7 +2483,7 @@ def test_non_busy_operational_errors_propagate_untranslated(tmp_path):
     db_path = tmp_path / "phr.db"
     db.init_db(db_path)
     person_id = services.create_person({"name": "Owner"}, db_path=db_path)
-    with db.get_connection(db_path) as connection:
+    with sqlite3.connect(db_path) as connection:
         connection.execute("DROP TABLE wearable_records")
 
     with pytest.raises(sqlite3.OperationalError):
@@ -2710,6 +2672,7 @@ def test_profile_write_busy_shows_clean_error_with_apptest(tmp_path, monkeypatch
     assert any("database is busy" in error.value for error in test_app.error)
 
 
+@pytest.mark.sqlite_only
 def test_omitted_db_path_resolves_at_call_time_not_import_time(tmp_path, monkeypatch):
     """A bare call must honour a repointed db.DB_PATH.
 

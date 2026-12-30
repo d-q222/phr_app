@@ -28,8 +28,9 @@ repository after the relevant execution path has been identified.
 Keep responsibilities separated:
 
 - `app.py`: Streamlit entrypoint, navigation, page composition, and UI integration.
-- `db.py`: low-level SQLite connections, allowlisted CRUD, transactions, schema initialization,
-  backup primitives, and database-path handling.
+- `backend/models.py`: the only definition of the database schema.
+- `backend/upgrade.py`, `backend/migrations/`: backup-first upgrades of a user's own file.
+- `db.py`: connections, allowlisted CRUD, transactions, backup primitives, and database-path handling.
 - `services.py`: profile-scoped business queries, summaries, filtering, and application services.
 - `validation.py`: input normalization and validation before persistence.
 - `models.py`: shared controlled option lists and simple domain constants.
@@ -41,8 +42,7 @@ Keep responsibilities separated:
 - `ai_safety.py`: deterministic check of AI text against the records, before anyone sees it.
 - `ai_config.py`: AI provider configuration, model candidates, token/context limits, and secrets.
 - `condition_*.py`: Tracked Conditions config, services, charts and UI.
-- `backend/`: FastAPI + SQLAlchemy migration skeleton; the Streamlit app is still the running one
-  (see `backend/README.md`).
+- `backend/`, `web/`: the FastAPI service and React client replacing the Streamlit app.
 
 For the body-map feature, prefer these focused modules unless the codebase has already evolved:
 
@@ -235,6 +235,9 @@ Primary full check:
 ```bash
 ./scripts/verify.sh
 ```
+
+It runs lint, the suite on SQLite and on PostgreSQL (needs Docker), and the web client side by side, and
+prints one line per check. Failures print the end of their log.
 
 Tests only (`verify.sh` also runs the ruff and compile gates, so this does not replace it):
 

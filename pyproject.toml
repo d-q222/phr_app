@@ -7,10 +7,14 @@ name = "phr-app"
 version = "0.1.0"
 requires-python = ">=3.12"
 dependencies = [
+    "alembic>=1.16",
     "fastapi>=0.141.1",
     "sqlalchemy>=2.0.52",
     "uvicorn>=0.52.4",
 ]
+
+[tool.pytest.ini_options]
+markers = ["sqlite_only: about SQLite files, so skipped when the suite runs on PostgreSQL"]
 
 [tool.ruff]
 target-version = "py312"

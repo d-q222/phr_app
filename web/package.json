@@ -10,7 +10,7 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "test": "vitest run",
-    "api:types": "openapi-typescript openapi.json -o src/api/schema.ts"
+    "api:types": "cd .. && ${PHR_VERIFY_PYTHON_BIN:-python3} -m scripts.export_openapi && cd web && openapi-typescript openapi.json -o src/api/schema.ts"
   },
   "dependencies": {
     "openapi-fetch": "^0.17.0",

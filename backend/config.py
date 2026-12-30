@@ -19,7 +19,7 @@ TRUE_VALUES = {"1", "true", "yes", "on"}
 @dataclass(frozen=True)
 class Settings:
     demo: bool
-    db_path: Path
+    db_path: Path | str
 
 
 def _is_public_host() -> bool:
@@ -32,5 +32,6 @@ def load_settings() -> Settings:
     if demo:
         from backend.demo import create_demo_database
 
-        return Settings(demo=True, db_path=create_demo_database())
+        # SQLite itself refuses writes to a database opened this way.
+        return Settings(demo=True, db_path=f"file:{create_demo_database()}?mode=ro")
     return Settings(demo=False, db_path=Path(os.getenv("PHR_DB_PATH") or db.DB_PATH))
