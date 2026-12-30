@@ -224,7 +224,7 @@ def test_the_lab_page_says_so_when_labs_exist_but_none_are_chartable(app_db):
 def test_a_filled_numeric_value_survives_a_round_trip_through_storage(app_db):
     """The number the UI derives must be readable back, since the edit form defaults from the row."""
     person_id = _person(app_db)
-    payload = app.clean_payload(
+    payload = validation.clean_payload(
         "lab_results",
         {"test_name": "TSH", "result_value": "5.6", "numeric_value": "", "lab_date": "2026-01-05", "flag": "Normal"},
     )
@@ -295,27 +295,27 @@ def test_no_string_carrying_a_comparison_operator_parses_in_any_position():
 
 
 def test_ui_path_fills_numeric_value_from_a_numeric_result_value():
-    cleaned = app.clean_payload("lab_results", {"result_value": "5.6", "numeric_value": ""})
+    cleaned = validation.clean_payload("lab_results", {"result_value": "5.6", "numeric_value": ""})
 
     assert cleaned["numeric_value"] == 5.6
 
 
 def test_ui_path_leaves_numeric_value_empty_for_a_written_result():
-    cleaned = app.clean_payload("lab_results", {"result_value": "Positive", "numeric_value": ""})
+    cleaned = validation.clean_payload("lab_results", {"result_value": "Positive", "numeric_value": ""})
 
     assert cleaned["numeric_value"] is None
 
 
 def test_an_existing_numeric_value_is_never_overwritten():
     """A deliberate entry wins over the free-text field, even when the two disagree."""
-    cleaned = app.clean_payload("lab_results", {"result_value": "5.6", "numeric_value": "9.9"})
+    cleaned = validation.clean_payload("lab_results", {"result_value": "5.6", "numeric_value": "9.9"})
 
     assert cleaned["numeric_value"] == 9.9
 
 
 def test_a_stored_zero_is_not_treated_as_a_missing_numeric_value():
     """`0` is falsy; a truthiness check here would overwrite a real reading from the text field."""
-    cleaned = app.clean_payload("lab_results", {"result_value": "5.6", "numeric_value": "0"})
+    cleaned = validation.clean_payload("lab_results", {"result_value": "5.6", "numeric_value": "0"})
 
     assert cleaned["numeric_value"] == 0.0
 
@@ -400,7 +400,7 @@ def test_csv_import_refuses_exponent_notation_exactly_as_the_form_does(app_db):
     assert result["imported"] == 2
     labs = {row["test_name"]: row for row in services.filter_labs(person_id, db_path=app_db)}
     assert labs["Exp"]["numeric_value"] is None
-    assert app.clean_payload("lab_results", {"result_value": "1e-3", "numeric_value": ""})["numeric_value"] is None
+    assert validation.clean_payload("lab_results", {"result_value": "1e-3", "numeric_value": ""})["numeric_value"] is None
 
 
 # --- edge cases that actually bite ------------------------------------------------------------------
@@ -408,7 +408,7 @@ def test_csv_import_refuses_exponent_notation_exactly_as_the_form_does(app_db):
 
 def test_a_written_zero_fills_the_numeric_field_rather_than_reading_as_absent():
     """"0" is a real result. A truthiness check in the parser path would discard it."""
-    cleaned = app.clean_payload("lab_results", {"result_value": "0", "numeric_value": ""})
+    cleaned = validation.clean_payload("lab_results", {"result_value": "0", "numeric_value": ""})
 
     assert cleaned["numeric_value"] == 0.0
 
@@ -676,8 +676,8 @@ def test_editing_an_existing_lab_does_not_backfill_its_numeric_value():
     """
     payload = {"result_value": "5.6", "numeric_value": "", "notes": "corrected"}
 
-    edited = app.clean_payload("lab_results", payload, derive_numeric_value=False)
-    created = app.clean_payload("lab_results", payload)
+    edited = validation.clean_payload("lab_results", payload, derive_numeric_value=False)
+    created = validation.clean_payload("lab_results", payload)
 
     assert edited["numeric_value"] is None, "editing a record backfilled a value it did not have"
     assert created["numeric_value"] == 5.6, "new entries must still derive it"

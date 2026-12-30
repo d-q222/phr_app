@@ -13,9 +13,11 @@
     "api:types": "cd .. && ${PHR_VERIFY_PYTHON_BIN:-python3} -m scripts.export_openapi && cd web && openapi-typescript openapi.json -o src/api/schema.ts"
   },
   "dependencies": {
+    "@fontsource-variable/atkinson-hyperlegible-next": "^6.0.0",
     "openapi-fetch": "^0.17.0",
     "react": "^19.3.1",
-    "react-dom": "^19.3.1"
+    "react-dom": "^19.3.1",
+    "react-markdown": "^10.1.0"
   },
   "devDependencies": {
     "@testing-library/jest-dom": "^8.0.0",
