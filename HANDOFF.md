@@ -1,8 +1,9 @@
 # Handoff
 
-Current state of the move from Streamlit to React, FastAPI and Electron. Updated 2026-12-30.
+The move from Streamlit to React, FastAPI and Electron is finished and on main. Updated 2026-12-30.
 
 ## Done
+All merged:
 - PRs 27 (web client on Vercel), 28 (AI text checked against the records) and 29 (typed schema, a
   one-transaction upgrade of the original file with an automatic backup, SQLite and PostgreSQL tests).
 - PR 30, `feat/retire-streamlit`: the API with profile locks (`backend/access.py`, `db.limit_access`),
@@ -18,7 +19,9 @@ Current state of the move from Streamlit to React, FastAPI and Electron. Updated
 - Routes take `OpenPerson`, never a bare `person_id`.
 - `RECORD_TYPES` in `backend/records.py` drives every record page. A new field needs no new page code.
 - `.vercelignore` is an allowlist; a new module the API imports must be added, and a test says so.
-- Deploys are manual with the Vercel CLI. A hosted copy is always the read-only demo.
+- Deploys are manual: `vercel deploy --prod --yes`, with `VERCEL_ORG_ID` and `VERCEL_PROJECT_ID` set from
+  `.vercel/project.json`. Without them, a deploy from a git worktree links the main checkout instead and
+  creates a second project. A hosted copy is always the read-only demo.
 - Starting the merged app upgrades a real `data/phr.db`, after copying it to `data/backups/`.
 - An AI key kept only in the old Streamlit secrets file is not read any more. Save it once in AI settings.
 
