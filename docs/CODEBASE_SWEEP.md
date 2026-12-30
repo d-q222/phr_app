@@ -508,19 +508,10 @@ Regressions: `test_zhipu_model_candidates_ignore_blank_primary`, `test_ai_chat_c
 The `Open P1` entries below are temporary: delete each entry after its fix and required regression
 tests pass.
 
-- **Open P1 — locked-profile authorization is not enforced by direct context/export
-  helpers.** Recorded during the PR #3 security audit on 2026-08-01. Normal Streamlit
-  routing checks `security.health_data_visible`, but direct calls to helpers such as
-  `ai_chat.build_patient_context`, `insights.collect_health_context`, selected-profile
-  JSON/FHIR export helpers, summaries, and similar service functions trust their caller
-  to have performed that check. This leaves an invariant gap for future non-UI callers.
-  Before adding an HTTP/API/background-job caller, define one explicit authorization
-  boundary that derives the permitted `person_id` from trusted server-side/session
-  context; a caller-supplied `person_id` must not count as authorization. Do not couple
-  `db.py` or general service logic directly to Streamlit session state. Regression tests
-  must cover a locked selected profile, a second profile, and overlapping demo/real IDs,
-  and must prove that exports, summaries, body-map/AI context, cached state, and errors
-  reveal no locked health data.
+- **Closed 2026-12-30 — locked-profile authorization.** `backend/access.py` decides which profile a
+  request may use from the browser's own session, and `db.limit_access` makes the storage layer refuse
+  anything else, so a helper that is handed a locked `person_id` fails instead of answering. Streamlit
+  keeps its own checks until it is retired. Tests: `tests/test_access.py`.
 - Streamlit UI behavior is mostly tested through pure helpers and service functions, not browser-driven interaction.
 - FHIR support remains intentionally lightweight and human-readable; production EHR interoperability would need implementation-guide validation, coded vocabularies, and SMART-on-FHIR flows.
 - Local profile passwords do not encrypt the database and are not production authentication.

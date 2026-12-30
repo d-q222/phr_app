@@ -30,6 +30,7 @@ Keep responsibilities separated:
 - `app.py`: Streamlit entrypoint, navigation, page composition, and UI integration.
 - `backend/models.py`: the only definition of the database schema.
 - `backend/upgrade.py`, `backend/migrations/`: backup-first upgrades of a user's own file.
+- `backend/access.py`: sessions and profile locks. The only way a route reaches a person's records.
 - `db.py`: connections, allowlisted CRUD, transactions, backup primitives, and database-path handling.
 - `services.py`: profile-scoped business queries, summaries, filtering, and application services.
 - `validation.py`: input normalization and validation before persistence.
@@ -63,6 +64,7 @@ Do not turn `app.py` into the implementation home for new business logic.
   the selected `person_id` unless the feature explicitly and safely supports an all-profile view.
 - Never use an implicit first profile or fallback profile when a patient reference is unresolved.
 - Preserve database-path scoping so demo/session databases cannot share state with the real DB.
+- API routes take `OpenPerson`, never a bare `person_id`. `db.limit_access` refuses anything else.
 - Locked profiles must not leak health data through tables, exports, summaries, settings, AI context,
   cached/session state, error messages, or helper functions.
 
@@ -110,12 +112,6 @@ Do not lose these known gaps when planning related changes:
   finding unsafe sentences built only from harmless words. Known attacks are regression tests, but the
   gap closes only when the provider returns structured choices (record ids, question kinds) that this
   app turns into sentences itself. Do not describe the check as a guarantee.
-- Enforce locked-profile authorization at reusable context/export boundaries before adding any
-  HTTP, background-job, or other non-Streamlit caller; a supplied `person_id` is not authorization.
-
-The affected functions, prohibited shortcuts, and required regression coverage are documented under
-`Open P1` in `docs/CODEBASE_SWEEP.md` → `Remaining Risks And Follow-Ups`.
-
 ## 6. Work process
 
 For any non-trivial task:

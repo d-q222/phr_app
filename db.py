@@ -10,8 +10,9 @@ from __future__ import annotations
 
 import sqlite3
 import threading
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from contextlib import contextmanager, nullcontext
+from contextvars import ContextVar
 from datetime import datetime
 from functools import lru_cache
 from pathlib import Path
@@ -60,6 +61,10 @@ class RecordNotFound(LookupError):
 
 class RecordRejected(ValueError):
     """The database refused a record: a missing required value, or a profile that does not exist."""
+
+
+class AccessDenied(PermissionError):
+    """Code running for one person asked for another person's records, or for everyone's."""
 
 
 class DatabaseBusyError(RuntimeError):
@@ -193,6 +198,32 @@ def _open_transactions() -> set[str]:
     return _open_write_transactions.paths
 
 
+# Whose records the running code may touch. None means everyone, for trusted local callers such as
+# startup and tests. The HTTP API starts every request at nobody and widens it to one unlocked profile.
+_ACCESS: ContextVar[frozenset[int] | None] = ContextVar("access", default=None)
+
+
+@contextmanager
+def limit_access(person_ids: Iterable[int] | None) -> Iterator[None]:
+    """Refuse every read and write outside ``person_ids`` while the block runs.
+
+    This backs up the check at the route. A ``person_id`` argument is a request, not a permission, and
+    a summary or export helper that forgets to ask fails here instead of returning a locked profile.
+    """
+    token = _ACCESS.set(None if person_ids is None else frozenset(person_ids))
+    try:
+        yield
+    finally:
+        _ACCESS.reset(token)
+
+
+def _require_access(person_id: int | None) -> None:
+    """``None`` stands for every person at once."""
+    allowed = _ACCESS.get()
+    if allowed is not None and (person_id is None or int(person_id) not in allowed):
+        raise AccessDenied("These records are outside what this request may use.")
+
+
 @contextmanager
 def write_transaction(db_path: Path | str | None = None):
     """Open one write connection whose whole context commits together or not at all.
@@ -307,6 +338,7 @@ def create_record(
     if "person_id" in TABLE_COLUMNS[table]:
         if data.get("person_id") is None:
             raise ValueError(f"person_id is required for table {table}")
+        _require_access(data["person_id"])
     elif "person_id" in data:
         raise ValueError(f"Table {table} is not person-scoped; omit person_id")
     stamp = now_iso()
@@ -324,6 +356,7 @@ def _mutation_scope(table: str, record_id: int, person_id: int | None) -> list:
         raise ValueError(f"person_id is required for table {table}")
     if not person_scoped and person_id is not None:
         raise ValueError(f"Table {table} is not person-scoped; omit person_id")
+    _require_access(person_id if person_scoped else record_id)
     where = [columns.id == record_id]
     return [*where, columns.person_id == person_id] if person_scoped else where
 
@@ -370,6 +403,9 @@ def get_record(table: str, record_id: int, db_path: Path | str | None = None) ->
     source = _table(table)
     with get_connection(db_path) as connection:
         row = connection.execute(select(source).where(source.c.id == record_id)).mappings().first()
+    allowed = _ACCESS.get()
+    if row is not None and allowed is not None and row["id" if table == "people" else "person_id"] not in allowed:
+        return None  # the same answer as an id that does not exist
     return typed_values.as_written(row) if row is not None else None
 
 
@@ -401,6 +437,7 @@ def list_records(
 ) -> list[dict]:
     source = _table(table)
     order = _column(table, order_by, "order_by")
+    _require_access(person_id if "person_id" in TABLE_COLUMNS[table] else None)
     query = select(source)
     if person_id is not None and "person_id" in TABLE_COLUMNS[table]:
         query = query.where(source.c.person_id == person_id)
@@ -451,6 +488,7 @@ def import_all_tables(
 ) -> None:
     if not isinstance(payload, dict):
         raise ValueError("Backup payload tables must be a JSON object.")
+    _require_access(None)
 
     connection_context = nullcontext(connection) if connection is not None else _write_connection(db_path)
     with connection_context as connection:

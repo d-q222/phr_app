@@ -8,12 +8,14 @@ from backend.config import Settings, load_settings
 from backend.main import create_app
 from tests.test_basic import _two_profiles_with_allergies
 
+LOCAL = "http://127.0.0.1:8000"
+
 
 @pytest.fixture
 def client(tmp_path):
     db_path, alice, bob, _bob_record = _two_profiles_with_allergies(tmp_path)
 
-    with TestClient(create_app(Settings(demo=False, db_path=db_path))) as test_client:
+    with TestClient(create_app(Settings(demo=False, db_path=db_path)), base_url=LOCAL) as test_client:
         yield test_client, alice, bob
 
 
@@ -108,4 +110,4 @@ def test_a_public_host_is_always_the_demo(monkeypatch, tmp_path, flag):
 
 def test_password_fields_never_leave_the_api(client):
     client, *_ = client
-    assert not any("password" in key for person in client.get("/api/people").json() for key in person)
+    assert "hash" not in client.get("/api/people").text

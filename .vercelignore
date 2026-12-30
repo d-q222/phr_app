@@ -9,6 +9,8 @@
 !/web
 !/db.py
 !/models.py
+!/security.py
+!/validation.py
 !/services.py
 !/sample_test_data.json
 web/node_modules

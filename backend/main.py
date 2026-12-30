@@ -1,26 +1,35 @@
 from __future__ import annotations
 
-from pathlib import Path
-from typing import Annotated
+from urllib.parse import urlsplit
 
-from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request
+from fastapi import APIRouter, FastAPI, HTTPException, Request, Response
 from fastapi.responses import JSONResponse
+from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 import db
+import security
 import services
+import validation
+from backend.access import COOKIE, DbPath, FoundPerson, OpenPerson, Sessions, everyone, is_locked, try_password
 from backend.config import Settings, load_settings
-from backend.schemas import PersonCreate, PersonOut
+from backend.schemas import NewPassword, Password, PersonIn, PersonOut
 
-
-def _db_path(request: Request) -> Path | str:
-    return request.app.state.settings.db_path
-
-
-DbPath = Annotated[Path | str, Depends(_db_path)]
 READ_METHODS = {"GET", "HEAD", "OPTIONS"}
 DEMO_READ_ONLY = "This public demo uses fictional records and is read-only."
 
 router = APIRouter(prefix="/api")
+
+
+def _person_out(person: dict, locked: bool) -> PersonOut:
+    if locked:
+        hint = person.get("profile_password_hint")
+        return PersonOut(id=person["id"], name="Protected profile", has_password=True, locked=True, password_hint=hint)
+    return PersonOut(**person, has_password=bool(person.get("profile_password_enabled")))
+
+
+def _valid(messages: list[str]) -> None:
+    if messages:
+        raise HTTPException(422, messages)
 
 
 @router.get("/health")
@@ -28,39 +37,102 @@ def health(request: Request) -> dict:
     return {"status": "ok", "demo": request.app.state.settings.demo}
 
 
-@router.get("/people", response_model=list[PersonOut])
-def list_people(db_path: DbPath):
-    return services.list_people(db_path=db_path)
+@router.get("/people")
+def list_people(request: Request, db_path: DbPath) -> list[PersonOut]:
+    return [_person_out(person, is_locked(request, person)) for person in everyone(db_path)]
 
 
-@router.get("/people/{person_id}", response_model=PersonOut)
-def get_person(person_id: int, db_path: DbPath):
-    person = services.get_person(person_id, db_path=db_path)
-    if person is None:
-        raise HTTPException(status_code=404, detail="Person not found")
-    return person
+@router.post("/people", status_code=201)
+def create_person(body: PersonIn, db_path: DbPath) -> PersonOut:
+    data = body.model_dump()
+    _valid(validation.validate_person(data))
+    person_id = services.create_person(data, db_path=db_path)
+    with db.limit_access({person_id}):
+        return _person_out(services.get_person(person_id, db_path=db_path), locked=False)
 
 
-@router.post("/people", response_model=PersonOut, status_code=201)
-def create_person(body: PersonCreate, db_path: DbPath):
-    person_id = services.create_person(body.model_dump(), db_path=db_path)
-    return services.get_person(person_id, db_path=db_path)
+@router.get("/people/{person_id}")
+def get_person(person: OpenPerson) -> PersonOut:
+    return _person_out(person, locked=False)
+
+
+@router.put("/people/{person_id}")
+def update_person(body: PersonIn, person: OpenPerson, db_path: DbPath) -> PersonOut:
+    data = body.model_dump()
+    _valid(validation.validate_person(data))
+    services.update_person(person["id"], data, db_path=db_path)
+    return _person_out(services.get_person(person["id"], db_path=db_path), locked=False)
+
+
+@router.delete("/people/{person_id}", status_code=204)
+def delete_person(person: OpenPerson, db_path: DbPath) -> None:
+    services.delete_person(person["id"], db_path=db_path)
+
+
+@router.post("/people/{person_id}/unlock")
+def unlock_person(body: Password, request: Request, response: Response, person: FoundPerson) -> PersonOut:
+    if person.get("profile_password_enabled"):
+        try_password(request, response, person, body.password)
+    return _person_out(person, locked=False)
+
+
+@router.post("/people/{person_id}/lock", status_code=204)
+def lock_person(request: Request, person: FoundPerson) -> None:
+    request.app.state.sessions.lock(request.cookies.get(COOKIE), person["id"])
+
+
+@router.put("/people/{person_id}/password", status_code=204)
+def set_password(body: NewPassword, person: OpenPerson, db_path: DbPath) -> None:
+    """Set or change the password. The profile is then locked in every browser, this one included."""
+    protection = {
+        "profile_password_enabled": 1,
+        "profile_password_hash": security.hash_password(body.password),
+        "profile_password_hint": body.hint,
+    }
+    services.update_person(person["id"], protection, db_path=db_path)
+
+
+@router.delete("/people/{person_id}/password", status_code=204)
+def remove_password(person: OpenPerson, db_path: DbPath) -> None:
+    protection = {"profile_password_enabled": 0, "profile_password_hash": None, "profile_password_hint": None}
+    services.update_person(person["id"], protection, db_path=db_path)
+
+
+def _answer(status: int, message: str):
+    return lambda _request, _error: JSONResponse({"detail": message}, status_code=status)
+
+
+def _is_from_another_site(request: Request) -> bool:
+    """Another web page can send a form here, but the browser says which site it came from."""
+    origin = request.headers.get("origin")
+    return origin is not None and urlsplit(origin).netloc != request.headers.get("host")
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or load_settings()
     app = FastAPI(title="Family Health Record API", docs_url="/api/docs", redoc_url=None, openapi_url="/api/openapi.json")
     app.state.settings = settings
+    app.state.sessions = Sessions()
     if not settings.demo:
         db.init_db(settings.db_path)
 
     @app.middleware("http")
-    async def keep_demo_read_only(request: Request, call_next):
-        if settings.demo and request.method not in READ_METHODS:
-            return JSONResponse({"detail": DEMO_READ_ONLY}, status_code=403)
-        response = await call_next(request)
+    async def guard(request: Request, call_next):
+        if request.method not in READ_METHODS:
+            if settings.demo:
+                return JSONResponse({"detail": DEMO_READ_ONLY}, status_code=403)
+            if _is_from_another_site(request):
+                return JSONResponse({"detail": "Requests from other sites are refused"}, status_code=403)
+        with db.limit_access(()):  # nobody's records, until a route asks through backend.access
+            response = await call_next(request)
         response.headers["Cache-Control"] = "no-store"
         return response
 
+    if not settings.demo:
+        # A web page can point its own name at this machine. Its requests still carry that name.
+        app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
+    app.add_exception_handler(db.RecordNotFound, _answer(404, "Not found"))
+    app.add_exception_handler(db.RecordRejected, _answer(422, "The database refused this record"))
+    app.add_exception_handler(db.DatabaseBusyError, _answer(503, "The database is busy. Try again."))
     app.include_router(router)
     return app
