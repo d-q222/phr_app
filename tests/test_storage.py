@@ -90,6 +90,18 @@ def test_every_value_in_an_old_file_reads_the_same_after_the_upgrade(tmp_path):
         assert [{key: row[key] for key in source} for row, source in zip(after, rows, strict=True)] == rows
 
 
+@pytest.mark.parametrize("clear_existing", [True, False])
+def test_an_upgraded_files_own_backup_can_be_restored(tmp_path, clear_existing):
+    path = write_old_file(tmp_path / "phr.db", MESSY)
+    db.init_db(path)
+    backup = imports_exports.export_json_backup(db_path=path)
+    copy = tmp_path / "copy.db"
+    db.init_db(copy)
+    for target in (path, copy):
+        imports_exports.import_json_backup(backup, clear_existing=clear_existing, db_path=target)
+        assert db.export_all_tables(db_path=target) == json.loads(backup)["tables"]
+
+
 def test_the_whole_sample_family_survives_the_upgrade(tmp_path):
     tables = json.loads((ROOT / "sample_test_data.json").read_text(encoding="utf-8"))["tables"]
     path = write_old_file(tmp_path / "phr.db", {table: tables[table] for table in db.TABLES if table in tables})

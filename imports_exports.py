@@ -200,7 +200,28 @@ def export_json_backup(db_path: Path | str | None = None, person_id: int | None 
     return json.dumps({"version": 1, "tables": tables}, indent=2)
 
 
-def _validate_backup_tables(tables: dict) -> dict:
+def _checked_row(table: str, index: int, values: dict) -> dict:
+    """One record of a file this app did not write, held to the same rules as a form."""
+    errors = BACKUP_VALIDATORS[table]({key: value for key, value in values.items() if key not in SYSTEM_COLUMNS})
+    if errors:
+        raise ValueError(f"Backup table '{table}' row {index} is invalid: {'; '.join(errors)}")
+    if table == "lab_results":
+        for key in ("numeric_value", "reference_low", "reference_high"):
+            if key in values and not is_blank(values[key]):
+                values[key] = normalize_optional_number(values[key])
+    elif table == "wearable_records" and "value" in values and not is_blank(values["value"]):
+        values["value"] = float(values["value"])
+    elif table == "health_entries" and "severity" in values and not is_blank(values["severity"]):
+        values["severity"] = int(float(values["severity"]))
+    return values
+
+
+def _validate_backup_tables(tables: dict, exported_here: bool) -> dict:
+    """Check each record, or only its shape when this app wrote the file.
+
+    A file upgraded from an older version can hold values such as a due date of "soon". Storage keeps
+    them word for word, so refusing them here would make the person's own backup impossible to restore.
+    """
     validated = {}
     for table, rows in tables.items():
         if table not in db.TABLES:
@@ -208,25 +229,12 @@ def _validate_backup_tables(tables: dict) -> dict:
             continue
         if not isinstance(rows, list):
             raise ValueError(f"Backup table '{table}' must be a list of records.")
-        validated_rows = []
+        validated[table] = []
         for index, row in enumerate(rows, start=1):
             if not isinstance(row, dict):
                 raise ValueError(f"Backup table '{table}' contains a non-object record.")
             values = {key: value for key, value in row.items() if key in {"id", *db.TABLE_COLUMNS[table]}}
-            data = {key: value for key, value in values.items() if key not in SYSTEM_COLUMNS}
-            errors = BACKUP_VALIDATORS[table](data)
-            if errors:
-                raise ValueError(f"Backup table '{table}' row {index} is invalid: {'; '.join(errors)}")
-            if table == "lab_results":
-                for key in ("numeric_value", "reference_low", "reference_high"):
-                    if key in values and not is_blank(values[key]):
-                        values[key] = normalize_optional_number(values[key])
-            elif table == "wearable_records" and "value" in values and not is_blank(values["value"]):
-                values["value"] = float(values["value"])
-            elif table == "health_entries" and "severity" in values and not is_blank(values["severity"]):
-                values["severity"] = int(float(values["severity"]))
-            validated_rows.append(values)
-        validated[table] = validated_rows
+            validated[table].append(values if exported_here else _checked_row(table, index, values))
     return validated
 
 
@@ -238,7 +246,7 @@ def import_json_backup(payload_text: str, clear_existing: bool = False, db_path:
     tables = payload.get("tables", payload)
     if not isinstance(tables, dict):
         raise ValueError("Backup JSON 'tables' must be an object.")
-    tables = _validate_backup_tables(tables)
+    tables = _validate_backup_tables(tables, exported_here="version" in payload)
     if not any(tables.get(table) for table in db.TABLES):
         raise ValueError("This is not a backup from this app, or it holds no records.")
     # Already atomic: import_all_tables owns one transaction for the restore and optional clear.
