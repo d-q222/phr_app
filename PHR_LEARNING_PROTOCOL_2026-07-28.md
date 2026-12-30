@@ -19,7 +19,7 @@ The goal is not to build the application without AI. The goal is to become an ef
 
 ---
 
-## Post-YC operating principle
+## AI-native operating principle
 
 Code generation is abundant. Manual typing is no longer the default bottleneck.
 

@@ -1209,9 +1209,9 @@ No agreed minimum data requirements, validation set, false-alert tolerance, or c
 - Local/external AI preview.
 - Mobile-responsive interface.
 
-### POST-YC DEVELOPMENT MODEL — DECIDED JULY 2026
+### AI-NATIVE DEVELOPMENT MODEL — DECIDED JULY 2026
 
-After YC Startup School, the development model changed from manual-code-first learning to AI-native building. The user's retained interpretation of the event is:
+In July 2026 the development model changed from manual-code-first learning to AI-native building. The working principles are:
 
 - Code generation is abundant and fast; manual typing is not the primary bottleneck.
 - Systems thinking, product judgment, decomposition, architecture, evaluation, debugging, and user validation are the higher-leverage skills.
@@ -2320,13 +2320,6 @@ This document includes retained requirements from prior discussions about:
 - Longitudinal personal-baseline detection.
 - Provider-ready summaries.
 - Safety and non-diagnostic requirements.
-
-## Uploaded project notes
-
-- `Python for PHR Development.txt`
-- `PHR Learning Resources.txt`
-
-The learning course contains early desired functions including people, medications, allergies, labs, health entries, body systems, dates, SQLite persistence, validation, Streamlit UI, filtering, family profiles, import/export, wearable ingestion, reminders, provider summaries, and emergency snapshots. The current repository has implemented many of those early goals.
 
 ---
 
