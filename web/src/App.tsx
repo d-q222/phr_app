@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { api, send, whenLocked, type Person } from "./api/client";
 import { PAGES, RECORD_INTROS, type PageId } from "./pages";
 import { RecordPage } from "./pages/RecordPage";
@@ -10,14 +10,20 @@ const LOCK_AFTER_MS = 15 * 60_000;
 const CHECK_EVERY_MS = 60_000;
 
 export function App() {
-  const [data, setData] = useState<Omit<AppData, "reloadPeople"> | null>(null);
+  const [data, setData] = useState<Pick<AppData, "people" | "recordTypes" | "ai" | "demo"> | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [announcement, announce] = useState<ReactNode>(null);
 
   const reloadPeople = useCallback(() => {
     send(api.GET("/api/people")).then(
       (people) => setData((current) => current && { ...current, people }),
       (failure: unknown) => setError(messageOf(failure)),
     );
+  }, []);
+
+  const reloadAi = useCallback(async () => {
+    const ai = await send(api.GET("/api/ai"));
+    setData((current) => current && { ...current, ai });
   }, []);
 
   useEffect(() => {
@@ -31,7 +37,7 @@ export function App() {
 
   useLockWhenQuiet(data?.people ?? [], reloadPeople);
 
-  const context = useMemo(() => data && { ...data, reloadPeople }, [data, reloadPeople]);
+  const context = useMemo(() => data && { ...data, reloadPeople, reloadAi, announce }, [data, reloadPeople, reloadAi]);
   if (error)
     return (
       <main className="start">
@@ -46,7 +52,7 @@ export function App() {
   if (!context) return <main className="start quiet">Loading</main>;
   return (
     <AppContext value={context}>
-      <Shell />
+      <Shell announcement={announcement} />
     </AppContext>
   );
 }
@@ -77,8 +83,8 @@ function useLockWhenQuiet(people: Person[], reloadPeople: () => void) {
   }, [isOpen, reloadPeople]);
 }
 
-function Shell() {
-  const { people, demo } = useApp();
+function Shell({ announcement }: { announcement: ReactNode }) {
+  const { people, demo, announce } = useApp();
   const route = useRoute();
   const isAboutPerson = route.personId !== null || !route.page;
   const person = people.find((item) => item.id === route.personId) ?? (isAboutPerson && route.personId === null ? people[0] : undefined);
@@ -106,6 +112,12 @@ function Shell() {
       <div className="folder">
         <PageMenu person={person} page={isAboutPerson ? personPage : route.page} />
         <main id="content" tabIndex={-1}>
+          {announcement && (
+            <div className="announcement">
+              {announcement}
+              <button onClick={() => announce(null)}>Close this message</button>
+            </div>
+          )}
           <CurrentPage key={person?.id ?? "none"} person={person} page={isAboutPerson ? personPage : route.page} unknownPerson={route.personId !== null && !person} />
         </main>
       </div>

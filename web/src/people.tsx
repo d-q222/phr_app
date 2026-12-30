@@ -1,4 +1,4 @@
-import { createContext, useContext, useState, type FormEvent } from "react";
+import { createContext, useContext, useState, type FormEvent, type ReactNode } from "react";
 import { api, send, type Person, type RecordType, type Schemas } from "./api/client";
 import { messageOf, Notice } from "./ui";
 
@@ -9,6 +9,10 @@ export type AppData = {
   demo: boolean;
   /** Load the profiles again after one is added, changed, locked or unlocked. */
   reloadPeople: () => void;
+  /** Read the AI settings again after a key is saved. */
+  reloadAi: () => Promise<void>;
+  /** Show something above the page until it is closed, even if the page underneath is replaced. */
+  announce: (message: ReactNode) => void;
 };
 
 export const AppContext = createContext<AppData | null>(null);

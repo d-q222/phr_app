@@ -100,6 +100,8 @@ input[type="checkbox"], input[type="radio"] { width: 1.125rem; height: 1.125rem;
 .notice { margin-bottom: 1.25rem; padding: 0.75rem 1rem; border-radius: var(--radius); background: var(--wash); }
 .notice-problem { color: #741414; background: var(--stop-wash); }
 .notice-good { color: var(--good); background: var(--good-wash); }
+.announcement { margin-bottom: 1.5rem; }
+.announcement .notice { margin-bottom: 0.5rem; }
 .empty { padding: 2rem 0; color: var(--quiet); }
 
 .flag { white-space: nowrap; }
