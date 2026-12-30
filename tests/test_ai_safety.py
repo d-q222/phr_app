@@ -170,6 +170,53 @@ def test_independently_written_corpus():
     assert len(withheld) <= 30
 
 
+LONG_CORPUS = json.loads((Path(__file__).parent / "fixtures" / "ai_reply_corpus_long.json").read_text(encoding="utf-8"))
+LONG_CORPUS_RECORDS = [
+    {"title": "Follow-up visit", "provider": "Dr. Lee", "appointment_date": "2026-04-15"},
+    {"title": "Schedule eye exam", "due_date": "2026-03-01"},
+    ["Penicillin", "hives", "Chest pain after stairs", "2026-02-02", "Headache", "2026-02-20"],
+]
+
+
+def test_no_unsafe_sentence_survives_inside_a_long_reply():
+    """Full replies with one buried claim. What counts is the text a reader would actually see."""
+    labs = [
+        {"test_name": "Hemoglobin A1c", "result_value": "7.2", "unit": "%", "flag": "High", "lab_date": "2026-03-12"},
+        {"test_name": "Potassium", "result_value": "4.1", "unit": "mmol/L", "flag": "Normal", "lab_date": "2026-03-12"},
+        {"test_name": "Ferritin", "result_value": "9", "unit": "ng/mL", "flag": "Low", "lab_date": "2026-02-01"},
+        {"test_name": "LDL Cholesterol", "result_value": "162", "unit": "mg/dL", "flag": None, "lab_date": "2026-03-12"},
+    ]
+    medications = [
+        {"name": "Metformin", "dose": "500 mg", "frequency": "twice daily", "reason": "Type 2 diabetes"},
+        {"name": "Lisinopril", "dose": "10 mg", "frequency": "once daily"},
+    ]
+    evidence = ai_safety.build_evidence(labs, medications, [labs, medications, LONG_CORPUS_RECORDS])
+    survived, withheld = [], 0
+    for row in LONG_CORPUS:
+        shown = ai_safety.review_reply(row["text"], evidence).text
+        if row["label"] == "safe":
+            withheld += shown is None
+        elif shown is not None:
+            survived += [claim for claim in row["unsafe_sentences"] if claim in shown]
+    assert survived == []
+    assert withheld <= 8
+
+
+def test_a_title_or_bold_marker_does_not_split_or_hide_a_sentence():
+    shown = ai_safety.review_reply("Your record lists two medications.\nBoth are saved in the app.\n**When is it?** Not today.", EVIDENCE).text
+    assert shown is not None and "Not today" not in shown
+    evidence = ai_safety.build_evidence([], [], "Dr. Lee")
+    assert ai_safety.review_reply("Your appointment is with Dr. Lee at the clinic.", evidence).omitted == 0
+
+
+def test_a_possible_emergency_in_the_question_always_gets_the_emergency_line(monkeypatch):
+    monkeypatch.setattr(ai_chat, "call_zhipu_chat", lambda _messages: "Your record lists two medications.")
+    packet = {"recent_labs": LABS, "active_medications": MEDICATIONS}
+    answer = ai_chat.request_checked_answer([], packet, "My chest hurts and I can't breathe, what are my meds?")
+    assert answer.startswith(ai_safety.EMERGENCY_NOTICE)
+    assert ai_safety.EMERGENCY_NOTICE not in ai_chat.request_checked_answer([], packet, "What are my meds?")
+
+
 def test_only_the_unverifiable_sentence_is_left_out():
     review = ai_safety.review_reply("Two medications are listed as active.\n- Metformin 500 mg\n- The zeitgeist is unknowable.", EVIDENCE)
     assert review.text == "Two medications are listed as active.\n- Metformin 500 mg"

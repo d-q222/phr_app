@@ -430,7 +430,10 @@ def request_checked_answer(messages: list[dict], packet: dict, question: str = "
     if review.text is None:
         return ai_safety.WITHHELD_CHAT_MESSAGE
     note = ai_safety.omission_note(review)
-    return f"{review.text}\n\n_{note}_" if note else review.text
+    shown = f"{review.text}\n\n_{note}_" if note else review.text
+    if ai_safety.needs_emergency_notice(question, shown):
+        shown = f"{ai_safety.EMERGENCY_NOTICE}\n\n{shown}"
+    return shown
 
 
 def _history_key(person_id: int, db_path: Path | str) -> str:
