@@ -13,6 +13,7 @@ from pathlib import Path
 import streamlit as st
 
 import ai_config
+import ai_safety
 import db
 import insights
 import services
@@ -417,6 +418,24 @@ def _call_zhipu_chat_model(
     return content.strip()
 
 
+def request_checked_answer(messages: list[dict], packet: dict, question: str = "") -> str:
+    """Return the provider's answer, or a local message when it fails the medical-safety check.
+
+    ``packet`` is the selected profile's context as sent to the provider, so a claim is judged
+    against exactly what the model was shown.
+    """
+    answer = call_zhipu_chat(messages)
+    evidence = ai_safety.build_evidence(packet.get("recent_labs", []), packet.get("active_medications", []), packet, question)
+    review = ai_safety.review_reply(answer, evidence)
+    if review.text is None:
+        return ai_safety.WITHHELD_CHAT_MESSAGE
+    note = ai_safety.omission_note(review)
+    shown = f"{review.text}\n\n_{note}_" if note else review.text
+    if ai_safety.needs_emergency_notice(question, shown):
+        shown = f"{ai_safety.EMERGENCY_NOTICE}\n\n{shown}"
+    return shown
+
+
 def _history_key(person_id: int, db_path: Path | str) -> str:
     db_scope = sha1(str(db_path).encode("utf-8")).hexdigest()[:12]
     return f"ai_chat_history_{db_scope}_{person_id}"
@@ -515,7 +534,7 @@ def render_ai_chatbot(person_id: int, db_path: Path | str | None = None) -> None
 
     try:
         with st.spinner("Asking Zhipu AI..."):
-            answer = call_zhipu_chat(messages)
+            answer = request_checked_answer(messages, packet, prompt)
     except AIChatError as exc:
         st.error(exc.message)
         if exc.detail:
