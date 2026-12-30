@@ -40,10 +40,9 @@ def valid_number(value: object, label: str, required: bool = False) -> list[str]
     if isinstance(value, bool):
         return [f"{label} must be numeric."]
     try:
-        float(value)
-    except (TypeError, ValueError):
+        return [] if isfinite(float(value)) else [f"{label} must be numeric."]
+    except (TypeError, ValueError, OverflowError):
         return [f"{label} must be numeric."]
-    return []
 
 
 def normalize_optional_number(value: object) -> float | None:
@@ -92,8 +91,10 @@ def valid_severity(value: object) -> list[str]:
     if is_blank(value):
         return []
     try:
-        severity = int(value)
-    except (TypeError, ValueError):
+        severity = float(value)
+        if isinstance(value, bool) or not severity.is_integer():
+            raise ValueError
+    except (TypeError, ValueError, OverflowError):
         return ["Severity must be a whole number from 1 to 10."]
     if severity < 1 or severity > 10:
         return ["Severity must be between 1 and 10."]
@@ -182,6 +183,11 @@ def validate_wearable(data: dict) -> list[str]:
     return errors
 
 
+# What the validators above take a blank status to mean. Stored as blank, a medication would drop out
+# of the active list and the emergency snapshot.
+_STATUS_WHEN_BLANK = {"medications": "Active", "reminders": "Upcoming"}
+
+
 def clean_payload(table: str, payload: dict, *, derive_numeric_value: bool = True) -> dict:
     """Normalize a submitted form payload for storage.
 
@@ -206,5 +212,7 @@ def clean_payload(table: str, payload: dict, *, derive_numeric_value: bool = Tru
         if is_blank(cleaned["severity"]):
             cleaned["severity"] = None
         elif table == "health_entries":
-            cleaned["severity"] = int(cleaned["severity"])
+            cleaned["severity"] = int(float(cleaned["severity"]))
+    if table in _STATUS_WHEN_BLANK and "status" in cleaned and is_blank(cleaned["status"]):
+        cleaned["status"] = _STATUS_WHEN_BLANK[table]
     return cleaned

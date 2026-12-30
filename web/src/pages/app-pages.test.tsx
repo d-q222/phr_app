@@ -204,13 +204,15 @@ test("with no profiles the first screen adds one, with problems beside their fie
   await waitFor(() => expect(screen.getByLabelText(/^Name/)).toHaveAccessibleDescription("Name is required."));
 });
 
-test("editing a profile sends all of it", async () => {
-  const sent = fakeApi({ "GET /api/people": [{ ...ALEX, notes: "n", sex: "F" }], "PUT /api/people/1": ALEX });
+test("editing a profile sends only what changed", async () => {
+  const sent = fakeApi({ "GET /api/people": [{ ...ALEX, notes: "n", sex: "F" }], "PATCH /api/people/1": ALEX });
   openApp("#/family");
   await userEvent.click(await screen.findByRole("button", { name: "Edit" }));
+  await userEvent.clear(screen.getByLabelText("Notes"));
+  await userEvent.type(screen.getByLabelText("Emergency contact"), "Sam");
   await click("Save changes");
   expect(await screen.findByText("Changes saved.")).toBeInTheDocument();
-  expect(posts(sent, "/people/1")[0]?.body).toEqual({ name: "Alex Rivera", relationship: "Self", sex: "F", notes: "n", date_of_birth: null, emergency_contact: null });
+  expect(posts(sent, "/people/1")[0]?.body).toEqual({ notes: null, emergency_contact: "Sam" });
 });
 
 test("deleting a profile names the person and asks first", async () => {

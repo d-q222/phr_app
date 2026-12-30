@@ -224,7 +224,7 @@ def _validate_backup_tables(tables: dict) -> dict:
             elif table == "wearable_records" and "value" in values and not is_blank(values["value"]):
                 values["value"] = float(values["value"])
             elif table == "health_entries" and "severity" in values and not is_blank(values["severity"]):
-                values["severity"] = int(values["severity"])
+                values["severity"] = int(float(values["severity"]))
             validated_rows.append(values)
         validated[table] = validated_rows
     return validated
@@ -239,6 +239,8 @@ def import_json_backup(payload_text: str, clear_existing: bool = False, db_path:
     if not isinstance(tables, dict):
         raise ValueError("Backup JSON 'tables' must be an object.")
     tables = _validate_backup_tables(tables)
+    if not any(tables.get(table) for table in db.TABLES):
+        raise ValueError("This is not a backup from this app, or it holds no records.")
     # Already atomic: import_all_tables owns one transaction for the restore and optional clear.
     db.import_all_tables(tables, clear_existing=clear_existing, db_path=db_path)
 

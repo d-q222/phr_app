@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Sequence
 from datetime import UTC, datetime
 from pathlib import Path
@@ -10,6 +11,7 @@ import services
 from models import CONDITION_SOURCES
 from validation import (
     normalize_optional_number,
+    parse_plain_decimal,
     validate_allergy,
     validate_appointment,
     validate_condition,
@@ -290,7 +292,7 @@ def import_bundle(payload_text: str, clear_existing: bool = False, db_path: Path
 
         imported = {table: 0 for table in db.TABLES}
         skipped = []
-        patient_map: dict[str, int] = {}
+        patient_map: dict[str, int | None] = {}
 
         for resource in resources:
             if resource.get("resourceType") != "Patient":
@@ -300,10 +302,10 @@ def import_bundle(payload_text: str, clear_existing: bool = False, db_path: Path
             )
             imported["people"] += 1
             for key in _reference_keys(resource):
-                patient_map[key] = person_id
+                # Two patients under one reference: it says nothing about which is meant.
+                patient_map[key] = None if key in patient_map else person_id
 
-        imported_patient_ids = list(dict.fromkeys(patient_map.values()))
-        fallback_person_id = imported_patient_ids[0] if len(imported_patient_ids) == 1 else None
+        only_person_id = person_id if imported["people"] == 1 else None
         for resource in resources:
             resource_type = resource.get("resourceType")
             if resource_type == "Patient":
@@ -312,7 +314,7 @@ def import_bundle(payload_text: str, clear_existing: bool = False, db_path: Path
             if refusal:
                 skipped.append({"resourceType": resource_type or "Unknown", "id": resource.get("id"), "reason": refusal})
                 continue
-            person_id = _resolve_patient_id(resource, patient_map, fallback_person_id)
+            person_id = _resolve_patient_id(resource, patient_map, only_person_id)
             if person_id is None:
                 skipped.append({"resourceType": resource_type or "Unknown", "id": resource.get("id"), "reason": "No matching Patient resource."})
                 continue
@@ -448,7 +450,9 @@ def _lab_observation_resource(lab: dict) -> dict:
         "referenceRange": [_reference_range(lab.get("reference_low"), lab.get("reference_high"), lab.get("unit"))],
         "note": _note(lab.get("notes")),
     }
-    if lab.get("numeric_value") is not None:
+    number, written = lab.get("numeric_value"), lab.get("result_value")
+    # "<0.01" with 0.01 beside it is not the quantity 0.01. Where the two differ, the written result is the source's.
+    if number is not None and (not written or parse_plain_decimal(written) == number):
         resource["valueQuantity"] = _quantity(lab["numeric_value"], lab.get("unit"))
     elif lab.get("result_value"):
         resource["valueString"] = str(lab["result_value"])
@@ -665,44 +669,50 @@ def _resources_from_payload(payload: dict) -> list[dict]:
     raise ValueError("FHIR import must be a Bundle or a single FHIR resource.")
 
 
-def _reference_keys(resource: dict) -> set[str]:
-    resource_type = resource.get("resourceType")
-    resource_id = resource.get("id")
-    keys = set()
-    if resource.get("_fullUrl"):
-        keys.add(resource["_fullUrl"])
-    if resource_id:
-        keys.add(resource_id)
-        keys.add(f"{resource_type}/{resource_id}")
-    for identifier in resource.get("identifier", []):
-        if identifier.get("value"):
-            keys.add(str(identifier["value"]))
+def _reference_keys(patient: dict) -> set[str]:
+    """Every way another resource can point at this patient."""
+    keys = {_identifier_key(identifier) for identifier in patient.get("identifier", []) if identifier.get("value")}
+    if patient.get("_fullUrl"):
+        keys.add(patient["_fullUrl"])
+    if patient.get("id"):
+        keys.add(f"Patient/{patient['id']}")
     return keys
 
 
-def _resolve_patient_id(resource: dict, patient_map: dict[str, int], fallback_person_id: int | None) -> int | None:
-    reference = _patient_reference_value(resource)
-    if reference and reference in patient_map:
-        return patient_map[reference]
-    if reference and reference.split("/")[-1] in patient_map:
-        return patient_map[reference.split("/")[-1]]
-    if reference:
-        return None
-    return fallback_person_id
+def _identifier_key(identifier: dict) -> str:
+    return f"identifier {identifier.get('system') or ''}|{identifier['value']}"
 
 
-def _patient_reference_value(resource: dict) -> str | None:
-    if resource.get("patient", {}).get("reference"):
-        return resource["patient"]["reference"]
-    if resource.get("subject", {}).get("reference"):
-        return resource["subject"]["reference"]
-    if resource.get("for", {}).get("reference"):
-        return resource["for"]["reference"]
-    for participant in resource.get("participant", []):
-        reference = participant.get("actor", {}).get("reference")
-        if reference:
-            return reference
+_PATIENT_REFERENCE = re.compile(r"(?:^|/)(Patient/[^/]+)(?:/_history/[^/]+)?$")
+
+
+def _resolve_patient_id(resource: dict, patient_map: dict[str, int | None], only_person_id: int | None) -> int | None:
+    """Whose record this is, or None. A bundle about one patient need not say so in each resource, but a
+    resource that does name someone belongs to that person or to nobody here."""
+    named = _patient_references(resource)
+    if not named:
+        return only_person_id
+    for reference in named:
+        text = reference.get("reference")
+        if text:
+            relative = _PATIENT_REFERENCE.search(text)
+            person_id = patient_map.get(text) or (patient_map.get(relative[1]) if relative else None)
+        elif reference.get("identifier", {}).get("value"):
+            person_id = patient_map.get(_identifier_key(reference["identifier"]))
+        else:
+            person_id = None
+        if person_id is not None:
+            return person_id
     return None
+
+
+def _patient_references(resource: dict) -> list[dict]:
+    named = [resource[key] for key in ("patient", "subject", "for") if resource.get(key)]
+    return named or [participant["actor"] for participant in resource.get("participant", []) if participant.get("actor")]
+
+
+def _text(value: object) -> str | None:
+    return None if value is None else str(value)
 
 
 def _person_from_patient(resource: dict) -> dict:
@@ -717,7 +727,7 @@ def _person_from_patient(resource: dict) -> dict:
             relationship = extension.get("valueString")
     return {
         "name": name or f"FHIR Patient {resource.get('id') or ''}".strip(),
-        "date_of_birth": resource.get("birthDate"),
+        "date_of_birth": _text(resource.get("birthDate")),
         "sex": _gender_from_fhir(resource.get("gender")),
         "relationship": relationship,
         "emergency_contact": contact,

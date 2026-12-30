@@ -48,14 +48,14 @@ export interface paths {
         };
         /** Get Person */
         get: operations["get_person_api_people__person_id__get"];
-        /** Update Person */
-        put: operations["update_person_api_people__person_id__put"];
+        put?: never;
         post?: never;
         /** Delete Person */
         delete: operations["delete_person_api_people__person_id__delete"];
         options?: never;
         head?: never;
-        patch?: never;
+        /** Update Person */
+        patch: operations["update_person_api_people__person_id__patch"];
         trace?: never;
     };
     "/api/people/{person_id}/unlock": {
@@ -165,9 +165,6 @@ export interface paths {
         /**
          * Edit Record
          * @description Change the fields sent and no others.
-         *
-         *     A value the source wrote oddly ("sometime last year") must not block an edit to the notes beside
-         *     it, so only problems this edit causes or touches are refused.
          */
         patch: operations["edit_record_api_people__person_id__records__table___record_id__patch"];
         trace?: never;
@@ -802,6 +799,24 @@ export interface components {
             /** Password */
             password: string;
         };
+        /**
+         * PersonEdit
+         * @description Only the fields sent are changed.
+         */
+        PersonEdit: {
+            /** Name */
+            name?: string | null;
+            /** Date Of Birth */
+            date_of_birth?: string | null;
+            /** Sex */
+            sex?: string | null;
+            /** Relationship */
+            relationship?: string | null;
+            /** Emergency Contact */
+            emergency_contact?: string | null;
+            /** Notes */
+            notes?: string | null;
+        };
         /** PersonIn */
         PersonIn: {
             /** Name */
@@ -1005,41 +1020,6 @@ export interface operations {
             };
         };
     };
-    update_person_api_people__person_id__put: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                person_id: number;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["PersonIn"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PersonOut"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     delete_person_api_people__person_id__delete: {
         parameters: {
             query?: never;
@@ -1057,6 +1037,41 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_person_api_people__person_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                person_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PersonEdit"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PersonOut"];
+                };
             };
             /** @description Validation Error */
             422: {

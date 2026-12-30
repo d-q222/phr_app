@@ -52,9 +52,15 @@ function PersonForm({ person, onDone, onCancel }: { person: Person | null; onDon
 
   function save(event: FormEvent) {
     event.preventDefault();
-    const body = { ...Object.fromEntries(Object.entries(form).map(([name, value]) => [name, value || null])), name: form.name };
+    const changed = Object.fromEntries(
+      Object.entries(form).filter(([name, value]) => value !== original[name as Key]).map(([name, value]) => [name, value || null]),
+    );
     void submit(() =>
-      send(person ? api.PUT("/api/people/{person_id}", { params: { path: { person_id: person.id } }, body }) : api.POST("/api/people", { body })),
+      send(
+        person
+          ? api.PATCH("/api/people/{person_id}", { params: { path: { person_id: person.id } }, body: changed })
+          : api.POST("/api/people", { body: { ...changed, name: form.name } }),
+      ),
     );
   }
 

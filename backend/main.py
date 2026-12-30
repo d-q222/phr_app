@@ -4,6 +4,7 @@ import hmac
 from urllib.parse import urlsplit
 
 from fastapi import APIRouter, FastAPI, Request, Response
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
@@ -24,8 +25,8 @@ from backend.access import (
     try_password,
 )
 from backend.config import Settings, load_settings
-from backend.records import PERSON_LABELS, refuse
-from backend.schemas import NewPassword, Password, PersonIn, PersonOut
+from backend.records import PERSON_LABELS, new_problems, refuse
+from backend.schemas import NewPassword, Password, PersonEdit, PersonIn, PersonOut
 
 READ_METHODS = {"GET", "HEAD", "OPTIONS"}
 # These compute an answer from the fictional records and store nothing.
@@ -50,7 +51,9 @@ def health(request: Request) -> dict:
 
 @router.get("/people")
 def list_people(request: Request, db_path: DbPath) -> list[PersonOut]:
-    return [_person_out(person, is_locked(request, person)) for person in everyone(db_path)]
+    people = [_person_out(person, is_locked(request, person)) for person in everyone(db_path)]
+    # By name, but a locked profile's place in that order would give its name away.
+    return sorted(people, key=lambda person: (person.locked, person.id if person.locked else 0))
 
 
 @router.post("/people", status_code=201)
@@ -67,10 +70,10 @@ def get_person(person: OpenPerson) -> PersonOut:
     return _person_out(person, locked=False)
 
 
-@router.put("/people/{person_id}")
-def update_person(body: PersonIn, person: OpenPerson, db_path: DbPath) -> PersonOut:
-    data = body.model_dump()
-    refuse(validation.validate_person(data), PERSON_LABELS)
+@router.patch("/people/{person_id}")
+def update_person(body: PersonEdit, person: OpenPerson, db_path: DbPath) -> PersonOut:
+    data = body.model_dump(exclude_unset=True)
+    refuse(new_problems(validation.validate_person, person, data, PERSON_LABELS), PERSON_LABELS)
     services.update_person(person["id"], data, db_path=db_path)
     return _person_out(services.get_person(person["id"], db_path=db_path), locked=False)
 
@@ -113,6 +116,12 @@ def _answer(status: int, message: str):
     return lambda _request, _error: JSONResponse({"detail": message}, status_code=status)
 
 
+async def _refuse_malformed(_request: Request, error: RequestValidationError) -> JSONResponse:
+    """The same shape as a refused form. The default answer repeats the input, which may not be valid JSON."""
+    problems = [{"field": str(item["loc"][-1]), "message": item["msg"]} for item in error.errors()]
+    return JSONResponse({"detail": problems}, status_code=422)
+
+
 def _is_from_another_site(request: Request) -> bool:
     """Another web page can send a form here, but the browser says which site it came from."""
     origin = request.headers.get("origin")
@@ -148,6 +157,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.add_exception_handler(db.RecordNotFound, _answer(404, "Not found"))
     app.add_exception_handler(db.RecordRejected, _answer(422, "The database refused this record"))
     app.add_exception_handler(db.DatabaseBusyError, _answer(503, "The database is busy. Try again."))
+    app.add_exception_handler(RequestValidationError, _refuse_malformed)
+    for error in (OverflowError, UnicodeEncodeError):
+        app.add_exception_handler(error, _answer(422, "This text or number cannot be stored. Nothing was changed."))
     for part in (router, records.router, reports.router, transfer.router):
         app.include_router(part)
     if settings.web_dir:

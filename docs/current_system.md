@@ -61,7 +61,9 @@ profile must be unlocked. Each import is one transaction (`db.write_transaction`
 `db.import_all_tables`). Any failure changes nothing and answers 422. Rows that fail validation are
 skipped and listed for CSV and FHIR. A backup restore rejects the whole file instead. "Clear
 existing" with FHIR is refused when the bundle cannot restore what would be deleted
-(`fhir.refuse_unrestorable_clear`).
+(`fhir.refuse_unrestorable_clear`). A backup from another install adds its people under new ids, because
+both number them from 1. A FHIR record that names someone the bundle does not hold is skipped. The
+lock is checked after the file has arrived.
 
 **AI question.** `POST .../chat` needs `consent: true`. `ai_chat.answer_question` builds a packet
 from that profile only, trims it to a byte budget, adds at most seven earlier turns, and calls Zhipu.
@@ -95,7 +97,8 @@ Nine tables: `people`, `allergies`, `medications`, `lab_results`, `health_entrie
 - `backend/models.py` is the only definition of the schema. `db.TABLE_COLUMNS` comes from it.
 - Columns are typed, with `CHECK` constraints. Portable types only, so SQLite and PostgreSQL both work.
 - A value its column cannot hold ("sometime last year") is kept verbatim in `unreadable_values` and
-  put back on every read (`backend/typed_values.py`). It stays until that field is written again.
+  put back on every read (`backend/typed_values.py`). It stays until that field is written again. Pages
+  see it tidied: "20260428" reads as 2026-04-28, and bytes read as text.
 - Deleting a person deletes their records (`ON DELETE CASCADE`). Deleted ids are not reused.
 - Writes take the lock up front. A busy database raises `DatabaseBusyError` after one second.
 - Never open a second connection inside `db.write_transaction`. Nesting it raises.
@@ -146,8 +149,10 @@ storage at each launch (so profiles start locked), and allows one copy at a time
 `PHR_DEMO=1`, or any Vercel host, turns it on (`backend/config.py`). The sample family from
 `sample_test_data.json` is written to a temporary file and opened read-only. No real database path is
 resolved. Every write answers 403 except insights and chat, which store nothing. Chat takes only the
-example questions. `backend/asgi.py` also sets `AI_REPLAY=1`: AI pages show recorded text and call no
-provider.
+example questions. Its answers are recorded in `demo_data/recorded_ai.json`, one set per person, and no
+provider is called. `backend/demo.py` moves every date in both files to today when the server starts,
+so the next appointment is always days away. `tests/test_demo.py` puts each answer through
+`ai_safety.review_reply` against that person's records.
 
 `vercel.json` defines the two services. `.vercelignore` is an allowlist of what may be uploaded. A
 test fails when the API imports a module that is not on it.
@@ -212,7 +217,4 @@ The web checks are `tsc`, a Vite build, Vitest, and `scripts/export_openapi.py -
 - The development server has no launch token, so other programs on the computer can call it.
 - Sessions live in one server process.
 - PostgreSQL is for proving portability. Only SQLite files are upgraded.
-- In the demo, chat shows one fixed recorded reply whose statements do not come from the open
-  profile. The recorded insight report is not passed through `ai_safety.review_reply`.
-- A profile edit sends and checks every field, so a date of birth the source wrote oddly must be
-  fixed before anything else in that profile can be saved. Record edits do not have this limit.
+- `ai_safety` reads free text, which can always be reworded. See `Open P1` in `AGENTS.md`.

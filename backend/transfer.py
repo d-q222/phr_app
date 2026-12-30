@@ -16,8 +16,9 @@ from backend.access import DbPath, OpenPerson, open_everyone
 router = APIRouter(prefix="/api")
 MAX_FILE_BYTES = 100 * 1024 * 1024
 # What the importers raise for a file they cannot read. The app-wide handlers in main.py answer for db errors.
-IMPORT_FAILURES = (ValueError, TypeError, AttributeError, LookupError, RecursionError)
+IMPORT_FAILURES = (ValueError, TypeError, AttributeError, LookupError, ArithmeticError, RecursionError)
 ForEveryone = Depends(open_everyone)
+EveryoneOpen = Annotated[None, ForEveryone]
 FhirVersion = Literal["R4", "R5"]
 
 
@@ -91,21 +92,22 @@ def sample_csv(kind: Literal["labs", "wearables"]) -> Response:
     return _file(content, f"sample_{kind}.csv", "text/csv")
 
 
+# In each import the file comes first, so the lock is checked once it has arrived and not only when it began.
 @router.post("/people/{person_id}/import/{kind}", openapi_extra=FILE_BODY)
-def import_csv(kind: Literal["labs", "wearables"], person: OpenPerson, file: UploadedFile, db_path: DbPath) -> Imported:
+def import_csv(kind: Literal["labs", "wearables"], file: UploadedFile, person: OpenPerson, db_path: DbPath) -> Imported:
     importer = imports_exports.import_labs_csv if kind == "labs" else imports_exports.import_wearables_csv
     return _run(lambda: importer(BytesIO(file), person["id"], db_path=db_path))
 
 
 # Both of these can write to any profile, so they need every profile unlocked.
-@router.post("/import/backup", dependencies=[ForEveryone], openapi_extra=FILE_BODY)
-def restore_backup(file: UploadedFile, db_path: DbPath, clear_existing: bool = False) -> Imported:
+@router.post("/import/backup", openapi_extra=FILE_BODY)
+def restore_backup(file: UploadedFile, _: EveryoneOpen, db_path: DbPath, clear_existing: bool = False) -> Imported:
     result = _run(lambda: imports_exports.import_json_backup(file.decode("utf-8"), clear_existing, db_path=db_path))
     return result.model_copy(update={"counts": None})
 
 
-@router.post("/import/fhir", dependencies=[ForEveryone], openapi_extra=FILE_BODY)
-def import_fhir(file: UploadedFile, db_path: DbPath, clear_existing: bool = False) -> Imported:
+@router.post("/import/fhir", openapi_extra=FILE_BODY)
+def import_fhir(file: UploadedFile, _: EveryoneOpen, db_path: DbPath, clear_existing: bool = False) -> Imported:
     return _run(lambda: imports_exports.import_fhir_bundle(file.decode("utf-8"), clear_existing, db_path=db_path))
 
 

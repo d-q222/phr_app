@@ -16,7 +16,7 @@ import pytest
 import db
 import imports_exports
 import services
-from backend import upgrade
+from backend import typed_values, upgrade
 
 ROOT = Path(__file__).resolve().parent.parent
 OLD_SCHEMA = importlib.import_module("backend.migrations.versions.0001_untyped_schema").SCHEMA
@@ -64,6 +64,13 @@ def write_old_file(path: Path, tables: dict, skip: tuple[str, ...] = ()) -> Path
     return path
 
 
+def as_kept(path: Path, table: str) -> list[dict]:
+    """The rows exactly as their source wrote them, before anything tidies them for a page."""
+    with db.get_connection(path) as connection:
+        rows = connection.execute(db._select(table).order_by(db._TABLE[table].c.id)).mappings().all()
+    return [typed_values.as_written(row) for row in rows]
+
+
 def schema_of(path: Path) -> dict:
     with sqlite3.connect(path) as connection:
         rows = connection.execute("SELECT name, sql FROM sqlite_master WHERE sql IS NOT NULL AND name NOT LIKE 'sqlite_%'").fetchall()
@@ -78,9 +85,9 @@ def content_of(path: Path) -> dict:
 def test_every_value_in_an_old_file_reads_the_same_after_the_upgrade(tmp_path):
     path = write_old_file(tmp_path / "phr.db", MESSY)
     db.init_db(path)
-    after = db.export_all_tables(db_path=path)
     for table, rows in MESSY.items():
-        assert [{key: row[key] for key in source} for row, source in zip(after[table], rows, strict=True)] == rows
+        after = as_kept(path, table)
+        assert [{key: row[key] for key in source} for row, source in zip(after, rows, strict=True)] == rows
 
 
 def test_the_whole_sample_family_survives_the_upgrade(tmp_path):
@@ -255,8 +262,9 @@ def test_no_odd_value_or_object_blocks_the_upgrade(tmp_path):
         connection.execute("CREATE VIEW names AS SELECT name FROM people")
     db.init_db(path)
     for table, odd in ODD.items():
-        record = db.get_record(table, 1, db_path=path)
+        (record,) = as_kept(path, table)
         assert {key: record[key] for key in odd} == odd
+    assert json.loads(imports_exports.export_json_backup(path))["tables"]["lab_results"][0]["flag"] == "H"
     assert db.get_record("people", 1, db_path=path)["nickname"] == "Annie"
     with sqlite3.connect(path) as connection:
         assert connection.execute("SELECT * FROM my_notes").fetchall() == [("keep me",)]
@@ -324,6 +332,8 @@ def test_a_result_with_an_odd_date_stays_in_dated_views(tmp_path):
         return [row["test_name"] for row in services.list_items("lab_results", person, filters, "lab_date", db_path=path)]
 
     assert names(lab_date__gte="2026-01-01") == ["someday", "20260428", "TSH"]
+    assert names(lab_date__gte="2026-04-28", lab_date__lte="2026-04-30") == ["20260428"]
+    assert names(lab_date="2026-04-28") == ["20260428"]
     assert names(flag="HH") == ["20250101"]
     assert names(flag="Critical") == ["20260428"]
     assert names(lab_date="20260428") == ["20260428"]

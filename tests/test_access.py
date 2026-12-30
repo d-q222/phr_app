@@ -65,7 +65,7 @@ def test_a_locked_profile_is_masked_and_every_route_refuses_it(client, app_and_i
     assert {key for key, value in masked.items() if value} == {"id", "name", "has_password", "locked", "password_hint"}
     for method, path, body in [
         ("GET", "", None),
-        ("PUT", "", {"name": "Taken over"}),
+        ("PATCH", "", {"name": "Taken over"}),
         ("DELETE", "", None),
         ("PUT", "/password", {"password": "mine now"}),
         ("DELETE", "/password", None),
@@ -161,7 +161,7 @@ def test_removing_the_password_opens_the_profile(client, app_and_ids):
 def test_an_ordinary_edit_cannot_touch_the_password(client, app_and_ids):
     _, alice, *_ = app_and_ids
     unlock(client, alice)
-    client.put(f"/api/people/{alice}", json={"name": "Alice", "profile_password_enabled": 0, "profile_password_hash": None})
+    client.patch(f"/api/people/{alice}", json={"name": "Alice", "profile_password_enabled": 0, "profile_password_hash": None})
     client.cookies.clear()
     assert is_locked(client, alice)
 

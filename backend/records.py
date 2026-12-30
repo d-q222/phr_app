@@ -17,10 +17,14 @@ import services
 import validation
 from backend.access import DbPath, OpenPerson
 
-Value = Annotated[
-    str | int | float | None,
-    BeforeValidator(lambda value: value.decode("utf-8", "replace") if isinstance(value, bytes) else value),
-]
+
+def _plain(value: object) -> object:
+    if isinstance(value, bool):
+        raise ValueError("must be text or a number")  # or true would be stored as 1
+    return value
+
+
+Value = Annotated[str | int | float | None, BeforeValidator(_plain)]
 Record = dict[str, Value]
 Table = Literal[
     "health_entries", "medications", "allergies", "lab_results", "appointments", "reminders", "wearable_records", "conditions"
@@ -218,8 +222,23 @@ def refuse(messages: list[str], labels: dict[str, str]) -> None:
     raise HTTPException(422, [problem.model_dump() for problem in problems])
 
 
+def new_problems(validate: Callable[[dict], list[str]], existing: dict, changes: dict, labels: dict[str, str]) -> list[str]:
+    """What is wrong with an edit.
+
+    A value the source wrote oddly ("sometime last year") must not block an edit to the notes beside
+    it, so only problems this edit causes or touches count.
+    """
+    already_there = set(validate(existing))
+    touched = tuple(labels[name] for name in changes if name in labels)
+    return [message for message in validate(existing | changes) if message not in already_there or message.startswith(touched)]
+
+
+def _labels(table: str) -> dict[str, str]:
+    return {field.name: field.label for field in _TYPES[table].fields}
+
+
 def _refuse_record(table: str, messages: list[str]) -> None:
-    refuse(messages, {field.name: field.label for field in _TYPES[table].fields})
+    refuse(messages, _labels(table))
 
 
 def _only_known(table: str, data: Record) -> None:
@@ -261,19 +280,13 @@ def add_record(table: Table, body: Record, person: OpenPerson, db_path: DbPath) 
 
 @router.patch(PATH + "/{record_id}")
 def edit_record(table: Table, record_id: RecordId, body: Record, person: OpenPerson, db_path: DbPath) -> Record:
-    """Change the fields sent and no others.
-
-    A value the source wrote oddly ("sometime last year") must not block an edit to the notes beside
-    it, so only problems this edit causes or touches are refused.
-    """
+    """Change the fields sent and no others."""
     _only_known(table, body)
     existing = _own_record(table, record_id, person, db_path)
-    already_there = set(_VALIDATORS[table](existing))
-    labels = tuple(field.label for field in _TYPES[table].fields if field.name in body)
-    _refuse_record(
-        table, [m for m in _VALIDATORS[table](existing | body) if m not in already_there or m.startswith(labels)]
-    )
+    _refuse_record(table, new_problems(_VALIDATORS[table], existing, body, _labels(table)))
     data = validation.clean_payload(table, body, derive_numeric_value=False)
+    if data.get("result_value", existing.get("result_value")) != existing.get("result_value") and "numeric_value" not in data:
+        data["numeric_value"] = validation.parse_plain_decimal(data["result_value"])  # the old number was for the old result
     services.update_item(table, person_id=person["id"], record_id=record_id, data=data, db_path=db_path)
     return _own_record(table, record_id, person, db_path)
 

@@ -94,6 +94,8 @@
             "required": true,
             "schema": {
               "type": "integer",
+              "maximum": 2147483647,
+              "minimum": 1,
               "title": "Person Id"
             }
           }
@@ -121,9 +123,9 @@
           }
         }
       },
-      "put": {
+      "patch": {
         "summary": "Update Person",
-        "operationId": "update_person_api_people__person_id__put",
+        "operationId": "update_person_api_people__person_id__patch",
         "parameters": [
           {
             "name": "person_id",
@@ -131,6 +133,8 @@
             "required": true,
             "schema": {
               "type": "integer",
+              "maximum": 2147483647,
+              "minimum": 1,
               "title": "Person Id"
             }
           }
@@ -140,7 +144,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/PersonIn"
+                "$ref": "#/components/schemas/PersonEdit"
               }
             }
           }
@@ -178,6 +182,8 @@
             "required": true,
             "schema": {
               "type": "integer",
+              "maximum": 2147483647,
+              "minimum": 1,
               "title": "Person Id"
             }
           }
@@ -210,6 +216,8 @@
             "required": true,
             "schema": {
               "type": "integer",
+              "maximum": 2147483647,
+              "minimum": 1,
               "title": "Person Id"
             }
           }
@@ -259,6 +267,8 @@
             "required": true,
             "schema": {
               "type": "integer",
+              "maximum": 2147483647,
+              "minimum": 1,
               "title": "Person Id"
             }
           }
@@ -292,6 +302,8 @@
             "required": true,
             "schema": {
               "type": "integer",
+              "maximum": 2147483647,
+              "minimum": 1,
               "title": "Person Id"
             }
           }
@@ -332,6 +344,8 @@
             "required": true,
             "schema": {
               "type": "integer",
+              "maximum": 2147483647,
+              "minimum": 1,
               "title": "Person Id"
             }
           }
@@ -405,6 +419,8 @@
             "required": true,
             "schema": {
               "type": "integer",
+              "maximum": 2147483647,
+              "minimum": 1,
               "title": "Person Id"
             }
           }
@@ -481,6 +497,8 @@
             "required": true,
             "schema": {
               "type": "integer",
+              "maximum": 2147483647,
+              "minimum": 1,
               "title": "Person Id"
             }
           }
@@ -556,7 +574,7 @@
     "/api/people/{person_id}/records/{table}/{record_id}": {
       "patch": {
         "summary": "Edit Record",
-        "description": "Change the fields sent and no others.\n\nA value the source wrote oddly (\"sometime last year\") must not block an edit to the notes beside\nit, so only problems this edit causes or touches are refused.",
+        "description": "Change the fields sent and no others.",
         "operationId": "edit_record_api_people__person_id__records__table___record_id__patch",
         "parameters": [
           {
@@ -595,6 +613,8 @@
             "required": true,
             "schema": {
               "type": "integer",
+              "maximum": 2147483647,
+              "minimum": 1,
               "title": "Person Id"
             }
           }
@@ -706,6 +726,8 @@
             "required": true,
             "schema": {
               "type": "integer",
+              "maximum": 2147483647,
+              "minimum": 1,
               "title": "Person Id"
             }
           }
@@ -738,6 +760,8 @@
             "required": true,
             "schema": {
               "type": "integer",
+              "maximum": 2147483647,
+              "minimum": 1,
               "title": "Person Id"
             }
           }
@@ -777,6 +801,8 @@
             "required": true,
             "schema": {
               "type": "integer",
+              "maximum": 2147483647,
+              "minimum": 1,
               "title": "Person Id"
             }
           },
@@ -880,6 +906,8 @@
             "required": true,
             "schema": {
               "type": "integer",
+              "maximum": 2147483647,
+              "minimum": 1,
               "title": "Person Id"
             }
           }
@@ -919,6 +947,8 @@
             "required": true,
             "schema": {
               "type": "integer",
+              "maximum": 2147483647,
+              "minimum": 1,
               "title": "Person Id"
             }
           }
@@ -1009,6 +1039,8 @@
             "required": true,
             "schema": {
               "type": "integer",
+              "maximum": 2147483647,
+              "minimum": 1,
               "title": "Person Id"
             }
           }
@@ -1048,6 +1080,8 @@
             "required": true,
             "schema": {
               "type": "integer",
+              "maximum": 2147483647,
+              "minimum": 1,
               "title": "Person Id"
             }
           }
@@ -1097,6 +1131,8 @@
             "required": true,
             "schema": {
               "type": "integer",
+              "maximum": 2147483647,
+              "minimum": 1,
               "title": "Person Id"
             }
           }
@@ -1220,6 +1256,8 @@
             "required": true,
             "schema": {
               "type": "integer",
+              "maximum": 2147483647,
+              "minimum": 1,
               "title": "Person Id"
             }
           }
@@ -1257,6 +1295,8 @@
             "required": true,
             "schema": {
               "type": "integer",
+              "maximum": 2147483647,
+              "minimum": 1,
               "title": "Person Id"
             }
           },
@@ -1420,6 +1460,8 @@
             "required": true,
             "schema": {
               "type": "integer",
+              "maximum": 2147483647,
+              "minimum": 1,
               "title": "Person Id"
             }
           }
@@ -2488,6 +2530,79 @@
           "password"
         ],
         "title": "Password"
+      },
+      "PersonEdit": {
+        "properties": {
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "date_of_birth": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Date Of Birth"
+          },
+          "sex": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sex"
+          },
+          "relationship": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Relationship"
+          },
+          "emergency_contact": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Emergency Contact"
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notes"
+          }
+        },
+        "type": "object",
+        "title": "PersonEdit",
+        "description": "Only the fields sent are changed."
       },
       "PersonIn": {
         "properties": {

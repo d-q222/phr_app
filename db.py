@@ -125,9 +125,11 @@ def _engine(target: str) -> Engine:
         return create_engine(target, poolclass=NullPool)
 
     def connect() -> sqlite3.Connection:
-        return sqlite3.connect(
+        connection = sqlite3.connect(
             target, timeout=DATABASE_BUSY_TIMEOUT_MS / 1_000, uri=target.startswith("file:"), check_same_thread=False
         )
+        connection.text_factory = typed_values.readable
+        return connection
 
     engine = create_engine("sqlite://", creator=connect, poolclass=NullPool)
 
@@ -403,7 +405,7 @@ def get_record(table: str, record_id: int, db_path: Path | str | None = None) ->
     allowed = _ACCESS.get()
     if row is not None and allowed is not None and row["id" if table == "people" else "person_id"] not in allowed:
         return None  # the same answer as an id that does not exist
-    return typed_values.as_written(row) if row is not None else None
+    return typed_values.as_shown(row, RULES[table]) if row is not None else None
 
 
 def _select(table: str):
@@ -424,6 +426,12 @@ def _filter(table: str, key: str, value: object):
     if kind not in _COMPARE:
         raise ValueError(f"Unsupported filter column: {key}")
     compare = _COMPARE[kind]
+    if name == "timestamp" and kind == "lte":
+        # An end date includes everything that happened during it.
+        until = str(value)
+        return func.substr(column, 1, len(until)) <= until, lambda written: str(written)[: len(until)] <= until
+    if RULES[table].get(name) == typed_values.DATE:
+        value = typed_values.as_shown({name: value}, RULES[table])[name]
     stored = typed_values.split({name: value}, RULES[table])[0][name]
     if stored is not None:
         condition = compare(column, stored)
@@ -434,7 +442,8 @@ def _filter(table: str, key: str, value: object):
     def test(written: object) -> bool:
         if stored is not None and isinstance(written, (int, float)):
             return compare(written, stored)
-        return compare(str(written), str(value))
+        text = str(written)[: len(str(value))] if kind == "lte" else str(written)  # "2025-12" ends with December
+        return compare(text, str(value))
 
     return condition, test
 
@@ -478,7 +487,7 @@ def list_records(
     set_aside = {row["id"]: typed_values.unpack(row["unreadable_values"]) for row in stored if row["unreadable_values"]}
     rows = [
         row
-        for row in map(typed_values.as_written, stored)
+        for row in (typed_values.as_shown(stored_row, RULES[table]) for stored_row in stored)
         if all(_matches(row, key, test) for key, test in tests.items())
     ]
     if any(order_by in values for values in set_aside.values()):
@@ -515,15 +524,40 @@ def export_all_tables(db_path: Path | str | None = None) -> dict:
     return {table: list_records(table, order_by="id", descending=False, db_path=db_path) for table in TABLES}
 
 
-def _restore_row(connection: Connection, table: str, row: dict) -> None:
-    """Insert a backup row, or update the record that already has its id."""
+def _restore_row(connection: Connection, table: str, row: dict, moved: dict[object, int]) -> None:
+    """Insert a backup row, or update the record it was copied from.
+
+    Ids count from 1 in every install, so the same id can mean another person here. Such a profile is
+    added as a new one, and ``moved`` maps its old id to its new one for the records that follow.
+    """
+    columns = _TABLE[table].c
+    row = dict(row)
+    owner = row.get("person_id")
+    if table != "people" and owner in moved:
+        row["person_id"] = moved[owner]
+        row.pop("id", None)
     values, set_aside = _storable(table, row, REQUIRED[table])
     if not values:
         return
     record_id = values.get("id")
-    if record_id is not None and _update(connection, table, [_TABLE[table].c.id == record_id], values, set_aside):
-        return
-    _insert(connection, table, values, set_aside)
+    if record_id is not None:
+        found = connection.execute(select(_TABLE[table]).where(columns.id == record_id)).mappings().first()
+        if found is not None:
+            if _is_same_record(table, typed_values.as_written(found), typed_values.as_written(values | {"unreadable_values": typed_values.pack(set_aside)})):
+                _update(connection, table, [columns.id == record_id], values, set_aside)
+                return
+            del values["id"]
+    new_id = _insert(connection, table, values, set_aside)
+    if table == "people" and record_id is not None and new_id != record_id:
+        moved[row["id"]] = new_id
+
+
+def _is_same_record(table: str, here: dict, incoming: dict) -> bool:
+    if table != "people":
+        return incoming.get("person_id", here["person_id"]) == here["person_id"]
+    if incoming.get("created_at"):
+        return incoming["created_at"] == here["created_at"]
+    return incoming.get("name") == here["name"]
 
 
 def import_all_tables(
@@ -541,6 +575,7 @@ def import_all_tables(
         if clear_existing:
             for table in reversed(TABLES):
                 connection.execute(delete(_TABLE[table]))
+        moved: dict[object, int] = {}
         for table in TABLES:
             rows = payload.get(table, [])
             if not isinstance(rows, list):
@@ -548,7 +583,7 @@ def import_all_tables(
             for row in rows:
                 if not isinstance(row, dict):
                     raise ValueError(f"Backup table '{table}' contains a non-object record.")
-                _restore_row(connection, table, row)
+                _restore_row(connection, table, row, moved)
             if connection.dialect.name == "postgresql" and rows:
                 # Rows restored with their own ids do not advance the id sequence.
                 sequence = func.pg_get_serial_sequence(table, "id")

@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Annotated
 
 from fastapi import Depends, HTTPException, Request, Response
+from fastapi import Path as InPath
 
 import db
 import security
@@ -109,7 +110,7 @@ def everyone(path: Path | str) -> list[dict]:
         return services.list_people(db_path=path)
 
 
-def find_person(person_id: int, path: DbPath) -> dict:
+def find_person(person_id: Annotated[int, InPath(ge=1, le=2**31 - 1)], path: DbPath) -> dict:
     """The profile row whether or not it is locked. Only for deciding access, never for returning."""
     with db.limit_access(None):
         person = services.get_person(person_id, db_path=path)
