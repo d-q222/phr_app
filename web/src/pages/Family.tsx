@@ -35,7 +35,7 @@ function useSubmit(onDone: () => void) {
       await action();
       onDone();
     } catch (error) {
-      if (isLate(error)) return announce(<LateFailure error={error} what="A change to a profile" />);
+      if (isLate(error)) announce(<LateFailure error={error} sure="A change to a profile was not saved." unsure="A change to a profile may not have been saved." />);
       setProblems(problemsOf(error));
       setBusy(false);
     }

@@ -9,6 +9,7 @@ import pytest
 import db
 import imports_exports
 import services
+import validation
 from tests.test_records_api import VALID, home, url  # noqa: F401 (home is a fixture)
 
 PATIENT = {"resourceType": "Patient", "id": "p1", "name": [{"text": "Pat"}]}
@@ -332,3 +333,93 @@ def test_the_standard_flag_codes_are_understood(home, code, flag):  # noqa: F811
     entry = [{"fullUrl": "http://ehr.example/Patient/7", "resource": {"resourceType": "Patient", "name": [{"text": "Pat"}]}}, {"resource": lab}]
     assert client.post("/api/import/fhir", content=json.dumps({"resourceType": "Bundle", "entry": entry})).json()["skipped"] == []
     assert flag in [row["flag"] for row in db.export_all_tables(db_path=db_path)["lab_results"] if row["test_name"] == "Potassium"]
+
+
+# What a check of those fixes found.
+
+
+def test_people_created_in_one_second_are_not_merged(tmp_path):
+    there = _install(tmp_path, "there", {"Bob": ["b1"], "Carol": ["c1", "c2"]})
+    here = _install(tmp_path, "here", {"Alice": ["a1"]}, stamp="2024-01-01T00:00:00")
+    for _ in range(2):
+        for person in (1, 2):
+            imports_exports.import_json_backup(imports_exports.export_json_backup(db_path=there, person_id=person), db_path=here)
+        assert _labs_of(here) == {"Alice": ["a1"], "Bob": ["b1"], "Carol": ["c1", "c2"]}
+
+
+def test_a_changed_source_never_writes_over_another_record(tmp_path):
+    here = _install(tmp_path, "here", {"Alice": ["a1", "a2", "a3"]}, stamp="2024-01-01T00:00:00")
+    there = _install(tmp_path, "there", {"Zed": [], "Maya": ["m1", "m2", "m3", "m4", "m5", "m6"]})
+    with db.write_transaction(there) as connection:
+        connection.exec_driver_sql("UPDATE lab_results SET created_at = '2025-05-05T10:00:00'")
+    imports_exports.import_json_backup(imports_exports.export_json_backup(db_path=there, person_id=2), db_path=here)
+    db.delete_record("lab_results", 1, db_path=there, person_id=2)
+    mine = next(lab for lab in db.export_all_tables(db_path=here)["lab_results"] if lab["test_name"] == "m2")
+    services.update_item("lab_results", person_id=mine["person_id"], record_id=mine["id"], data={"notes": "mine"}, db_path=here)
+    imports_exports.import_json_backup(imports_exports.export_json_backup(db_path=there, person_id=2), db_path=here)
+    labs = db.export_all_tables(db_path=here)["lab_results"]
+    assert "mine" in [lab["notes"] for lab in labs]
+    assert set(_labs_of(here)["Maya"]) == {"m1", "m2", "m3", "m4", "m5", "m6"}
+
+
+def test_undoing_a_rename_finds_the_same_person(tmp_path):
+    path = _install(tmp_path, "here", {"Alice": ["a1"]})
+    backup = imports_exports.export_json_backup(db_path=path)
+    services.update_person(1, {"name": "Renamed"}, db_path=path)
+    imports_exports.import_json_backup(backup, db_path=path)
+    assert _labs_of(path) == {"Alice": ["a1"]}
+
+
+def test_restoring_beside_existing_ids_leaves_room_for_new_records(tmp_path):
+    here = _install(tmp_path, "here", {"Alice": ["a1"]}, stamp="2024-01-01T00:00:00")
+    there = _install(tmp_path, "there", {"Bob": ["b1"], "Carol": ["c1"], "Dan": ["d1"]})
+    imports_exports.import_json_backup(imports_exports.export_json_backup(db_path=there), db_path=here)
+    services.create_item("lab_results", 1, {"test_name": "new", "lab_date": "2026-01-01"}, db_path=here)
+    assert _labs_of(here) == {"Alice": ["a1", "new"], "Bob": ["b1"], "Carol": ["c1"], "Dan": ["d1"]}
+
+
+@pytest.mark.parametrize(
+    "entries",
+    [
+        [{"fullUrl": f"http://{host}/Patient/1", "resource": {"resourceType": "Patient", "id": "1"}} for host in ("a", "b")],
+        [{"fullUrl": "urn:uuid:0", "resource": {"resourceType": "Patient", "id": name, "name": [{"text": name}]}} for name in ("Ann", "Ben")],
+    ],
+)
+def test_different_patients_are_not_merged(home, entries):  # noqa: F811
+    client, _, _, _ = home
+    assert client.post("/api/import/fhir", content=json.dumps({"resourceType": "Bundle", "entry": entries})).json()["counts"]["people"] == 2
+
+
+@pytest.mark.sqlite_only
+@pytest.mark.parametrize(("concept", "flag"), [({"coding": [{"code": "HH", "display": "Critical high"}]}, "Critical"), ({"text": "Panic value"}, "Panic value")])
+def test_a_flagged_lab_is_never_dropped_for_its_flags_wording(home, concept, flag):  # noqa: F811
+    client, _, _, db_path = home
+    lab = {"resourceType": "Observation", "code": {"text": "Potassium"}, "effectiveDateTime": "2026-01-01", "valueQuantity": {"value": 6.2},
+           "category": [{"coding": [{"code": "laboratory"}]}], "interpretation": [concept]}
+    assert client.post("/api/import/fhir", content=_bundle(PATIENT, lab)).json()["skipped"] == []
+    assert flag in [row["flag"] for row in db.export_all_tables(db_path=db_path)["lab_results"] if row["test_name"] == "Potassium"]
+
+
+@pytest.mark.parametrize("after", ["less than 5.6", "below 5.6", "not 5.6", "5.6 or less"])
+def test_words_that_change_a_number_clear_it(after):
+    assert validation.number_after_edit(after, 5.6) is None
+
+
+def test_a_hand_made_backup_cannot_store_true_as_a_number(tmp_path):
+    path = _install(tmp_path, "here", {"Alice": ["a1"]})
+    backup = json.loads(imports_exports.export_json_backup(db_path=path))
+    backup["tables"]["lab_results"][0]["numeric_value"] = True
+    with pytest.raises(ValueError, match="numeric"):
+        imports_exports.import_json_backup(json.dumps(backup), db_path=path)
+
+
+def test_a_course_that_ended_long_ago_is_not_active():
+    assert not services.is_active({"status": None, "end_date": "2019-01-01"})
+    assert services.is_active({"status": None, "end_date": None}) and services.is_active({"status": "Active", "end_date": "2019-01-01"})
+
+
+def test_a_report_keeps_the_asterisks_in_a_record(home):  # noqa: F811
+    client, alice, _, db_path = home
+    services.create_item("allergies", alice, {"allergen": "Abacavir HLA-B*5701 and HLA-A*3101"}, db_path=db_path)
+    for page in ("emergency-snapshot", "provider-summary"):
+        assert r"HLA-B\*5701 and HLA-A\*3101" in client.get(f"/api/people/{alice}/{page}").text

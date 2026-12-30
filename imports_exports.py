@@ -234,7 +234,8 @@ def _validate_backup_tables(tables: dict, exported_here: bool) -> dict:
             if not isinstance(row, dict):
                 raise ValueError(f"Backup table '{table}' contains a non-object record.")
             values = {key: value for key, value in row.items() if key in {"id", *db.TABLE_COLUMNS[table]}}
-            validated[table].append(values if exported_here else _checked_row(table, index, values))
+            is_ours = exported_here and not any(isinstance(value, bool) for key, value in values.items() if key != "profile_password_enabled")
+            validated[table].append(values if is_ours else _checked_row(table, index, values))
     return validated
 
 

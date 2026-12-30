@@ -45,14 +45,14 @@ function Importer({ title, button, accept, path, replaceable, blocked, personId 
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<Schemas["Imported"] | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [failure, setFailure] = useState<ReactNode>(null);
   const isShown = useIsShown();
 
   async function run() {
     setConfirming(false);
     setBusy(true);
     setResult(null);
-    setError(null);
+    setFailure(null);
     try {
       const imported = await upload(replace ? `${path}?clear_existing=true` : path, file!);
       // This may replace or lock the open profile and take this page away, so the result goes above it.
@@ -64,9 +64,10 @@ function Importer({ title, button, accept, path, replaceable, blocked, personId 
       setRound(round + 1);
       if (replace) recordsReplaced();
       else reloadPeople();
-    } catch (failure) {
-      if (isShown() && !isLocked(failure)) setError(messageOf(failure));
-      else announce(<LateFailure error={failure} what="An import" />, isLocked(failure) ? null : personId);
+    } catch (error) {
+      const what = <LateFailure error={error} personId={personId} sure="The import failed." unsure="The import may have worked. Look at the records before you import this file again." />;
+      if (isShown() && !isLocked(error)) setFailure(what);
+      else announce(what, isLocked(error) ? null : personId);
     }
     setBusy(false);
   }
@@ -75,7 +76,7 @@ function Importer({ title, button, accept, path, replaceable, blocked, personId 
     <div className="importer" role="group" aria-label={title}>
       <h3>{title}</h3>
       {result && <Outcome result={result} />}
-      {error && <Notice tone="problem">The import failed. {error}</Notice>}
+      {failure}
       <label>
         Choose a file
         <input key={round} type="file" accept={accept} disabled={blocked || busy} onChange={(event) => setFile(event.target.files?.[0] ?? null)} />

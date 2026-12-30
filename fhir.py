@@ -324,7 +324,8 @@ def import_bundle(payload_text: str, clear_existing: bool = False, db_path: Path
             if not table:
                 skipped.append({"resourceType": resource_type or "Unknown", "id": resource.get("id"), "reason": "Unsupported FHIR resource."})
                 continue
-            errors = FHIR_VALIDATORS[table](data)
+            # Storage keeps a flag it does not know word for word. Dropping the result would hide it.
+            errors = FHIR_VALIDATORS[table](data | {"flag": None} if table == "lab_results" else data)
             if errors:
                 skipped.append({"resourceType": resource_type or "Unknown", "id": resource.get("id"), "reason": "; ".join(errors)})
                 continue
@@ -710,10 +711,10 @@ def _patients(resources: list[dict]) -> list[list[dict]]:
 
 def _is_same_patient(one: dict, other: dict) -> bool:
     here, there = (re.sub(r"/_history/[^/]+$", "", str(entry.get("_fullUrl") or "")) for entry in (one, other))
-    if here and here == there:
-        return True
-    # Two servers can both have a patient 1, so without one address the id needs the same details beside it.
-    return bool(one.get("id")) and one.get("id") == other.get("id") and all(one.get(key) == other.get(key) for key in ("name", "birthDate"))
+    if (here and there and here != there) or one.get("id") != other.get("id"):
+        return False  # two servers can both have a patient 1
+    is_one_name = bool(one.get("name")) and one["name"] == other.get("name") and one.get("birthDate") == other.get("birthDate")
+    return is_one_name or bool(here and here == there and one.get("id"))
 
 
 def _resolve_patient_id(resource: dict, patient_map: dict[str, int | None], only_person_id: int | None, others: set[str]) -> int | None:
@@ -991,8 +992,11 @@ def _observation_from_resource(resource: dict) -> tuple[str, dict]:
 _FLAG_CODES = {"N": "Normal", "H": "High", "HU": "High", "L": "Low", "LU": "Low", "A": "Abnormal", "AA": "Critical", "HH": "Critical", "LL": "Critical"}
 
 
-def _flag_from_fhir(text: str | None) -> str | None:
-    return _FLAG_CODES.get(text or "", text)
+def _flag_from_fhir(concept: dict) -> str | None:
+    """The code decides, because its label varies: HH can read "Critical high"."""
+    codes = [coding.get("code") for coding in concept.get("coding") or []]
+    text = _text_from_codeable(concept)
+    return next((_FLAG_CODES[code] for code in codes if code in _FLAG_CODES), _FLAG_CODES.get(text or "", text))
 
 
 def _lab_from_observation(resource: dict) -> dict:
@@ -1011,7 +1015,7 @@ def _lab_from_observation(resource: dict) -> dict:
         # to "Unknown", which is a real member of `models.LAB_FLAGS` -- a value a source can
         # actually record -- so a round trip through FHIR silently converted "nobody flagged this"
         # into "the source flagged this Unknown", and the charts then drew it as a recorded flag.
-        "flag": _flag_from_fhir(_text_from_codeable(resource["interpretation"][0])) if resource.get("interpretation") else None,
+        "flag": _flag_from_fhir(resource["interpretation"][0]) if resource.get("interpretation") else None,
         "lab_date": _date_part(resource.get("effectiveDateTime")),
         "notes": _notes_text(resource.get("note")),
     }

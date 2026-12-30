@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from collections import defaultdict
 from datetime import date
 from pathlib import Path
@@ -102,7 +103,9 @@ def list_items(
 
 def is_active(medication: dict) -> bool:
     """Older files can say "active", or nothing, which every form here has always meant as active."""
-    return (str(medication.get("status") or "").strip() or "Active").lower() == "active"
+    status = str(medication.get("status") or "").strip().lower()
+    ended = _parse_iso_date(medication.get("end_date"))
+    return status == "active" or (not status and not (ended and ended < date.today()))
 
 
 def active_medications(person_id: int, db_path: Path | str | None = None) -> list[dict]:
@@ -312,7 +315,7 @@ def _condition_lines(person_id: int, db_path: Path | str | None = None) -> list[
     reported it; it makes no claim that the condition is current, since no status is stored.
     """
     db_path = db.DB_PATH if db_path is None else db_path
-    rows = tracked_conditions(person_id, db_path=db_path)
+    rows = _as_markdown(tracked_conditions(person_id, db_path=db_path))
     lines = []
     for row in rows:
         name = str(row.get("condition_name") or "").strip()
@@ -321,6 +324,11 @@ def _condition_lines(person_id: int, db_path: Path | str | None = None) -> list[
         source = str(row.get("source") or "").strip()
         lines.append(f"- {name} (reported by {source})" if source else f"- {name}")
     return lines or ["None recorded."]
+
+
+def _as_markdown(rows: list[dict]) -> list[dict]:
+    """Rows whose text reads the same in a report: "HLA-B*5701" would otherwise lose its asterisk."""
+    return [{key: re.sub(r"([\\`*_~])", r"\\\1", value) if isinstance(value, str) else value for key, value in row.items()} for row in rows]
 
 
 def generate_provider_summary(
@@ -333,7 +341,7 @@ def generate_provider_summary(
     db_path: Path | str | None = None,
 ) -> str:
     db_path = db.DB_PATH if db_path is None else db_path
-    person = get_person(person_id, db_path=db_path) or {}
+    person = _as_markdown([get_person(person_id, db_path=db_path) or {}])[0]
     lines = [
         "# Provider Summary",
         "",
@@ -348,33 +356,33 @@ def generate_provider_summary(
         "",
         "## Allergies",
     ]
-    allergies = list_items("allergies", person_id, order_by="allergen", descending=False, db_path=db_path)
+    allergies = _as_markdown(list_items("allergies", person_id, order_by="allergen", descending=False, db_path=db_path))
     lines += [f"- {a['allergen']} ({a.get('severity') or 'severity unknown'}): {a.get('reaction') or ''}" for a in allergies] or ["None recorded."]
     lines += ["", "## Tracked Conditions"]
     lines += _condition_lines(person_id, db_path=db_path)
     lines += ["", "## Active Medications"]
-    meds = active_medications(person_id, db_path=db_path)
+    meds = _as_markdown(active_medications(person_id, db_path=db_path))
     lines += [f"- {m['name']} {m.get('dose') or ''} {m.get('frequency') or ''}".strip() for m in meds] or ["None recorded."]
     if include_timeline:
         lines += ["", "## Recent Health Timeline"]
-        entries = filter_health_entries(person_id, start_date, end_date, db_path=db_path)[:15]
+        entries = _as_markdown(filter_health_entries(person_id, start_date, end_date, db_path=db_path))[:15]
         lines += [f"- {e['entry_date']}: {e['title']} ({e.get('body_system') or 'General'})" for e in entries] or ["None recorded."]
     if include_labs:
         lines += ["", "## Recent Labs"]
-        labs = filter_labs(person_id, start_date, end_date, db_path=db_path)[:20]
+        labs = _as_markdown(filter_labs(person_id, start_date, end_date, db_path=db_path))[:20]
         # "Unknown" is a real member of `models.LAB_FLAGS`, so falling back to it made a lab nobody
         # flagged read, in a provider-facing document, exactly like one a source flagged Unknown.
         # An absent flag is reported as absent.
         lines += [f"- {lab['lab_date']}: {lab['test_name']} {lab.get('result_value') or lab.get('numeric_value') or ''} {lab.get('unit') or ''} [{lab.get('flag') or 'Not flagged'}]".strip() for lab in labs] or ["None recorded."]
     lines += ["", "## Upcoming Appointments"]
-    appointments = upcoming_appointments(person_id, db_path=db_path)[:10]
+    appointments = _as_markdown(upcoming_appointments(person_id, db_path=db_path))[:10]
     lines += [f"- {a['appointment_date']}: {a['title']} with {a.get('provider') or 'provider not recorded'}" for a in appointments] or ["None recorded."]
     lines += ["", "## Overdue / Active Follow-Up Items"]
-    reminders = overdue_reminders(person_id, db_path=db_path) + due_soon_reminders(person_id, db_path=db_path)
+    reminders = _as_markdown(overdue_reminders(person_id, db_path=db_path)) + _as_markdown(due_soon_reminders(person_id, db_path=db_path))
     lines += [f"- {r['due_date']}: {r['title']} ({r['status']})" for r in reminders] or ["None recorded."]
     if include_wearables:
         lines += ["", "## Recent Wearable Summary"]
-        summaries = wearable_summary(person_id, db_path=db_path)
+        summaries = _as_markdown(wearable_summary(person_id, db_path=db_path))
         lines += [f"- {s['metric_type']}: latest {s['latest']} {s.get('unit') or ''}, average {s['average']}".strip() for s in summaries] or ["None recorded."]
     lines += ["", "## Patient Notes", person.get("notes") or "None recorded."]
     return "\n".join(lines)
@@ -382,11 +390,11 @@ def generate_provider_summary(
 
 def generate_emergency_snapshot(person_id: int, db_path: Path | str | None = None) -> str:
     db_path = db.DB_PATH if db_path is None else db_path
-    person = get_person(person_id, db_path=db_path) or {}
-    allergies = list_items("allergies", person_id, order_by="allergen", descending=False, db_path=db_path)
-    meds = active_medications(person_id, db_path=db_path)
-    critical_labs = [lab for lab in latest_labs(person_id, db_path=db_path) if is_source_flagged(lab.get("flag"))]
-    entries = recent_health_entries(person_id, limit=5, db_path=db_path)
+    person = _as_markdown([get_person(person_id, db_path=db_path) or {}])[0]
+    allergies = _as_markdown(list_items("allergies", person_id, order_by="allergen", descending=False, db_path=db_path))
+    meds = _as_markdown(active_medications(person_id, db_path=db_path))
+    critical_labs = [lab for lab in _as_markdown(latest_labs(person_id, db_path=db_path)) if is_source_flagged(lab.get("flag"))]
+    entries = _as_markdown(recent_health_entries(person_id, limit=5, db_path=db_path))
     lines = [
         "# Emergency Snapshot",
         "",

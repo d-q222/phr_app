@@ -4,7 +4,7 @@ import { PAGES, RECORD_INTROS, type PageId } from "./pages";
 import { RecordPage } from "./pages/RecordPage";
 import { AppContext, colorOf, Unlock, useApp, type AppData } from "./people";
 import { goTo, hrefFor, useRoute } from "./route";
-import { messageOf, Notice } from "./ui";
+import { messageOf, Notice, placeOf } from "./ui";
 
 const LOCK_AFTER_MS = 15 * 60_000;
 const CHECK_EVERY_MS = 60_000;
@@ -16,8 +16,12 @@ export function App() {
   const [error, setError] = useState<string | null>(null);
   const [announcement, setAnnouncement] = useState<Announcement | null>(null);
   const announce = useCallback((message: ReactNode, personId: number | null = null) => setAnnouncement(message ? { message, personId } : null), []);
-  /** Goes up when every record is replaced, so that no page goes on with ids that now mean something else. */
-  const [edition, setEdition] = useState(0);
+  if (announcement && announcement.personId !== null && data && !data.people.some((person) => person.id === announcement.personId && !person.locked))
+    setAnnouncement(null); // what is said about someone goes when their profile locks, like the rest of their record
+  /** While every record is being replaced nothing is shown, since the ids on a page now mean something else. */
+  const [isReplaced, setIsReplaced] = useState(false);
+  const [edition, setEdition] = useState(0); // and every page starts afresh, however fast the new list comes
+  const replaced = useRef(Infinity);
 
   const asked = useRef(0);
   const answered = useRef(0);
@@ -27,19 +31,32 @@ export function App() {
     // Older news than what is on the screen is dropped. A newer question that failed is no news.
     const isNews = () => turn > answered.current && Boolean((answered.current = turn));
     send(api.GET("/api/people", { params: { query: { in_use: inUse } } })).then(
-      (people) => isNews() && setData((current) => current && { ...current, people }),
-      (failure: unknown) => !mayFail && isNews() && setError(messageOf(failure)),
+      (people) => {
+        if (!isNews()) return;
+        setData((current) => current && { ...current, people });
+        if (turn < replaced.current) return;
+        replaced.current = Infinity;
+        setIsReplaced(false);
+        setEdition((current) => current + 1);
+      },
+      (failure: unknown) => {
+        const mustSay = !mayFail || replaced.current < Infinity;
+        if (mustSay && turn === asked.current) setError(messageOf(failure));
+      },
     );
   }, []);
+  const startAgain = useCallback(() => {
+    replaced.current = asked.current + 1;
+    setIsReplaced(true);
+    loadPeople(true);
+  }, [loadPeople]);
   const hear = useCallback(
     (news: unknown) => {
-      if (news === "replaced") {
-        setEdition((current) => current + 1);
-        announce("Everything was replaced from a backup in another window, so this page was opened again.");
-      }
-      loadPeople(false);
+      if (news !== "replaced") return loadPeople(false);
+      startAgain();
+      announce("Everything was replaced from a backup in another window, so this page was opened again.");
     },
-    [loadPeople, announce],
+    [loadPeople, startAgain, announce],
   );
   const tellOtherTabs = useOtherTabs(hear);
   const reloadPeople = useCallback(() => {
@@ -47,10 +64,9 @@ export function App() {
     tellOtherTabs("people");
   }, [loadPeople, tellOtherTabs]);
   const recordsReplaced = useCallback(() => {
-    setEdition((current) => current + 1);
-    loadPeople(true);
+    startAgain();
     tellOtherTabs("replaced");
-  }, [loadPeople, tellOtherTabs]);
+  }, [startAgain, tellOtherTabs]);
 
   const reloadAi = useCallback(async () => {
     const ai = await send(api.GET("/api/ai"));
@@ -80,10 +96,10 @@ export function App() {
         </Notice>
       </main>
     );
-  if (!context) return <main className="start quiet">Loading</main>;
+  if (!context || isReplaced) return <main className="start quiet">Loading</main>;
   return (
     <AppContext value={context}>
-      <Shell announcement={announcement} edition={edition} />
+      <Shell key={edition} announcement={announcement} />
     </AppContext>
   );
 }
@@ -134,13 +150,12 @@ function useLockWhenQuiet(people: Person[], loadPeople: (inUse: boolean, mayFail
   }, [isOpen, loadPeople]);
 }
 
-function Shell({ announcement, edition }: { announcement: Announcement | null; edition: number }) {
+function Shell({ announcement }: { announcement: Announcement | null }) {
   const { people, demo, announce } = useApp();
   const route = useRoute();
   const isAboutPerson = route.personId !== null || !route.page;
   const person = people.find((item) => item.id === route.personId) ?? (isAboutPerson && route.personId === null ? people[0] : undefined);
-  // What is said about someone goes when their profile locks, like the rest of their record.
-  const about = people.find((item) => item.id === announcement?.personId && !item.locked);
+  const about = people.find((item) => item.id === announcement?.personId);
   const first = people[0]?.id;
   useEffect(() => {
     // The list can change order, so an address that names nobody would drift from person to person.
@@ -174,14 +189,14 @@ function Shell({ announcement, edition }: { announcement: Announcement | null; e
       <div className="folder">
         <PageMenu target={person ?? people.find((item) => item.id === lastOpen) ?? people[0]} isOpen={Boolean(person)} page={isAboutPerson ? personPage : route.page} />
         <main id="content" tabIndex={-1}>
-          {announcement && (announcement.personId === null || about) && (
+          {announcement && (
             <div className="announcement">
               {about && <p>For {about.name}</p>}
               {announcement.message}
               <button onClick={() => announce(null)}>Close this message</button>
             </div>
           )}
-          <CurrentPage key={`${person?.id ?? "none"} ${edition}`} person={person} page={isAboutPerson ? personPage : route.page} unknownPerson={route.personId !== null && !person} />
+          <CurrentPage key={person?.id ?? "none"} person={person} page={isAboutPerson ? personPage : route.page} unknownPerson={route.personId !== null && !person} />
         </main>
       </div>
       <footer>
@@ -191,13 +206,17 @@ function Shell({ announcement, edition }: { announcement: Announcement | null; e
   );
 }
 
-/** When the button in use leaves the page with its record, start again at the page and not at the top of the window. */
+/** When the button in use leaves the page, go on from where it was, and not from the top of the window. */
 function useKeepFocus() {
   useEffect(() => {
     let last: Element | null = null;
-    const remember = () => (last = document.activeElement);
+    let findPlace = placeOf(null);
+    const remember = () => {
+      last = document.activeElement;
+      findPlace = placeOf(last);
+    };
     const watcher = new MutationObserver(() => {
-      if (last && !last.isConnected && document.activeElement === document.body) document.getElementById("content")?.focus({ preventScroll: true });
+      if (last && !last.isConnected && document.activeElement === document.body) findPlace()?.focus({ preventScroll: true });
     });
     document.addEventListener("focusin", remember);
     watcher.observe(document.body, { childList: true, subtree: true });

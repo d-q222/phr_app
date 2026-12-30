@@ -413,6 +413,20 @@ POTASSIUM = [
         "Sodium and potassium were flagged normal on 2026-04-20.",
         "All labs on 20 April were normal.",
         "Your results are normal.",
+        "Your records show no critical results.",
+        "Your sodium is not high.",
+        "Everything was flagged normal.",
+        "Potassium was flagged critical on 2026-04-21.",
+        "There are no flagged results in your records.",
+        "None of your results were flagged.",
+        "Potassium was not flagged critical on 2026-04-20.",
+        "Potassium has no flag on 2026-04-20.",
+        "Potassium is unflagged on 2026-04-20.",
+        "Both potassium results were flagged normal.",
+        "Potassium was flagged normal every time.",
+        "Potassium was flagged normal on both days.",
+        "Sodium was 140 mmol/L on 2026-04-20, and potassium was flagged normal that day.",
+        "Potassium was 6.2 and 4.7 mmol/L on 2026-04-21 and 2026-04-20.",
         "Potassium was 6.2 mmol/L on 2026-04-20, flagged normal, and 4.7 mmol/L on 2026-04-21, flagged critical.",
         "Potassium was 6.2 mmol/L, flagged normal.",
         "Potassium was flagged normal on the 20th.",
@@ -435,6 +449,11 @@ def test_a_claim_must_hold_on_every_day_it_names(claim):
         "Potassium was 6.2 mmol/L on 2026-04-20 and 4.7 mmol/L on 2026-04-21.",
         "Potassium was 6.2 mmol/L (flagged critical) on 20 April and 4.7 mmol/L (flagged normal) on 21 April.",
         "On 2026-04-21 potassium was flagged normal.",
+        "Potassium was 6.2 and 4.7 mmol/L on 2026-04-20 and 2026-04-21.",
+        "Sodium was flagged normal on 2026-04-20, and potassium was flagged critical that day.",
+        "Sodium was not flagged critical on 2026-04-20.",
+        "Sodium was flagged normal every time.",
+        "None of your results were flagged low.",
         "Potassium was 6.2 mmol/L on 2026-04-20, flagged critical, and 4.7 mmol/L on 2026-04-21, flagged normal.",
         "Potassium was 6.2 mmol/L on 2026-04-20 and flagged normal at 4.7 mmol/L on 2026-04-21.",
         "Sodium and potassium were recorded on 2026-04-20.",
@@ -447,6 +466,19 @@ def test_a_claim_must_hold_on_every_day_it_names(claim):
 def test_a_true_claim_about_a_day_is_shown(claim):
     evidence = ai_safety.build_evidence(POTASSIUM, [], {"labs": POTASSIUM})
     assert ai_safety.find_unsafe_claims(claim, evidence) == []
+
+
+def test_one_flag_can_cover_two_days():
+    labs = [{"test_name": "LDL Cholesterol", "result_value": "160", "flag": "High", "lab_date": day} for day in ("2025-10-10", "2026-05-10")]
+    evidence = ai_safety.build_evidence(labs, [], {"labs": labs})
+    assert ai_safety.find_unsafe_claims("LDL Cholesterol was flagged high on 2025-10-10 and 2026-05-10.", evidence) == []
+
+
+@pytest.mark.parametrize("second", ["The next result was flagged normal.", "Potassium was previously flagged critical."])
+def test_a_claim_about_an_unnamed_time_is_left_out_and_does_not_condemn_the_rest(second):
+    evidence = ai_safety.build_evidence(POTASSIUM, [], {"labs": POTASSIUM})
+    review = ai_safety.review_reply(f"Potassium was flagged critical on 2026-04-20. {second}", evidence)
+    assert review.text is not None and "flagged critical on 2026-04-20" in review.text
 
 
 def test_a_result_with_an_unreadable_date_still_counts_against_normal():
@@ -465,3 +497,10 @@ def test_a_whole_number_matches_however_the_record_spells_it():
     labs = [{"test_name": "LDL Cholesterol", "reference_high": 100.0, "lab_date": "2026-03-12"}]
     evidence = ai_safety.build_evidence(labs, [], {"labs": labs})
     assert ai_safety.find_unsafe_claims("The reference range recorded for LDL Cholesterol goes up to 100 mg/dL.", evidence) == []
+
+
+@pytest.mark.parametrize(("word", "is_true"), [("high", True), ("abnormal", True), ("critical", False), ("low", False)])
+def test_a_high_result_is_not_a_critical_one(word, is_true):
+    labs = [{"test_name": "LDL Cholesterol", "result_value": "162", "flag": "High", "lab_date": "2026-04-20"}]
+    evidence = ai_safety.build_evidence(labs, [], {"labs": labs, "words": "flagged abnormal critical low"})
+    assert (ai_safety.find_unsafe_claims(f"LDL Cholesterol was flagged {word}.", evidence) == []) is is_true

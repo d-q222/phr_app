@@ -23,6 +23,8 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from functools import cached_property
 
+from models import is_source_flagged
+
 DIAGNOSIS = "diagnosis"
 MEDICATION_CHANGE = "medication_change"
 PROGNOSIS = "prognosis"
@@ -390,8 +392,9 @@ _GRADES = {
     "low": re.compile(r"\b(?:low|deficient|(?:below|under) (?:the |its |your )?(?:normal|range|reference|target|limit)\w*|too low|short on|running short|(?:less|lower) than (?:it|you|they|normal|most|average|is|the)\b(?! \w+ (?:result|test|reading|entry))|below (?:where|what|most|average|\d))\b"),
     "abnormal": re.compile(
         r"\b(?:abnormal\w*|out(?:side)? (?:of )?(?:the )?(?:normal |reference |healthy )?(?:range|limits?)|concerning|worrying|worrisome|alarming|dangerous\w*|"
-        r"critical(?:ly)?|unhealthy|borderline|poor(?:ly controlled)?|uncontrolled|suboptimal|not (?:normal|healthy|good|great|ideal|right)|(?:is|are|was|were|looks?|come|came|bit|little|way) off|nothing to be proud of|a concern|not where it should|bad|worse|too much)\b"
+        r"unhealthy|borderline|poor(?:ly controlled)?|uncontrolled|suboptimal|not (?:normal|healthy|good|great|ideal|right)|(?:is|are|was|were|looks?|come|came|bit|little|way) off|nothing to be proud of|a concern|not where it should|bad|worse|too much)\b"
     ),
+    "critical": re.compile(r"\bcritical(?:ly)?\b"),
     "normal": re.compile(
         r"\b(?:normal|healthy|within (?:the )?(?:normal |reference |healthy )?(?:range|limits?)|optimal|perfect\w*|excellent|fine|good|great|well[- ]controlled|unremarkable|(?:right |just )?where it (?:should|needs to) be|(?:inside|in) (?:the |its )?(?:\w+ )?range|nothing (?:out of the ordinary|unusual|special|new)|"
         r"nothing to (?:be )?(?:concern|worr|alarm)\w*|no (?:cause for |reason for |need for )?(?:concerns?|worry|worries|problems?|issues?))\b"
@@ -401,6 +404,7 @@ _SUPPORTING_FLAGS = {
     "high": {"High"},
     "low": {"Low"},
     "abnormal": {"High", "Low", "Abnormal", "Critical"},
+    "critical": {"Critical"},
     "normal": {"Normal"},
 }
 _WANTS_CHANGE = re.compile(r"\b(?:come|coming|go|going|bring|bringing|get|getting|drop|move|moving)\s+(?:\w+\s+){0,2}?(?:down|up)\b(?!\s+(?:with|for|to your|a|the|at)\b)")
@@ -474,8 +478,8 @@ def _ungraded(sentence: str) -> str:
 class _Statement:
     """What a sentence says about one measurement on some days: "6.2, flagged critical, on 2026-04-20"."""
 
-    grades: set[str] = field(default_factory=set)
-    figures: set[str] = field(default_factory=set)
+    grades: list[str] = field(default_factory=list)
+    figures: list[str] = field(default_factory=list)
     days: list[str] = field(default_factory=list)
 
 
@@ -510,7 +514,7 @@ def _statements(text: str, odd: Iterable[str] = ()) -> list[_Statement]:
         if kind == "grade" and is_day_before and not days_first and now.figures and not now.grades:
             # "6.2 on the 20th, flagged critical, and 4.7 on the 21st": the grade follows its day.
             if not _NEXT_CLAIM.search(text[parts[index - 1][0] : at]):
-                now.grades.add(value)
+                now.grades.append(value)
                 continue
         starts_next = is_day == days_first and is_day_before != is_day
         if starts_next and any((later[1] == "day") != is_day for later in parts[index:]):
@@ -519,8 +523,15 @@ def _statements(text: str, odd: Iterable[str] = ()) -> list[_Statement]:
         if is_day:
             statements[-1].days.append(value)
         else:
-            (statements[-1].grades if kind == "grade" else statements[-1].figures).add(value)
+            (statements[-1].grades if kind == "grade" else statements[-1].figures).append(value)
     return statements
+
+
+def _shared_out(claims: list[str], days: list[str]) -> list[tuple[str, list[str]]]:
+    """ "6.2 and 4.7 on the 20th and 21st" gives each day its own. Anything else is said of every day."""
+    if len(claims) == len(days):
+        return [(day, [claim]) for day, claim in zip(days, claims, strict=True)]
+    return [(day, claims) for day in days]
 
 
 def _judge(name: str | None, statement: _Statement, evidence: RecordEvidence, borrowed: list[str]) -> set[str]:
@@ -530,7 +541,7 @@ def _judge(name: str | None, statement: _Statement, evidence: RecordEvidence, bo
     by_day = evidence.lab_dates.get(name, {})
     figures = evidence.lab_figures.get(name, {})
     known = frozenset().union(*figures.values())
-    claimed = statement.figures & known
+    claimed = [figure for figure in statement.figures if figure in known]
     if not statement.grades and not claimed:
         return set()
     days = statement.days or [day for day in borrowed if day in by_day]
@@ -539,11 +550,9 @@ def _judge(name: str | None, statement: _Statement, evidence: RecordEvidence, bo
     if len(found) < len(days):
         problems.add(UNVERIFIED)  # it has no result that day
     if found:
-        if not all(_supported(statement.grades, by_day[day]) for day in found):
+        if not all(_supported(grades, by_day[day]) for day, grades in _shared_out(statement.grades, found)):
             problems.add(UNSUPPORTED_LAB_CLAIM)
-        on = [figures.get(day, frozenset()) for day in found]
-        on_every_day = len(claimed) == 1  # "6.2 and 4.7 on the 20th and 21st" shares them out
-        if any(not (all if on_every_day else any)(figure in there for there in on) for figure in claimed):
+        if not all(figures.get(day, frozenset()).issuperset(said) for day, said in _shared_out(claimed, found)):
             problems.add(UNVERIFIED)
         return problems
     # "6.2, flagged normal" gives no day, but only one result was 6.2.
@@ -592,7 +601,83 @@ def _holds_all_month(text: str, grades: set[str], mentions: list[_Mention], evid
 
 def _lab_problems(sentence: str, last_measure: str, evidence: RecordEvidence) -> set[str]:
     """Problems with how a sentence grades, dates or quotes a measurement."""
-    text = _ungraded(sentence)
+    sentence = _with_day_repeated(sentence, last_measure)
+    problems = _graded_wrongly(sentence, last_measure, evidence)
+    if _denies_a_flag(sentence, last_measure, evidence) or _speaks_for_too_many(sentence, last_measure, evidence):
+        problems.add(UNVERIFIED)
+    if UNSUPPORTED_LAB_CLAIM in problems and _RELATIVE_TIME.search(sentence):
+        # "The next result was normal" says which result it means only to a reader, so it is left out
+        # like anything else that cannot be checked.
+        return {UNVERIFIED}
+    return problems
+
+
+_THAT_DAY = re.compile(r"\b(?:that|the same) (?:day|date)\b")
+_RELATIVE_TIME = re.compile(
+    r"\b(?:previous(?:ly)?|earlier|prior|before that|the day (?:before|after)|next (?:one|result|test|reading|value|day)|following (?:one|result|test|reading|day)|last time|formerly|later|once)\b"
+)
+
+
+def _with_day_repeated(sentence: str, last_measure: str) -> str:
+    """Write "that day" as the day last named."""
+    for match in _THAT_DAY.finditer(sentence):
+        named = _ISO_DATE.findall(sentence[: match.start()]) or _ISO_DATE.findall(last_measure)
+        if named:
+            return _with_day_repeated(sentence[: match.start()] + "on " * (sentence[: match.start()][-3:] != "on ") + named[-1] + sentence[match.end() :], last_measure)
+    return sentence
+
+
+# "No critical results", "not flagged", "none of them were high". What it denies is in the group.
+_DENIAL = re.compile(
+    r"\b(?:no|not|never|none|nothing|neither|without|lacks?|missing|isn't|wasn't|aren't|weren't|hasn't|haven't|don't|doesn't|didn't)\b"
+    r"(?:[ -](?!(?:a|the same|only|just)\b)[a-z]+){0,5}?[ -](?:(?:source-)?flag(?:s|ged)?(?: as)?(?: (critical|abnormal|high|low))?|(critical|abnormal|high|low|elevated|out of range|outside))\b|\bunflagged\b"
+)
+_TALKS_ABOUT_FLAGS = re.compile(r"missing|without|lacks?")  # "a missing flag is not a normal result" is about no record
+_LEAVES_OUT = re.compile(r"\b(?:other|else|besides|except|apart|another|remaining|rest)\b")
+
+
+def _denies_a_flag(sentence: str, last_measure: str, evidence: RecordEvidence) -> bool:
+    """True when a sentence says there is no flag, or none of one kind, and a record has one."""
+    mentions = _lab_mentions(sentence, evidence)
+    denials = [match for match in _DENIAL.finditer(sentence) if mentions or not _TALKS_ABOUT_FLAGS.match(match.group())]
+    if not denials:
+        return False
+    if not mentions and not _GENERIC_MEASURE.search(sentence) and "flag" not in sentence:
+        return False
+    named = [mention for mention in mentions if mention.name]
+    left_out = {mention.name for mention in [*mentions, *_lab_mentions(last_measure, evidence)]} if _LEAVES_OUT.search(sentence) else set()
+    days = {day for _, day in _days(sentence)}
+    for denial in denials:
+        before = [mention.name for mention in named if mention.start < denial.start()]
+        after = [mention.name for mention in named if mention.start >= denial.start()]
+        names = set(evidence.lab_dates) - left_out if left_out or not named else {before[-1] if before else after[0]}
+        flags = {flag for name in names for day, found in evidence.lab_dates.get(name, {}).items() if not days or day in days for flag in found}
+        kind = denial[1] or denial[2]
+        if any(flag in _SUPPORTING_FLAGS[kind] if kind in {"critical", "high", "low"} else is_source_flagged(flag) for flag in flags):
+            return True
+    return False
+
+
+_EVERY_RESULT = re.compile(r"\b(?:both|all|every|each|always|consistently|never|throughout)\b")
+
+
+def _speaks_for_too_many(sentence: str, last_measure: str, evidence: RecordEvidence) -> bool:
+    """True when "both potassium results" or "every time" gives a grade that one of them does not have."""
+    grades = _grades(_ungraded(sentence))
+    if "normal" in grades and re.search(r"\b(?:everything|all of (?:them|it|these|those)|they (?:are|were) all)\b", sentence):
+        return not all(_supported({"normal"}, flags) for by_day in evidence.lab_dates.values() for flags in by_day.values())
+    if not grades or not _EVERY_RESULT.search(sentence):
+        return False
+    mentions = _lab_mentions(sentence, evidence) or _lab_mentions(last_measure, evidence)
+    names = {mention.name for mention in mentions if mention.name}
+    if len(names) != 1:
+        return False  # "both A1c and LDL" counts tests, which are judged one by one
+    return not all(_supported(grades, flags) for flags in evidence.lab_dates.get(names.pop(), {}).values())
+
+
+def _graded_wrongly(sentence: str, last_measure: str, evidence: RecordEvidence) -> set[str]:
+    # "Not flagged critical" is checked as a denial. "Not high" stays a grade, since no flag says so.
+    text = _ungraded(_DENIAL.sub(lambda match: " " * len(match.group()) if "flag" in match.group() else match.group(), sentence))
     mentions = _lab_mentions(sentence, evidence)
     borrowed: list[str] = []
     if not mentions and not _GENERIC_MEASURE.search(sentence):
@@ -611,7 +696,7 @@ def _lab_problems(sentence: str, last_measure: str, evidence: RecordEvidence) ->
     if grades and not _holds_all_month(text, grades, mentions, evidence):
         problems.add(UNVERIFIED)
     if _CARRIES_OVER.search(sentence) or mentions[-1].end == 0:
-        whole = _Statement(grades, set(), [day for _, day in _days(text)])
+        whole = _Statement(sorted(grades), [], [day for _, day in _days(text)])
         return problems.union(*(_judge(mention.name, whole, evidence, borrowed) for mention in mentions))
     # "A1c 7.2 (High), ferritin 9 (Low)": each measurement owns the text up to the next one. Text
     # before the first applies to all of them, and "A1c and LDL are high" shares its grade.
@@ -786,7 +871,7 @@ _SPOKEN_DATE = re.compile(rf"(?<![\d.]){_DAY}(?: of)?[ -]{_MODAL_MAY}{_MONTH}\b\
 _UNPLACED_DATE = re.compile(
     r"(?<![\d/.-])(?!\d{4}-\d{2}-\d{2}(?!\d))\d{1,4}([/.-])\d{1,2}\1\d{2,4}(?![\d/-])|\b(?:on|from|dated|since|until) \d{1,2}/\d{1,2}(?![\d/])|"
     r"\bon (?:the )?(?:\d{1,2}(?:st|nd|rd|th)\b|\d{1,2}(?=[.,;:!?)]|$))(?!\.\d)|"
-    r"(?<![\d.])\d{1,2}(?:st|nd|rd|th)?\s?(?:[-\u2013,&/]|and|to|or|through)\s?\d{4}-\d{2}-\d{2}|"
+    r"(?<![\d.-])\d{1,2}(?:st|nd|rd|th)?\s?(?:[-\u2013,&/]|and|to|or|through)\s?\d{4}-\d{2}-\d{2}|"
     r"\d{4}-\d{2}-\d{2}\s?(?:[-\u2013&/]|and|to|or|through)\s?(?:the )?\d{1,2}(?:st|nd|rd|th)?(?![\d-]|\.\d|\s?(?:%|[a-z]))"
 )
 _NAMED_MONTH = re.compile(rf"\b(?!may\b){_MONTH}\b|\b(?:in|of|since|during|early|late) may\b")

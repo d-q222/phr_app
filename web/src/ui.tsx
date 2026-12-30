@@ -28,13 +28,14 @@ export function useLoad<T>(load: () => Promise<T>, dependencies: unknown[]): Loa
 export const isLocked = (error: unknown) => error instanceof ApiError && error.status === 423;
 
 /** What to say about a change whose form is no longer there to say it. */
-export function LateFailure({ error, what = "A change" }: { error: unknown; what?: string }) {
-  if (isLocked(error)) return <Notice tone="problem">The profile locked before a change was saved. Unlock it and enter the change again.</Notice>;
+export function LateFailure({ error, personId, sure = "A change was not saved.", unsure = "A change may not have been saved." }: { error: unknown; personId?: number; sure?: string; unsure?: string }) {
+  if (isLocked(error))
+    return <Notice tone="problem">{personId ? `Profile ${personId}` : "The profile"} locked before a change was saved. Unlock it and enter the change again.</Notice>;
   // Without an answer nobody knows, and saying "not saved" invites a second copy.
   const isSure = error instanceof ApiError && error.status > 0 && error.status < 500;
   return (
     <Notice tone="problem">
-      {what} {isSure ? "was not saved" : "may not have been saved"}. {messageOf(error)}
+      {isSure ? sure : unsure} {messageOf(error)}
     </Notice>
   );
 }
@@ -167,17 +168,29 @@ export function Table({ columns, rows, actions }: { columns: Column[]; rows: Hea
   );
 }
 
+/** Where focus goes once an element may be gone: to it, its row, the row that took its place, or the page. */
+export function placeOf(element: Element | null): () => HTMLElement | null {
+  const row = element?.closest("main tr, main li") ?? null;
+  const rows = row?.parentElement ?? null;
+  const index = row && rows ? [...rows.children].indexOf(row) : 0;
+  return () => {
+    if (element instanceof HTMLElement && element !== document.body && element.isConnected) return element;
+    const next = row?.isConnected ? row : rows?.isConnected ? (rows.children[index] ?? rows.lastElementChild) : null;
+    return next?.querySelector<HTMLElement>("button, a") ?? document.getElementById("content");
+  };
+}
+
 /** A modal built on the browser's own dialog, which traps focus and closes on Escape. */
 export function Dialog({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const element = dialog.current;
-    const opener = document.activeElement;
+    const findPlace = placeOf(document.activeElement);
     if (element && !element.open) element.showModal?.();
     return () => {
       // The browser gives focus back on Escape only. The button may be gone, along with its record.
-      const next = opener instanceof HTMLElement && opener !== document.body && opener.isConnected ? opener : document.getElementById("content");
-      if (document.activeElement === document.body || element?.contains(document.activeElement)) next?.focus();
+      const isLost = document.activeElement === document.body || document.activeElement === document.getElementById("content");
+      if (isLost || element?.contains(document.activeElement)) findPlace()?.focus();
     };
   }, []);
   return (

@@ -81,13 +81,15 @@ export function RecordForm({ personId, type, record, onDone, onClose }: Props) {
   const { announce } = useApp();
   const itemPath = "/api/people/{person_id}/records/{table}/{record_id}" as const;
 
-  async function attempt(action: () => Promise<unknown>, message: string) {
+  async function attempt(action: () => Promise<unknown>, message: string, verb = "saved") {
     setBusy(true);
     try {
       await action();
       onDone(message);
     } catch (error) {
-      if (isLate(error)) return announce(<LateFailure error={error} what={titleOf(type, record ?? (form as HealthRecord))} />, isLocked(error) ? null : personId);
+      const name = titleOf(type, record ?? (form as HealthRecord));
+      if (isLate(error))
+        announce(<LateFailure error={error} personId={personId} sure={`${name} was not ${verb}.`} unsure={`${name} may not have been ${verb}.`} />, isLocked(error) ? null : personId);
       setProblems(error instanceof ApiError && error.problems.length ? error.problems : [{ field: null, message: messageOf(error) }]);
       setBusy(false);
       setConfirming(false);
@@ -108,7 +110,7 @@ export function RecordForm({ personId, type, record, onDone, onClose }: Props) {
 
   function remove() {
     const target = { ...path, record_id: Number(record!.id) };
-    return attempt(() => send(api.DELETE(itemPath, { params: { path: target } })), `${titleOf(type, record!)} deleted.`);
+    return attempt(() => send(api.DELETE(itemPath, { params: { path: target } })), `${titleOf(type, record!)} deleted.`, "deleted");
   }
 
   const general = problems.filter((problem) => problem.field === null);

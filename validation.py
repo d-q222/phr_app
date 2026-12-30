@@ -87,12 +87,16 @@ def parse_plain_decimal(value: object) -> float | None:
     return parsed if isfinite(parsed) else None
 
 
+_CHANGES_A_NUMBER = re.compile(r"[<>\u2264\u2265~-]|\b(?:less|lower|below|under|above|over|greater|higher|more|not|least|most|about|approx)", re.I)
+
+
 def number_after_edit(written: object, number: float | None) -> float | None:
     """The number for a corrected written result. The old one stays only where the new text still gives it alone,
     as "5.6 (fasting)" and "1,200" do and "<5.6" does not."""
     text = re.sub(r"(?<=[0-9]),(?=[0-9]{3}(?![0-9]))", "", str(written or ""))
     found = re.findall(r"[0-9]+(?:\.[0-9]+)?", text)
-    if number is not None and len(found) == 1 and float(found[0]) == number and not re.search(r"[<>\u2264\u2265~-]", text):
+    is_alone = len(found) == 1 and text.strip().startswith(found[0]) and not _CHANGES_A_NUMBER.search(text)
+    if number is not None and is_alone and float(found[0]) == number:
         return number
     return parse_plain_decimal(written)
 

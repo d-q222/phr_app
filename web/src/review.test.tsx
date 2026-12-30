@@ -182,6 +182,8 @@ test("periods, means and changes are right for small and scattered results", () 
 test("a very small mean stays inside its range", () => {
   const labs = [5e-7, 7e-7].map((numeric_value, index) => ({ id: index, test_name: "X", lab_date: `2026-01-0${index + 1}`, numeric_value }));
   expect(valueRanges(trendPoints({ lab_results: labs }), "month")[0]!.average).toBeCloseTo(6e-7, 12);
+  const zero = [0.1, 0.2, -0.3].map((numeric_value, index) => ({ id: index, test_name: "X", lab_date: `2026-01-0${index + 1}`, numeric_value }));
+  expect(valueRanges(trendPoints({ lab_results: zero }), "month")[0]!.average).toBe(0);
 });
 
 /** Hold one kind of request until it is released. */
@@ -236,7 +238,7 @@ test("a save the lock refused says what happened, without naming anyone", async 
   await userEvent.type(screen.getByLabelText("Notes"), "a");
   await userEvent.click(screen.getByText("Save changes"));
   expect(await screen.findByLabelText("Password")).toBeInTheDocument();
-  expect(screen.getByText(/The profile locked before a change was saved/)).toBeInTheDocument();
+  expect(screen.getByText(/Profile 1 locked before a change was saved/)).toBeInTheDocument();
   expect(document.body).not.toHaveTextContent(/Alex|Lisinopril/);
 });
 
@@ -302,6 +304,30 @@ test("focus stays on the page when the button in use leaves with its record", as
   await userEvent.click(screen.getByText("Yes, delete it"));
   await screen.findByText(/Nothing recorded yet/);
   await waitFor(() => expect(document.getElementById("content")).toHaveFocus());
+});
+
+test("after a save focus is on the same row, and after a delete on the row that took its place", async () => {
+  let rows = [DRUG, OTHER, { ...DRUG, id: 9, name: "Warfarin" }];
+  fakeApi({ [`GET ${RECORDS}`]: () => rows, [`PATCH ${RECORDS}/8`]: OTHER, [`DELETE ${RECORDS}/8`]: () => ((rows = rows.filter((row) => row.id !== 8)), undefined) });
+  openApp("#/1/medications");
+  await userEvent.click(await screen.findByRole("button", { name: /Edit Metformin/ }));
+  await userEvent.type(screen.getByLabelText("Notes"), "a{Tab}");
+  await userEvent.click(screen.getByText("Save changes"));
+  await screen.findByText("Changes saved.");
+  expect(screen.getByRole("button", { name: /Edit Metformin/ })).toHaveFocus();
+  await userEvent.click(screen.getByRole("button", { name: /Edit Metformin/ }));
+  await userEvent.click(screen.getByText("Delete"));
+  await userEvent.click(screen.getByText("Yes, delete it"));
+  await waitFor(() => expect(screen.getByRole("button", { name: /Edit Warfarin/ })).toHaveFocus());
+});
+
+test("an import with no answer is not called failed", async () => {
+  fakeApi({ "POST /api/people/1/import/labs": refusal(500, undefined) });
+  openApp("#/1/files");
+  const group = within(await screen.findByRole("group", { name: "Labs CSV" }));
+  await userEvent.upload(group.getByLabelText(/Choose a file/), new File(["test_name"], "labs.csv", { type: "text/csv" }));
+  await userEvent.click(group.getByRole("button", { name: "Import labs" }));
+  expect(await group.findByRole("alert")).toHaveTextContent("The import may have worked. Look at the records before you import this file again.");
 });
 
 test("focus goes back to the button that opened a form", async () => {

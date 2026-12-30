@@ -62,7 +62,9 @@ export function RecordPage({ personId, type, intro, heading, extras, onChange }:
       await send(api.PATCH("/api/people/{person_id}/records/{table}/{record_id}", { params: { path: target }, body: { status } }));
       finished(`${titleOf(type, record)} marked ${status.toLowerCase()}.`);
     } catch (error) {
-      if (isLate(error)) announce(<LateFailure error={error} what={titleOf(type, record)} />, isLocked(error) ? null : personId);
+      const name = titleOf(type, record);
+      if (isLate(error))
+        announce(<LateFailure error={error} personId={personId} sure={`${name} was not saved.`} unsure={`${name} may not have been saved.`} />, isLocked(error) ? null : personId);
       else setNotice({ tone: "problem", text: messageOf(error) });
     }
   }
