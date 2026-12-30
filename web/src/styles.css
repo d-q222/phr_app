@@ -82,7 +82,7 @@ button.primary { border-color: var(--ink); color: #fff; background: var(--ink); 
 button.primary:hover:not(:disabled) { background: #2f4152; }
 button.danger { border-color: var(--stop); color: var(--stop); }
 button.link { padding: 0; border: 0; background: none; text-decoration: underline; }
-input:not([type="checkbox"], [type="radio"]), select, textarea { width: 100%; padding: 0.4375rem 0.625rem; border: 1px solid #8a98a4; border-radius: var(--radius); background: var(--paper); }
+input:not([type="checkbox"], [type="radio"]), select, textarea { width: 100%; min-height: 2.75rem; padding: 0.4375rem 0.625rem; border: 1px solid #8a98a4; border-radius: var(--radius); background: var(--paper); }
 [aria-invalid="true"] { border-color: var(--stop) !important; border-width: 2px !important; }
 input[type="checkbox"], input[type="radio"] { width: 1.125rem; height: 1.125rem; flex: none; accent-color: var(--ink); }
 .check { display: flex; gap: 0.625rem; align-items: center; }

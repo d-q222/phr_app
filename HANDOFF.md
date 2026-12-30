@@ -1,27 +1,26 @@
 # Handoff
 
-Current state of the move from Streamlit to React, FastAPI and Electron. Updated 2026-12-31.
+Current state of the move from Streamlit to React, FastAPI and Electron. Updated 2026-12-30.
 
 ## Done
-- PR 27 (web client on Vercel, read-only demo) and PR 28 (AI text checked against the records) are merged.
-- PR 29, `feat/persistence`: typed schema, one-transaction upgrades, SQLite and PostgreSQL tests. Draft until a
-  second independent review of the rework comes back clean.
-- `feat/api`, on top of it: sessions and profile locks (`backend/access.py`), a second check in storage
-  (`db.limit_access`), records, reports, AI and files over HTTP. One test sweeps every route with a locked profile.
-
-## Next
-1. React pages, all drawn from `GET /api/record-types` where they are record pages.
-2. Electron: loopback only, random port, one token per launch.
-3. Independent review and a full pass in the browser, then redeploy the demo.
-4. Retire Streamlit and update the docs that describe it.
+- PR 27 (web client on Vercel) and PR 28 (AI text checked against the records) are merged.
+- PR 29, `feat/persistence`: typed schema, a one-transaction upgrade of the original file with an automatic
+  backup, SQLite and PostgreSQL tests.
+- `feat/retire-streamlit`, on top of it: the API with profile locks (`backend/access.py`, `db.limit_access`),
+  every page in React, the Electron app (`desktop/`), the demo with recorded AI answers, and no Streamlit.
+- Independent reviews of storage, the API and the web client. Every finding has a test, mostly in
+  `tests/test_api_review.py`, `tests/test_storage.py` and `web/src/review.test.tsx`.
 
 ## Know before you start
 - `./scripts/verify.sh` runs everything side by side and prints one line per check. Give it test names for a quick run.
+  The window tests are separate: `npm test --prefix desktop`.
 - After an API change: `PHR_VERIFY_PYTHON_BIN=<python> npm run --prefix web api:types`.
 - Routes take `OpenPerson`, never a bare `person_id`.
+- `RECORD_TYPES` in `backend/records.py` drives every record page. A new field needs no new page code.
 - `.vercelignore` is an allowlist; a new module the API imports must be added, and a test says so.
-- Deploys are manual with the Vercel CLI.
-- Merging PR 29 means the app upgrades a real `data/phr.db` on its next start, after backing it up.
+- Deploys are manual with the Vercel CLI. A hosted copy is always the read-only demo.
+- Starting the merged app upgrades a real `data/phr.db`, after copying it to `data/backups/`.
+- An AI key kept only in the old Streamlit secrets file is not read any more. Save it once in AI settings.
 
 ## Waiting on a decision
 - Whether the AI provider should return structured choices instead of prose. Until then `ai_safety.py`
