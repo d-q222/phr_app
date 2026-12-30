@@ -264,6 +264,11 @@ Those rows must be surfaced for user review, **not silently coerced or dropped**
 §2 forbids silently altering or reinterpreting records. The initial migration therefore needs a quarantine
 or report path, not just a type change.
 
+**Implemented 2026-12-30.** Unreadable values stay on their own row (`unreadable_values`) instead of moving
+the row to quarantine: a medication with an odd status must not vanish from an emergency snapshot. Two
+columns stay text on purpose. `wearable_records.timestamp` keeps the source's UTC offset, and
+`metric_type` has no `CHECK`, because devices report metrics this app has no name for.
+
 Recommended framing for the ruling, in dependency order:
 
 1. **3b first** — it determines whether 3a's cheap option is even viable.

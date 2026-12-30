@@ -63,7 +63,9 @@ pip install -r requirements.txt
 streamlit run app.py
 ```
 
-The app initializes `data/phr.db` automatically from `schema.sql`.
+The app creates `data/phr.db` on first run. When a newer version needs a different schema, it backs the
+file up to `data/backups/` first and swaps in the converted copy only after checking that every record
+survived. To go back, replace `data/phr.db` with the backup.
 
 ### Demo-Only Deployments
 
