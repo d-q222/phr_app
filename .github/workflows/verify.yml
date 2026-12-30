@@ -5,7 +5,6 @@ on:
   push:
     branches: [main]
 
-# A newer push makes an unfinished run pointless.
 concurrency:
   group: verify-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -52,7 +51,6 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: "24", cache: npm, cache-dependency-path: web/package-lock.json }
       - run: uv venv -q --allow-existing && uv pip install -q -r requirements.txt && npm ci --prefix web
-      # The client is typed from the API, so a route change that would break a page fails here.
       - run: .venv/bin/python -m scripts.export_openapi && npm run --prefix web api:types && git diff --exit-code -- web
       - run: npm test --prefix web
       - run: npm run build --prefix web

@@ -34,9 +34,6 @@ def valid_date(value: str | None, label: str, required: bool = False) -> list[st
 def valid_number(value: object, label: str, required: bool = False) -> list[str]:
     if is_blank(value):
         return [f"{label} is required."] if required else []
-    # `float(True)` is 1.0, so a boolean sails through the conversion below and is recorded as the
-    # reading 1.0 -- a measurement no source stated. Reachable from a FHIR `valueQuantity` and from
-    # a JSON backup, both of which hand raw decoded values straight to this validator.
     if isinstance(value, bool):
         return [f"{label} must be numeric."]
     try:
@@ -48,41 +45,18 @@ def valid_number(value: object, label: str, required: bool = False) -> list[str]
 def normalize_optional_number(value: object) -> float | None:
     if is_blank(value):
         return None
-    # Also guarded here, not only in `valid_number`: `fhir._lab_from_observation` normalizes before
-    # validation ever sees the raw value, so a boolean quantity would already be 1.0 by then.
-    # Returning None keeps the record and its written result while refusing to invent a reading.
     if isinstance(value, bool):
         return None
     return float(value)
 
 
-# An allowlist, not a blacklist. `float()` is far more permissive than it looks: it accepts fullwidth
-# digits ("５.６" -> 5.6), underscore digit separators ("1_000.5" -> 1000.5) and "Infinity" -> inf, so
-# a `try: float(...)` guarded by a few rejected characters silently lets all three through.
-#
-# `[0-9]` rather than `\d`: `\d` matches every Unicode decimal digit, so the fullwidth case survives
-# the regex too and reaches `float`, which happily converts it.
 _PLAIN_DECIMAL = re.compile(r"^[+-]?([0-9]+(\.[0-9]*)?|\.[0-9]+)$")
 
 
 def parse_plain_decimal(value: object) -> float | None:
-    """A written result as a number, but only when the whole string is an unambiguous decimal.
-
-    Used to fill `lab_results.numeric_value` from a `result_value` the person typed as a number.
-    Returns None for anything that is not purely a finite decimal, which deliberately includes:
-
-    - censored results such as ``"<0.01"`` or ``">1000"``. Storing 0.01 would assert a precision the
-      lab explicitly refused to give, which is the kind of claim AGENTS.md section 5 forbids.
-    - ranges (``"5.6-7.2"``), values carrying a unit (``"5.6 mg/dL"``), and separator-ambiguous input
-      (``"5,6"`` is 5.6 in some locales and 56 in others).
-    - ``"nan"``/``"inf"``, which `float` accepts and which would poison every downstream comparison.
-    """
-
-    # No `None` guard: `str(None)` is "None", which the pattern rejects like any other word.
     text = str(value).strip()
     if not _PLAIN_DECIMAL.match(text):
         return None
-    # Not redundant after the regex: 400 digits match it and still overflow to `inf` in `float`.
     parsed = float(text)
     return parsed if isfinite(parsed) else None
 
@@ -91,8 +65,6 @@ _CHANGES_A_NUMBER = re.compile(r"[<>\u2264\u2265~-]|\b(?:less|lower|below|under|
 
 
 def number_after_edit(written: object, number: float | None) -> float | None:
-    """The number for a corrected written result. The old one stays only where the new text still gives it alone,
-    as "5.6 (fasting)" and "1,200" do and "<5.6" does not."""
     text = re.sub(r"(?<=[0-9]),(?=[0-9]{3}(?![0-9]))", "", str(written or ""))
     found = re.findall(r"[0-9]+(?:\.[0-9]+)?", text)
     is_alone = len(found) == 1 and text.strip().startswith(found[0]) and not _CHANGES_A_NUMBER.search(text)
@@ -197,28 +169,16 @@ def validate_wearable(data: dict) -> list[str]:
     return errors
 
 
-# What the validators above take a blank status to mean. Stored as blank, a medication would drop out
-# of the active list and the emergency snapshot.
 STATUS_WHEN_BLANK = {"medications": "Active", "reminders": "Upcoming"}
 
 
 def clean_payload(table: str, payload: dict, *, derive_numeric_value: bool = True) -> dict:
-    """Normalize a submitted form payload for storage.
-
-    `derive_numeric_value` is False on the edit path. Deriving there would rewrite a record that
-    already exists: opening a legacy lab to correct its notes would also fill in a `numeric_value`
-    the person never entered, which is the backfill README explicitly promises does not happen
-    ("existing records are never rewritten"). New entries and imports still derive it.
-    """
-
     cleaned = {key: None if value == "" else value for key, value in payload.items()}
     if table == "lab_results":
         for key in ["numeric_value", "reference_low", "reference_high"]:
             if key in cleaned:
                 cleaned[key] = normalize_optional_number(cleaned[key])
         if derive_numeric_value and cleaned.get("numeric_value") is None:
-            # Only when the numeric field was left blank -- a stored 0 is a real reading, not an
-            # absence, so `is None` rather than a falsiness check.
             cleaned["numeric_value"] = parse_plain_decimal(cleaned.get("result_value"))
     if table == "wearable_records" and "value" in cleaned and not is_blank(cleaned["value"]):
         cleaned["value"] = float(cleaned["value"])

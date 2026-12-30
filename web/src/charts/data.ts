@@ -1,4 +1,3 @@
-// What the charts draw. Nothing here interprets a number.
 import type { HealthRecord, Value } from "../api/client";
 import { clockOf, dayNumber, dayOf, formatDate } from "../format";
 
@@ -30,7 +29,6 @@ export type Point = {
   value: number;
   record: string;
   unit: string;
-  /** Empty when the source gave none. That is an absence, never "normal". */
   flag: string;
   table: string;
   id: number;
@@ -40,14 +38,12 @@ export type Point = {
 
 const NUMBER = /^[+-]?(\d+(\.\d*)?|\.\d+)(e[+-]?\d+)?$/i;
 
-/** A finite number, or null. An empty value is not zero. */
 export function numberOf(value: Value | undefined): number | null {
   if (typeof value === "number") return Number.isFinite(value) ? value : null;
   const text = String(value ?? "").trim();
   return NUMBER.test(text) && Number.isFinite(Number(text)) ? Number(text) : null;
 }
 
-/** The wall clock as written. An offset is dropped, not applied, so a reading never changes day. */
 export function timeOf(value: Value | undefined): number | null {
   const day = dayOf(value);
   return day === null ? null : dayNumber(day) + clockOf(value);
@@ -55,7 +51,6 @@ export function timeOf(value: Value | undefined): number | null {
 
 const text = (value: Value | undefined) => String(value ?? "").trim();
 
-// The row id breaks ties because the API lists newest rows first, which would swap "first" and "latest".
 const inOrder = (a: Point, b: Point) => a.time - b.time || a.table.localeCompare(b.table) || a.id - b.id;
 
 export function trendPoints(records: Records): Point[] {
@@ -97,13 +92,11 @@ export function undatedCount(records: Records): number {
   }, 0);
 }
 
-/** The latest day across every linked record, not only the numeric ones. */
 export function latestDay(records: Records): string | null {
   const days = Object.entries(records).flatMap(([table, rows]) => rows.map((row) => dayOf(row[DATE_FIELDS[table] ?? ""])));
   return days.filter((day) => day !== null).sort().at(-1) ?? null;
 }
 
-/** One group per record name and unit: different units never share a line or a scale. */
 export function bySeries(points: Point[]): Point[][] {
   const groups = new Map<string, Point[]>();
   for (const point of points) {
@@ -150,10 +143,9 @@ export function monthlyCounts(records: Records): MonthCount[] {
 
 export type FirstLatest = { record: string; unit: string; first: Point; latest: Point; change: number | null; results: number };
 
-/** Round no more coarsely than the readings were written, so a mean never leaves their range. */
 function roundLike(value: number, readings: number[], extra = 0): number {
   const places = Math.max(2, ...readings.map((reading) => (String(reading).split(".")[1]?.length ?? 0) + extra));
-  if (Math.abs(value) < Math.max(...readings.map(Math.abs)) * 1e-9) return 0; // what is left of adding decimals
+  if (Math.abs(value) < Math.max(...readings.map(Math.abs)) * 1e-9) return 0;
   const rounded = Number(value.toFixed(Math.min(places, 12)));
   return Math.abs(rounded - value) > Math.abs(value) * 0.05 ? Number(value.toPrecision(3)) : rounded;
 }
@@ -164,7 +156,6 @@ export function firstLatest(points: Point[]): FirstLatest[] {
     const group = points.filter((point) => point.record === record).sort(inOrder);
     const first = group[0]!;
     const latest = group.at(-1)!;
-    // A blank unit counts as its own: a bare 232 is no more comparable with 93 kg than 232 lb is.
     const comparable = new Set(group.map((point) => point.unit)).size <= 1;
     return {
       record,
@@ -188,7 +179,7 @@ function periodStart(time: number, period: Period): number {
 }
 
 export function periodLabel(time: number, period: Period): string {
-  const date = new Date(periodStart(time, period)); // an axis mark can fall anywhere in its period
+  const date = new Date(periodStart(time, period));
   const year = date.getUTCFullYear();
   const month = date.getUTCMonth();
   if (period === "year") return String(year);
@@ -198,7 +189,6 @@ export function periodLabel(time: number, period: Period): string {
 
 export type Range = { start: number; minimum: number; maximum: number; average: number };
 
-/** Lowest, highest and mean per period, for the points of one series. */
 export function valueRanges(points: Point[], period: Period): Range[] {
   const buckets = new Map<number, number[]>();
   for (const point of points) {
@@ -215,12 +205,10 @@ export function valueRanges(points: Point[], period: Period): Range[] {
     }));
 }
 
-/** The finest period holding two or more readings, so a sparse series still shows a spread. */
 export function rangePeriod(points: Point[]): Period | null {
   return PERIODS.find((period) => valueRanges(points, period).length < points.length) ?? null;
 }
 
-/** The series with a spread to show, densest first. */
 export function seriesWithRange(points: Point[]): Point[][] {
   return bySeries(points)
     .filter((series) => rangePeriod(series) !== null)
@@ -229,7 +217,6 @@ export function seriesWithRange(points: Point[]): Point[][] {
 
 export type Span = { name: string; start: number; end: number; status: string; openEnded: boolean; startLabel: string; endLabel: string };
 
-/** `asOf` is only where an open bar stops being drawn. It is never shown as a recorded end. */
 export function medicationSpans(rows: HealthRecord[], asOf: string): Span[] {
   const spans: Span[] = [];
   for (const row of rows) {
@@ -251,7 +238,6 @@ export function medicationSpans(rows: HealthRecord[], asOf: string): Span[] {
 
 export type Severity = { date: string; time: number; severity: number; title: string; bodyPart: string; note: string };
 
-/** Entries with a readable date and a whole severity on the 1 to 10 scale the form uses. */
 export function severityPoints(rows: HealthRecord[]): Severity[] {
   const points: Severity[] = [];
   for (const row of rows) {
@@ -263,19 +249,16 @@ export function severityPoints(rows: HealthRecord[]): Severity[] {
   return points.sort((a, b) => a.time - b.time);
 }
 
-/** Rows with a severity written down that the chart cannot place. */
 export function uncharted(rows: HealthRecord[]): number {
   return rows.filter((row) => text(row.severity)).length - severityPoints(rows).length;
 }
 
-/** Case, spacing and punctuation aside, as condition_config.py matches names. */
 const normalName = (value: Value | undefined) =>
   text(value)
     .toLowerCase()
     .replace(/[^\p{L}\p{N}]+/gu, " ")
     .trim();
 
-/** The one measurement commonly followed for a condition. */
 export function headlinePoints(condition: { headline_table?: string | null; headline_record?: string | null; records: Records }): Point[] {
   const table = condition.headline_table;
   if (!table) return [];
@@ -283,7 +266,6 @@ export function headlinePoints(condition: { headline_table?: string | null; head
   return trendPoints({ [table]: condition.records[table] ?? [] }).filter((point) => normalName(point.record) === wanted);
 }
 
-/** The first and last moment across everything drawn together, or undefined when there is none. */
 export function timeDomain(times: number[]): [number, number] | undefined {
   return times.length ? [times.reduce((a, b) => Math.min(a, b)), times.reduce((a, b) => Math.max(a, b))] : undefined;
 }

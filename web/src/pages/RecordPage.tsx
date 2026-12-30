@@ -15,7 +15,6 @@ export function titleOf(type: RecordType, record: HealthRecord): string {
 type Filters = { search: string; choice: string; from: string; to: string };
 const NO_FILTERS: Filters = { search: "", choice: "", from: "", to: "" };
 
-/** Keep records that match. One whose date cannot be read stays, because hiding it would lose it. */
 export function applyFilters(type: RecordType, rows: HealthRecord[], { search, choice, from, to }: Filters): HealthRecord[] {
   const date = type.fields.find((field) => field.kind === "date" || field.kind === "timestamp")?.name;
   const choiceField = type.fields.find((field) => field.kind === "choice")?.name;
@@ -30,7 +29,6 @@ export function applyFilters(type: RecordType, rows: HealthRecord[], { search, c
 
 type Props = { personId: number; type: RecordType; intro: string; heading?: ReactNode; extras?: (rows: HealthRecord[]) => ReactNode; onChange?: () => void };
 
-/** The page for any kind of record: list, filter, add, edit and delete. Its fields come from the API. */
 export function RecordPage({ personId, type, intro, heading, extras, onChange }: Props) {
   const { demo, announce } = useApp();
   const isLate = useIsLate();
@@ -48,7 +46,6 @@ export function RecordPage({ personId, type, intro, heading, extras, onChange }:
   const shown = showAll ? rows : rows.slice(0, ROWS_AT_FIRST);
   const isFiltered = Object.values(filters).some(Boolean);
 
-  /** `form` is the one that finished. Another may have been opened since, with text in it. */
   function finished(text: string, form: typeof editing = null) {
     setEditing((open) => (open === form ? null : open));
     setNotice({ tone: "good", text });

@@ -189,7 +189,6 @@ const signed = (change: number | null) => (change === null ? "Not compared" : ch
 
 function Changes({ points }: { points: Point[] }) {
   const summaries = firstLatest(points);
-  // With mixed units each value carries its own, or the two numbers would read as comparable.
   const value = (point: Point, mixed: boolean) => (mixed ? `${point.value} ${point.unit || "(no unit)"}` : point.value);
   return (
     <section>

@@ -1,4 +1,3 @@
-// What an independent review of the web client found, one test each.
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, test, vi } from "vitest";
@@ -17,7 +16,6 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-/** jsdom has no half typed dates, so say what a browser would. */
 function halfTyped(label: string) {
   const input = screen.getByLabelText(label);
   Object.defineProperty(input, "validity", { value: { badInput: true } });
@@ -128,7 +126,6 @@ test("a failed check in the background keeps what is being typed, until the page
   fireEvent.change(screen.getByLabelText("Notes"), { target: { value: "still here" } });
   await minutes(1);
   expect(screen.getByLabelText("Notes")).toHaveValue("still here");
-  // Only looking does not count as use, or a second tab would hold the profile open for ever.
   const checks = sent.filter((call) => call.path.startsWith("/api/people?")).map((call) => call.path.endsWith("in_use=true"));
   expect(checks).toEqual([false, true, false]);
   await minutes(16);
@@ -186,7 +183,6 @@ test("a very small mean stays inside its range", () => {
   expect(valueRanges(trendPoints({ lab_results: zero }), "month")[0]!.average).toBe(0);
 });
 
-/** Hold one kind of request until it is released. */
 function slowly(method: string) {
   let release = () => {};
   const wait = new Promise<void>((resolve) => (release = resolve));

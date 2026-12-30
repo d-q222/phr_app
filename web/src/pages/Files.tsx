@@ -55,10 +55,8 @@ function Importer({ title, button, accept, path, replaceable, blocked, personId 
     setFailure(null);
     try {
       const imported = await upload(replace ? `${path}?clear_existing=true` : path, file!);
-      // This may replace or lock the open profile and take this page away, so the result goes above it.
       if (replaceable || !isShown()) announce(<Outcome result={imported} />, personId);
       else setResult(imported);
-      // A new input, so the same file cannot be imported twice by another click.
       setFile(null);
       setReplace(false);
       setRound(round + 1);

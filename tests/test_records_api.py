@@ -1,6 +1,3 @@
-"""Records, reports and files over HTTP. Every person-scoped route is found from the app itself, so a
-new one is covered here without anyone remembering to add it."""
-
 from __future__ import annotations
 
 import json
@@ -29,11 +26,10 @@ VALID = {
     "conditions": {"condition_name": "Diabetes", "source": "Primary Care"},
 }
 TABLES = list(VALID)
-# Reached before a profile is open, and carrying nobody's records.
 OPEN_ROUTES = {
     "/api/health", "/api/people", "/api/record-types", "/api/body-parts", "/api/samples/{kind}",
     "/api/ai", "/api/people/{person_id}/unlock", "/api/people/{person_id}/lock",
-}  # fmt: skip
+}
 
 
 @pytest.fixture
@@ -48,7 +44,6 @@ def url(person_id, table, record_id=None):
 
 
 def test_no_route_answers_for_a_locked_profile(home):
-    """While one profile is locked, every route to it and every all-profile route refuses."""
     client, alice, bob, _ = home
     client.put(f"/api/people/{alice}/password", json={"password": "secret"})
     schema = client.get("/api/openapi.json").json()["paths"]
@@ -268,7 +263,6 @@ def test_the_demo_shows_reports_and_refuses_free_text(monkeypatch):
 
 
 def test_a_new_lab_form_starts_with_no_flag():
-    """A form that starts on "Normal" would record a finding nobody made."""
     [labs] = [kind for kind in RECORD_TYPES if kind.table == "lab_results"]
     [flag] = [field for field in labs.fields if field.name == "flag"]
     assert flag.options[0] == ""

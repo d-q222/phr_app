@@ -69,7 +69,6 @@ function Organ({ id, parts, selected, onSelect, children, ...rest }: Choice & { 
   );
 }
 
-/** The figure. Each id is a body part from body_map_config.py. */
 function Figure(shared: Choice) {
   return (
     <svg className="body-figure" viewBox="140 22 240 692" role="group" aria-label="Front view body map">
@@ -144,7 +143,6 @@ const GROUPS: [string, string[]][] = [
 ];
 const FLAGGED_WORDS = { historical: "Flagged earlier", current: "Flagged in the latest result" };
 
-/** The API's records in the shape the charts read. */
 function chartRecords(records: BodyRecord[]): Records {
   const of = (table: string) => records.filter((record) => record.source_table === table);
   return {
@@ -203,7 +201,6 @@ function Area({ personId, part }: { personId: number; part: Part }) {
                   id: `${r.source_table}-${r.record_id}`,
                   flagged: isAnyFlagged ? (r.flagged ? FLAGGED_WORDS[r.flagged] : "Not flagged") : null,
                 }));
-                // Record types share one set of columns, and most use only some of them.
                 const used = COLUMNS.filter(({ name }) => rows.some((row) => (row as HealthRecord)[name]));
                 return (
                   <section key={title}>

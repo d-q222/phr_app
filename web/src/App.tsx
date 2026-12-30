@@ -17,18 +17,15 @@ export function App() {
   const [announcement, setAnnouncement] = useState<Announcement | null>(null);
   const announce = useCallback((message: ReactNode, personId: number | null = null) => setAnnouncement(message ? { message, personId } : null), []);
   if (announcement && announcement.personId !== null && data && !data.people.some((person) => person.id === announcement.personId && !person.locked))
-    setAnnouncement(null); // what is said about someone goes when their profile locks, like the rest of their record
-  /** While every record is being replaced nothing is shown, since the ids on a page now mean something else. */
+    setAnnouncement(null);
   const [isReplaced, setIsReplaced] = useState(false);
-  const [edition, setEdition] = useState(0); // and every page starts afresh, however fast the new list comes
+  const [edition, setEdition] = useState(0);
   const replaced = useRef(Infinity);
 
   const asked = useRef(0);
   const answered = useRef(0);
-  /** Failing to ask clears the screen, unless nothing suggests that a profile was locked. */
   const loadPeople = useCallback((inUse: boolean, mayFail = false) => {
     const turn = ++asked.current;
-    // Older news than what is on the screen is dropped. A newer question that failed is no news.
     const isNews = () => turn > answered.current && Boolean((answered.current = turn));
     send(api.GET("/api/people", { params: { query: { in_use: inUse } } })).then(
       (people) => {
@@ -99,7 +96,6 @@ export function App() {
   );
 }
 
-/** Two tabs show the same records, so locking, unlocking or importing in one is seen by the other at once. */
 function useOtherTabs(hear: (news: unknown) => void): (news: "people" | "replaced") => void {
   const channel = useRef<BroadcastChannel | null>(null);
   useEffect(() => {
@@ -111,10 +107,6 @@ function useOtherTabs(hear: (news: unknown) => void): (news: "people" | "replace
   return useCallback((news) => channel.current?.postMessage(news), []);
 }
 
-/**
- * The server locks a profile after 15 quiet minutes. Someone reading or typing keeps it open. Once
- * they stop, this only looks, so that the records also leave the screen when the lock falls.
- */
 function useLockWhenQuiet(people: Person[], loadPeople: (inUse: boolean, mayFail: boolean) => void) {
   const isOpen = people.some((person) => person.has_password && !person.locked);
   useEffect(() => {
@@ -124,14 +116,13 @@ function useLockWhenQuiet(people: Person[], loadPeople: (inUse: boolean, mayFail
     const used = () => {
       const wasQuiet = Date.now() - lastUsed > CHECK_EVERY_MS;
       lastUsed = Date.now();
-      if (wasQuiet) ask(); // the lock may be seconds away
+      if (wasQuiet) ask();
     };
     const ask = () => {
       const inUse = lastUsed > lastAsked;
       lastAsked = Date.now();
       loadPeople(inUse, Date.now() - lastUsed < LOCK_AFTER_MS);
     };
-    // Timers stop while a computer sleeps, so coming back asks at once.
     const returned = () => Date.now() - lastAsked > CHECK_EVERY_MS && ask();
     const events = ["pointerdown", "keydown", "wheel"] as const;
     globalThis.addEventListener("focus", returned);
@@ -153,11 +144,9 @@ function Shell({ announcement }: { announcement: Announcement | null }) {
   const about = people.find((item) => item.id === announcement?.personId);
   const first = people[0]?.id;
   useEffect(() => {
-    // The list can change order, so an address that names nobody would drift from person to person.
     if (route.personId === null && !route.page && first !== undefined) globalThis.location.replace(hrefFor(first, "dashboard"));
   }, [route, first]);
   useKeepFocus();
-  // "AI settings" is about nobody. The menu still leads back to whoever was open, never to the first person.
   const [lastOpen, setLastOpen] = useState<number | null>(null);
   if (person && person.id !== lastOpen) setLastOpen(person.id);
   const personPage = isAboutPerson && person ? route.page || "dashboard" : "dashboard";
@@ -201,7 +190,6 @@ function Shell({ announcement }: { announcement: Announcement | null }) {
   );
 }
 
-/** When the button in use leaves the page, go on from where it was, and not from the top of the window. */
 function useKeepFocus() {
   useEffect(() => {
     let last: Element | null = null;

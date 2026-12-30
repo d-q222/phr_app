@@ -17,7 +17,6 @@ function startingValues(type: RecordType, record: HealthRecord | null): Form {
   );
 }
 
-/** A half typed date leaves its input empty, which would read as "clear this date" or as nothing at all. */
 export function unfinishedDates(form: HTMLFormElement): Problem[] {
   const dates = [...form.elements].filter((item): item is HTMLInputElement => item instanceof HTMLInputElement && item.type === "date");
   return dates.flatMap(({ name, value, validity }) => {
@@ -28,7 +27,6 @@ export function unfinishedDates(form: HTMLFormElement): Problem[] {
 
 type InputProps = { field: Field; original: string; value: string; problem?: string; onChange: (value: string) => void };
 
-/** One labelled input. A value the usual input could not show, such as "last spring", is kept as text. */
 export function FieldInput({ field, original, value, problem, onChange }: InputProps) {
   const isOddDate = field.kind === "date" && original !== "" && dayOf(original) !== original;
   const described = { name: field.name, "aria-invalid": Boolean(problem), "aria-describedby": problem ? `${field.name}-problem` : undefined };
@@ -101,7 +99,6 @@ export function RecordForm({ personId, type, record, onDone, onClose }: Props) {
     const unfinished = unfinishedDates(event.currentTarget);
     if (unfinished.length) return setProblems(unfinished);
     if (!record) return attempt(() => send(api.POST("/api/people/{person_id}/records/{table}", { params: { path }, body: form })), `${titleOf(type, form as HealthRecord)} added.`);
-    // Only what was edited is sent, so opening a record can never rewrite the rest of it.
     const body = Object.fromEntries(Object.entries(form).filter(([name, value]) => value !== original[name]));
     if (Object.keys(body).length === 0) return onClose();
     const target = { ...path, record_id: Number(record.id) };

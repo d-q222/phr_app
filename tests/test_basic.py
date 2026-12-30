@@ -12,18 +12,17 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-import ai_chat  # noqa: E402
-import body_map_services  # noqa: E402
-import db  # noqa: E402
-import fhir  # noqa: E402
-import imports_exports  # noqa: E402
-import insights  # noqa: E402
-import security  # noqa: E402
-import services  # noqa: E402
-import validation  # noqa: E402
-from backend.transfer import IMPORT_FAILURES  # noqa: E402
+import ai_chat
+import body_map_services
+import db
+import fhir
+import imports_exports
+import insights
+import security
+import services
+import validation
+from backend.transfer import IMPORT_FAILURES
 
-# The API turns each of these into an explained answer (backend/transfer.py, backend/main.py).
 ANSWERED_FAILURES = (*IMPORT_FAILURES, db.RecordRejected, db.DatabaseBusyError)
 
 CHILD_TABLE_SEEDS = {
@@ -79,13 +78,6 @@ def test_database_initializes(tmp_path):
 
 
 def test_clean_payload_passes_non_string_values_through_untouched():
-    """`value == ""` is a no-op for a date or a number, and must not raise on the way past.
-
-    Every existing call site passes strings, so nothing pinned what happens when a widget hands back
-    a `datetime.date` or an int. `severity` is 0 deliberately: it is falsy but not blank, so a
-    comprehension written `if not value` would erase it, and a recorded 0 is a real reading rather
-    than an absence -- the same distinction `clean_payload` already draws for `numeric_value`.
-    """
     cleaned = validation.clean_payload(
         "health_entries",
         {"entry_date": date(2026, 1, 2), "severity": 0, "title": "", "notes": None},
@@ -284,7 +276,6 @@ def test_delete_person_rolls_back_every_child_when_parent_delete_fails(tmp_path)
 
 
 def _two_profiles_with_allergies(tmp_path):
-    """Alice and Bob, each with one allergy. Returns (db_path, alice, bob, bob_record_id)."""
     db_path = tmp_path / "phr.db"
     db.init_db(db_path)
     alice = services.create_person({"name": "Alice"}, db_path=db_path)
@@ -348,7 +339,6 @@ def test_update_item_rejects_a_record_id_that_does_not_exist(tmp_path):
 
 
 def test_person_and_record_ids_are_keyword_only_on_scoped_writes():
-    """Swapping two adjacent ints would be a silent isolation failure, so positional is banned."""
     for fn in (services.update_item, services.delete_item):
         kinds = {
             name: param.kind
@@ -365,7 +355,6 @@ def test_person_and_record_ids_are_keyword_only_on_scoped_writes():
 
 
 def test_person_scoped_write_guard_covers_every_child_table(tmp_path):
-    """Each person-scoped table rejects a cross-profile write, not just allergies."""
     db_path = tmp_path / "phr.db"
     db.init_db(db_path)
     alice = services.create_person({"name": "Alice"}, db_path=db_path)
@@ -446,8 +435,6 @@ def test_person_id_is_immutable_during_scoped_updates(tmp_path):
     )
     protected = db.get_record("allergies", record_id, db_path=db_path)
 
-    # bob = transfer attempt, alice = unchanged current owner, None = null injection:
-    # the key itself is forbidden regardless of value.
     for update in (services.update_item, db.update_record):
         for injected_owner in (bob, alice, None):
             with pytest.raises(ValueError, match="person_id cannot be changed"):
@@ -555,8 +542,6 @@ def test_ui_payload_normalization_preserves_allergy_text_and_health_severity(tmp
         "severity": "7",
     }
     assert validation.validate_health_entry(health_data) == []
-    # Assert the int conversion happens in clean_payload itself; the stored-type
-    # assertions below are also satisfied by SQLite INTEGER column affinity.
     cleaned_health = validation.clean_payload("health_entries", health_data)
     assert cleaned_health["severity"] == 7
     assert type(cleaned_health["severity"]) is int
@@ -589,12 +574,10 @@ def test_blank_and_whitespace_severity_normalize_to_none_for_both_severity_table
         assert validation.clean_payload(table, {"severity": ""})["severity"] is None
         assert validation.clean_payload(table, {"severity": "   "})["severity"] is None
     assert validation.clean_payload("allergies", {"severity": "Severe"})["severity"] == "Severe"
-    # Payloads that never mention severity must not gain a severity key.
     assert "severity" not in validation.clean_payload("allergies", {"allergen": "Dust"})
 
 
 def test_a_record_reassigned_or_deleted_elsewhere_fails_closed(tmp_path):
-    """The owner is checked by the statement that writes, not by an earlier read."""
     db_path, alice, bob, bob_record = _two_profiles_with_allergies(tmp_path)
     with sqlite3.connect(db_path) as other:
         other.execute("UPDATE allergies SET person_id = ? WHERE id = ?", (alice, bob_record))
@@ -639,7 +622,6 @@ def test_locked_write_uses_bounded_wait_and_clean_error(tmp_path, monkeypatch):
 
 
 def test_unscoped_db_writes_reject_tables_that_are_not_person_scoped(tmp_path):
-    """`people` has no person_id column; scoping it is a programming error, not a silent pass."""
     db_path = tmp_path / "phr.db"
     db.init_db(db_path)
     person_id = services.create_person({"name": "Alice"}, db_path=db_path)
@@ -647,7 +629,6 @@ def test_unscoped_db_writes_reject_tables_that_are_not_person_scoped(tmp_path):
     with pytest.raises(ValueError):
         db.update_record("people", person_id, {"name": "X"}, db_path=db_path, person_id=person_id)
 
-    # The unscoped path that services.update_person uses stays working.
     services.update_person(person_id, {"name": "Renamed"}, db_path=db_path)
     assert services.get_person(person_id, db_path=db_path)["name"] == "Renamed"
 
@@ -912,14 +893,6 @@ def test_fhir_import_is_atomic_when_an_item_fails(tmp_path, monkeypatch):
 
 
 def test_fhir_import_clear_existing_is_atomic_when_an_item_fails(tmp_path, monkeypatch):
-    """The real worst case: clear the database, replay its OWN export, and fail partway.
-
-    Deliberately not a foreign bundle. Replacing a database with someone else's records is a
-    different operation with a different hazard -- the rows it deletes are ones no bundle here can
-    restore, which is a data-loss question rather than an atomicity one. This exercises the case a
-    user actually performs, and it is the case where a half-applied clear does the most damage:
-    the delete lands, the restore stops halfway, and the only copy of the data was the one deleted.
-    """
     db_path = tmp_path / "atomic_clear.db"
     db.init_db(db_path)
     seeded_person = services.create_person({"name": "Seeded"}, db_path=db_path)
@@ -1058,7 +1031,6 @@ def test_fhir_condition_import_lands_rows_scoped_to_their_patient(tmp_path):
     assert first[0]["source"] == "Endocrinologist"
     assert first[0]["noted_date"] == "2024-09-15"
     assert first[0]["notes"] == "Monitored quarterly."
-    # code.coding[].display is the fallback path, and onsetDateTime the fallback date.
     assert [row["condition_name"] for row in second] == ["Gout"]
     assert second[0]["noted_date"] == "2024-11-02"
 
@@ -1083,8 +1055,6 @@ def test_fhir_condition_import_blanks_a_source_outside_the_controlled_vocabulary
     assert result["skipped"] == []
     person_id = int(services.list_people(db_path=db_path)[0]["id"])
     row = services.list_items("conditions", person_id, db_path=db_path)[0]
-    # Blank, not the raw display: inventing a vocabulary value would have the rest of the app treat
-    # an arbitrary string as a real provider category.
     assert row["source"] in (None, "")
 
 
@@ -1109,7 +1079,6 @@ def test_fhir_condition_import_ignores_clinical_status(tmp_path):
     assert result["skipped"] == []
     person_id = int(services.list_people(db_path=db_path)[0]["id"])
     row = services.list_items("conditions", person_id, db_path=db_path)[0]
-    # The schema stores no status. Nothing may smuggle "resolved" or "confirmed" into another column.
     assert "resolved" not in json.dumps(dict(row)).lower()
     assert "confirmed" not in json.dumps(dict(row)).lower()
 
@@ -1129,8 +1098,6 @@ def test_fhir_condition_without_a_name_is_skipped_rather_than_named_unknown(tmp_
     assert result["imported"]["conditions"] == 0
     assert [item["id"] for item in result["skipped"]] == ["nameless"]
     person_id = int(services.list_people(db_path=db_path)[0]["id"])
-    # Deliberately unlike "Unknown allergen"/"Unknown test": an unnamed condition would surface in
-    # the tracked-condition list and the Emergency Snapshot, asserting an illness nobody can name.
     assert services.list_items("conditions", person_id, db_path=db_path) == []
 
 
@@ -1148,9 +1115,6 @@ def test_fhir_export_still_emits_no_condition_resources(tmp_path):
     exported = json.loads(fhir.export_bundle(person_id=person_id, db_path=db_path))
 
     types = [entry["resource"]["resourceType"] for entry in exported["entry"]]
-    # Import is supported, export deliberately is not: a FHIR Condition expects a clinicalStatus
-    # this schema has no basis for, and emitting one writes an unfounded claim into a file other
-    # software ingests as fact.
     assert "Condition" not in types
 
 
@@ -1171,8 +1135,6 @@ def test_fhir_import_without_clear_existing_preserves_existing_conditions(tmp_pa
     result = fhir.import_bundle(payload, clear_existing=False, db_path=db_path)
 
     assert result["skipped"] == []
-    # `conditions` is in db.TABLES, so clear_existing=True would wipe it. The additive path must
-    # leave existing profiles exactly as they were.
     assert [row["condition_name"] for row in services.list_items("conditions", existing_id, db_path=db_path)] == ["Prediabetes"]
     assert len(services.list_people(db_path=db_path)) == 2
 
@@ -1197,8 +1159,6 @@ def test_fhir_patient_note_extension_overrides_the_generic_import_note(tmp_path)
     fhir.import_bundle(payload, db_path=db_path)
 
     notes = {person["name"]: person["notes"] for person in services.list_people(db_path=db_path)}
-    # The Dashboard renders this string directly, so an imported profile would otherwise read
-    # "Imported from FHIR." where every other profile shows a real summary.
     assert notes["Noted"] == "Records span 24 months."
     assert notes["Plain"] == "Imported from FHIR."
 
@@ -1221,19 +1181,11 @@ SMALL_BUNDLE = json.dumps(
 @pytest.mark.parametrize(
     "label, payload, importer",
     [
-        # A syntactically valid JSON document of the wrong shape: reaches attribute access on a list.
         ("bundle that is a bare list", "[]", "fhir"),
-        # Structurally valid backup naming a parent row that does not exist: sqlite3.IntegrityError.
         ("backup with an orphan foreign key", json.dumps({"version": 1, "tables": {"allergies": [{"id": 1, "person_id": 999, "allergen": "X"}]}}), "backup"),
     ],
 )
 def test_every_import_failure_is_one_the_api_answers(tmp_path, label, payload, importer):
-    """Anything else would answer a bare 500 with no explanation.
-
-    Neither is a `ValueError`: the first raises AttributeError inside the bundle parser, the second
-    sqlite3.IntegrityError inside the write. Enumerating only the obvious exception types is how the
-    friendly failure message gets bypassed.
-    """
     db_path = tmp_path / "phr.db"
     db.init_db(db_path)
     call = (
@@ -1248,8 +1200,6 @@ def test_every_import_failure_is_one_the_api_answers(tmp_path, label, payload, i
 
 @pytest.mark.sqlite_only
 def test_labs_csv_import_opens_exactly_one_connection(tmp_path, monkeypatch):
-    """Without this the CSV atomicity tests could pass with a nested-connection bug still present:
-    a second connection would raise DatabaseBusyError immediately, which is what they assert."""
     db_path = tmp_path / "phr.db"
     db.init_db(db_path)
     person_id = services.create_person({"name": "Counter"}, db_path=db_path)
@@ -1271,12 +1221,10 @@ def test_labs_csv_import_opens_exactly_one_connection(tmp_path, monkeypatch):
 
 
 def test_json_restore_rolls_back_a_clear_existing_that_fails_mid_write(tmp_path):
-    """The worst case for the restore path: the clear must not survive a failed reload."""
     db_path = tmp_path / "phr.db"
     db.init_db(db_path)
     keeper = services.create_person({"name": "Pre-existing"}, db_path=db_path)
     services.create_item("lab_results", keeper, {"test_name": "A1c", "lab_date": "2026-01-01"}, db_path=db_path)
-    # Valid shape, but the allergy names a person the payload never creates.
     payload = json.dumps(
         {"version": 1, "tables": {"people": [{"id": 5, "name": "Replacement", "created_at": "x", "updated_at": "x"}],
                                   "allergies": [{"id": 1, "person_id": 999, "allergen": "Nuts"}]}}
@@ -1337,8 +1285,6 @@ def test_delete_person_missing_id_raises_and_rolls_back(tmp_path):
         "allergies", keeper, {"allergen": "Dust"}, db_path=db_path
     )
     missing_id = keeper + 999
-    # Raw connections leave foreign keys OFF, so an orphan child row can be seeded;
-    # the missing-parent delete must roll back the child DELETE that matched it.
     orphan_connection = sqlite3.connect(db_path)
     cursor = orphan_connection.execute(
         "INSERT INTO allergies (person_id, allergen, created_at, updated_at) VALUES (?,?,?,?)",
@@ -1413,12 +1359,6 @@ def _fake_provider_response(raw):
 
 @pytest.mark.sqlite_only
 def test_omitted_db_path_resolves_at_call_time_not_import_time(tmp_path, monkeypatch):
-    """A bare call must honour a repointed db.DB_PATH.
-
-    This is the property that import-time `db_path=db.DB_PATH` defaults silently broke:
-    the default froze the real database into the function object, so the patch below
-    could never reach it.
-    """
     patched = tmp_path / "late_bound.db"
     monkeypatch.setattr(db, "DB_PATH", patched)
     db.init_db(patched)
@@ -1430,11 +1370,7 @@ def test_omitted_db_path_resolves_at_call_time_not_import_time(tmp_path, monkeyp
     assert services.get_person(person_id)["name"] == "Late Bound"
 
 
-# --- Chronic conditions (person-scoped record type) ---------------------------------------------
-
-
 def _two_profiles_with_conditions(tmp_path):
-    """Alice and Bob, each with one condition. Returns (db_path, alice, bob, bob_record_id)."""
     db_path = tmp_path / "phr.db"
     db.init_db(db_path)
     alice = services.create_person({"name": "Alice"}, db_path=db_path)
@@ -1491,7 +1427,6 @@ def test_validate_condition_accepts_and_rejects():
     assert validation.validate_condition(
         {"condition_name": "Diabetes", "source": "Endocrinologist", "noted_date": "2026-01-15"}
     ) == []
-    # A blank source is allowed; the column is optional.
     assert validation.validate_condition({"condition_name": "Diabetes", "source": ""}) == []
     assert validation.validate_condition({"condition_name": ""}) == ["Condition name is required."]
     assert validation.validate_condition(
@@ -1543,7 +1478,6 @@ def test_condition_update_rejects_a_record_owned_by_another_profile(tmp_path):
 
 
 def test_delete_person_removes_conditions_without_foreign_key_error(tmp_path):
-    """Regression: conditions must be in db.TABLES or this raises IntegrityError."""
     db_path, alice, bob, _ = _two_profiles_with_conditions(tmp_path)
 
     db.delete_person(alice, db_path=db_path)
@@ -1555,7 +1489,6 @@ def test_delete_person_removes_conditions_without_foreign_key_error(tmp_path):
 
 
 def test_json_backup_round_trip_preserves_conditions(tmp_path):
-    """Regression: conditions must be in BACKUP_VALIDATORS or restore raises KeyError."""
     db_path = tmp_path / "phr.db"
     db.init_db(db_path)
     person_id = services.create_person({"name": "Alex"}, db_path=db_path)
@@ -1579,7 +1512,6 @@ def test_json_backup_round_trip_preserves_conditions(tmp_path):
 
 
 def test_init_db_adds_conditions_table_to_a_pre_existing_database(tmp_path):
-    """Schema idempotency: an older database gains the table, and re-running is a no-op."""
     db_path = tmp_path / "phr.db"
     db.init_db(db_path)
     with sqlite3.connect(db_path) as connection:
@@ -1596,17 +1528,7 @@ def test_init_db_adds_conditions_table_to_a_pre_existing_database(tmp_path):
     ]
 
 
-# --- regressions from the 2026-08-04 independent review ---------------------------------------
-
-
 def test_fhir_replace_import_refuses_to_delete_what_it_cannot_restore(tmp_path):
-    """A FHIR bundle carries no Condition, so clear-and-replace used to destroy tracked conditions.
-
-    Reproduced before the fix: export a profile's own bundle, re-import it with clear-existing, and
-    every condition was gone -- while the result dict reported `conditions: 0`, which is
-    indistinguishable from "the bundle had none to import". Medications and every other table came
-    back, so nothing on screen suggested a loss had happened.
-    """
     database = tmp_path / "fhir_guard.db"
     db.init_db(database)
     person_id = services.create_person({"name": "Test Person", "relationship": "Self"}, db_path=database)
@@ -1623,20 +1545,11 @@ def test_fhir_replace_import_refuses_to_delete_what_it_cannot_restore(tmp_path):
         imports_exports.import_fhir_bundle(bundle, clear_existing=True, db_path=database)
 
     assert "conditions" in str(excinfo.value)
-    # The refusal happens before anything is deleted, so both tables are untouched.
     assert [row["condition_name"] for row in services.tracked_conditions(person_id, db_path=database)] == ["Hypertension"]
     assert len(services.list_items("medications", person_id, db_path=database)) == 1
 
 
 def test_fhir_replace_import_refuses_to_unlock_a_password_protected_profile(tmp_path):
-    """A table-level check passed this and the profile came back UNLOCKED.
-
-    `Patient` carries name, birth date, sex, relationship and emergency contact -- and nothing for
-    `profile_password_enabled`, `profile_password_hash` or `profile_password_hint`. So a protected
-    profile with no conditions cleared the table-level guard, and clear-and-replace reset
-    `profile_password_enabled` to 0: an import silently unlocking a profile, which is the failure
-    AGENTS.md section 4 exists to prevent. Its notes were overwritten with a fixed string too.
-    """
     database = tmp_path / "fhir_guard.db"
     db.init_db(database)
     person_id = services.create_person(
@@ -1657,7 +1570,6 @@ def test_fhir_replace_import_refuses_to_unlock_a_password_protected_profile(tmp_
     with pytest.raises(ValueError) as excinfo:
         imports_exports.import_fhir_bundle(bundle, clear_existing=True, db_path=database)
 
-    # The profile is protected, so the refusal stays generic rather than naming the categories.
     assert "some existing data" in str(excinfo.value)
     row = db.list_records("people", db_path=database)[0]
     assert row["profile_password_enabled"] == 1
@@ -1667,13 +1579,6 @@ def test_fhir_replace_import_refuses_to_unlock_a_password_protected_profile(tmp_
 
 
 def test_the_guard_measures_person_round_trip_loss_rather_than_declaring_it(tmp_path):
-    """The premise is checked by round-tripping, so no hand-written list can drift out of date.
-
-    The previous version declared which columns were "faithful" and the list was wrong: `sex` looked
-    faithful because Male and Female survive, but `_gender_to_fhir` collapses anything outside its
-    vocabulary to "unknown". Seven mutations that made a converter keep a key and drop its value
-    survived the suite, because the test asserted key presence rather than value fidelity.
-    """
     database = tmp_path / "fhir_guard.db"
     db.init_db(database)
     services.create_person(
@@ -1688,25 +1593,16 @@ def test_the_guard_measures_person_round_trip_loss_rather_than_declaring_it(tmp_
     )
     people = db.list_records("people", db_path=database)
 
-    # Nothing here is lossy, so nothing is reported and clear-import stays available.
     assert fhir._lossy_person_columns(people) == set()
 
-    # Every one of those columns must actually survive both converters, by value.
     restored = fhir._person_from_patient(fhir._patient_resource(people[0]))
     for column in ("name", "date_of_birth", "sex", "relationship", "emergency_contact"):
         assert restored[column] == people[0][column], column
-    # And a converter that keeps the key while dropping the value is caught, which is the whole point.
     assert fhir._lossy_person_columns([{**people[0], "sex": "Nonbinary"}]) == {"sex"}
     assert fhir._lossy_person_columns([{**people[0], "notes": "Keep private."}]) == {"notes"}
 
 
 def test_a_profile_already_imported_from_fhir_can_be_replaced_again(tmp_path):
-    """The guard must not block the re-import-over-the-top workflow forever.
-
-    `_person_from_patient` stamps `notes` with "Imported from FHIR.". Treating `notes` as
-    categorically unrestorable meant that after one import, every later clear-and-replace refused --
-    protecting a placeholder the importer would rewrite byte-identically.
-    """
     database = tmp_path / "fhir_guard.db"
     db.init_db(database)
     source = tmp_path / "fhir_source.db"
@@ -1718,7 +1614,6 @@ def test_a_profile_already_imported_from_fhir_can_be_replaced_again(tmp_path):
     imports_exports.import_fhir_bundle(bundle, clear_existing=False, db_path=database)
     assert db.list_records("people", db_path=database)[0]["notes"] == "Imported from FHIR."
 
-    # The same bundle again, this time replacing: nothing is at risk, so it must go through.
     result = imports_exports.import_fhir_bundle(bundle, clear_existing=True, db_path=database)
 
     assert result["imported"]["medications"] == 1
@@ -1726,7 +1621,6 @@ def test_a_profile_already_imported_from_fhir_can_be_replaced_again(tmp_path):
 
 
 def test_fhir_replace_import_still_works_when_nothing_would_be_lost(tmp_path):
-    """The guard is scoped to state that actually exists, so a plain profile is unaffected."""
     database = tmp_path / "fhir_guard.db"
     db.init_db(database)
     person_id = services.create_person({"name": "Test Person", "relationship": "Self"}, db_path=database)
@@ -1741,14 +1635,6 @@ def test_fhir_replace_import_still_works_when_nothing_would_be_lost(tmp_path):
 
 
 def test_restorability_is_asked_of_the_bundle_not_of_what_the_importer_can_parse(tmp_path):
-    """The capability-derived version of this check is a trap, and a live one.
-
-    `FHIR_VALIDATORS` is keyed by what the IMPORTER accepts; restoring after a clear needs what the
-    EXPORTER emits. Those sets coincide only by accident, and the next change in this stack separates
-    them -- Condition import support puts `conditions` into FHIR_VALIDATORS while `export_bundle`
-    still deliberately emits none. A capability-derived guard would then stop reporting conditions as
-    at risk and the original data loss would return silently.
-    """
     database = tmp_path / "fhir_guard.db"
     db.init_db(database)
     person_id = services.create_person({"name": "Test Person"}, db_path=database)
@@ -1758,26 +1644,16 @@ def test_restorability_is_asked_of_the_bundle_not_of_what_the_importer_can_parse
 
     carried = fhir.tables_this_bundle_restores(resources)
 
-    # Whatever the exporter actually emitted is restorable; everything else in db.TABLES is not,
-    # and every one of those holds a row here, so all of them must be reported.
     missing = set(db.TABLES) - carried
     assert "conditions" in missing, "the exporter emits no Condition; if that changes, revisit the guard"
     reported = fhir.unrestorable_state(database, bundle_tables=carried)
     for table in missing:
         assert table in reported, table
-    # And a table the bundle does carry is not reported, so the guard is not simply refusing always.
     assert "medications" in carried
     assert "medications" not in reported
 
 
 def test_the_fhir_clear_guard_sees_every_profile_not_just_the_bundle_s_own(tmp_path):
-    """The clear is database-global, so the guard must be too.
-
-    A one-profile fixture cannot tell a global count from a person-scoped one. If the guard were
-    ever scoped to the bundle's Patient -- which looks like the natural response to the fact that it
-    reports on profiles the importer did not choose -- then profile B could clear-import while
-    profile A's conditions were destroyed, and every other test here would stay green.
-    """
     database = tmp_path / "fhir_guard.db"
     db.init_db(database)
     keeper = services.create_person({"name": "Profile A"}, db_path=database)
@@ -1792,11 +1668,6 @@ def test_the_fhir_clear_guard_sees_every_profile_not_just_the_bundle_s_own(tmp_p
 
 
 def test_the_fhir_clear_refusal_names_what_is_lost_but_never_how_much(tmp_path):
-    """A locked profile's row count is health data, and this string is shown verbatim.
-
-    AGENTS.md section 4 lists error messages among the channels a locked profile must not leak
-    through, and the guard is database-global by necessity -- it sees locked profiles too.
-    """
     database = tmp_path / "fhir_guard.db"
     db.init_db(database)
     locked = services.create_person({"name": "Locked Profile"}, db_path=database)
@@ -1815,14 +1686,11 @@ def test_the_fhir_clear_refusal_names_what_is_lost_but_never_how_much(tmp_path):
 
     message = str(excinfo.value)
     assert "3" not in message
-    # A protected profile exists, so even the category is withheld -- "a profile here tracks
-    # conditions" is health data about someone who locked their record.
     assert "conditions" not in message
     assert "some existing data" in message
 
 
 def test_a_lab_observation_with_no_interpretation_imports_without_a_flag(tmp_path):
-    """A round trip must not turn "nobody flagged this" into the recorded flag "Unknown"."""
     database = tmp_path / "fhir_guard.db"
     db.init_db(database)
     person_id = services.create_person({"name": "Test Person"}, db_path=database)
@@ -1843,13 +1711,6 @@ def test_a_lab_observation_with_no_interpretation_imports_without_a_flag(tmp_pat
 
 
 def test_fhir_replace_import_refuses_when_the_bundle_omits_an_existing_profile(tmp_path):
-    """Representable in FHIR is not the same as present in THIS bundle.
-
-    Reproduced before the fix: with two profiles and a bundle exported for only one of them, the
-    guard returned nothing to report, the clear deleted every row in the database, and the bundle
-    rebuilt only its own patient. The other profile -- name, medications, labs, all of it -- was
-    gone, and every table it used was one FHIR can represent, so a table-level check saw no risk.
-    """
     database = tmp_path / "fhir_guard.db"
     db.init_db(database)
     absent = services.create_person({"name": "Profile A"}, db_path=database)
@@ -1866,12 +1727,6 @@ def test_fhir_replace_import_refuses_when_the_bundle_omits_an_existing_profile(t
 
 
 def test_fhir_replace_import_refuses_a_profile_sex_fhir_cannot_represent(tmp_path):
-    """Per value, not per column: "Female" round-trips, "Nonbinary" does not.
-
-    `_gender_to_fhir` collapses anything outside its vocabulary to "unknown" and `profile_form`
-    takes free text, so a profile recorded as Nonbinary came back as Unknown. Flagging the whole
-    column instead would block every profile that has a sex recorded at all.
-    """
     database = tmp_path / "fhir_guard.db"
     db.init_db(database)
     person_id = services.create_person({"name": "Test Person", "sex": "Nonbinary"}, db_path=database)
@@ -1882,7 +1737,6 @@ def test_fhir_replace_import_refuses_a_profile_sex_fhir_cannot_represent(tmp_pat
 
     assert "sex" in str(excinfo.value)
     assert db.list_records("people", db_path=database)[0]["sex"] == "Nonbinary"
-    # A representable value is not blocked by the same check.
     other = tmp_path / "fhir_ok.db"
     db.init_db(other)
     ok_id = services.create_person({"name": "Test Person", "sex": "Female"}, db_path=other)
@@ -1892,7 +1746,6 @@ def test_fhir_replace_import_refuses_a_profile_sex_fhir_cannot_represent(tmp_pat
 
 
 def test_the_provider_summary_reports_an_absent_lab_flag_as_absent(tmp_path):
-    """"Unknown" is a flag a source can record, so it must not stand in for no flag at all."""
     database = tmp_path / "provider_summary.db"
     db.init_db(database)
     person_id = services.create_person({"name": "Test Person"}, db_path=database)
@@ -1917,11 +1770,6 @@ def test_the_provider_summary_reports_an_absent_lab_flag_as_absent(tmp_path):
 
 
 def test_fhir_replace_import_refuses_a_bundle_about_a_different_person(tmp_path):
-    """Matching Patient COUNTS is not the same as containing the same profiles.
-
-    One existing profile and one unrelated incoming Patient made the counts equal, so a count-based
-    check passed, the clear ran, and the existing profile was replaced by a stranger's record.
-    """
     database = tmp_path / "fhir_guard.db"
     db.init_db(database)
     mine = services.create_person({"name": "My Profile"}, db_path=database)
@@ -1929,7 +1777,7 @@ def test_fhir_replace_import_refuses_a_bundle_about_a_different_person(tmp_path)
 
     elsewhere = tmp_path / "fhir_elsewhere.db"
     db.init_db(elsewhere)
-    for _ in range(4):  # push ids past mine, so identity and not ordering is what decides
+    for _ in range(4):
         services.create_person({"name": "Filler"}, db_path=elsewhere)
     stranger = services.create_person({"name": "Someone Else"}, db_path=elsewhere)
     foreign_bundle = fhir.export_bundle("R4", person_id=stranger, db_path=elsewhere)
@@ -1943,7 +1791,6 @@ def test_fhir_replace_import_refuses_a_bundle_about_a_different_person(tmp_path)
 
 
 def test_a_bundle_of_this_database_s_own_profiles_still_replaces_cleanly(tmp_path):
-    """The identity check must not block the legitimate full-database restore."""
     database = tmp_path / "fhir_guard.db"
     db.init_db(database)
     first = services.create_person({"name": "Profile One"}, db_path=database)
@@ -1958,25 +1805,12 @@ def test_a_bundle_of_this_database_s_own_profiles_still_replaces_cleanly(tmp_pat
 
 
 def test_teaching_the_importer_a_new_resource_cannot_re_open_the_data_loss(tmp_path, monkeypatch):
-    """Simulates the next change in this stack, which is where this guard would have failed.
-
-    PR #12 adds Condition *import* support, putting `conditions` into `FHIR_VALIDATORS` while
-    `export_bundle` still deliberately emits no Condition. Had the guard derived restorability from
-    `{"people", *FHIR_VALIDATORS}`, that single addition would have made it stop reporting
-    conditions as at risk -- and a full export re-imported with "clear existing" would have deleted
-    every tracked condition and restored none, silently reinstating the exact loss this guard exists
-    to prevent, with both branches' test suites green because neither contains both halves.
-
-    Deriving from the payload makes that impossible, and this test pins it by teaching the importer
-    the resource without teaching the exporter to emit it.
-    """
     database = tmp_path / "fhir_guard.db"
     db.init_db(database)
     person_id = services.create_person({"name": "Test Person"}, db_path=database)
     services.create_item("conditions", person_id, {"condition_name": "Hypertension"}, db_path=database)
     services.create_item("medications", person_id, {"name": "Lisinopril", "start_date": "2025-02-10"}, db_path=database)
 
-    # The importer now understands conditions; the exporter still emits none.
     monkeypatch.setitem(fhir.FHIR_VALIDATORS, "conditions", validation.validate_condition)
     bundle = fhir.export_bundle("R4", db_path=database)
     assert "Condition" not in {entry["resource"]["resourceType"] for entry in json.loads(bundle)["entry"]}
@@ -1987,12 +1821,6 @@ def test_teaching_the_importer_a_new_resource_cannot_re_open_the_data_loss(tmp_p
     assert "conditions" in str(excinfo.value)
     assert [row["condition_name"] for row in services.tracked_conditions(person_id, db_path=database)] == ["Hypertension"]
 def test_nesting_write_transaction_fails_fast_rather_than_half_committing(tmp_path):
-    """Two blocks would be two connections, so the outer's rollback would not cover the inner.
-
-    An inner block committing before the outer writes survives the outer's rollback; an inner block
-    starting after the outer has written deadlocks instead. Neither is a transaction, so the
-    primitive refuses rather than appearing to work.
-    """
     database = tmp_path / "nested.db"
     db.init_db(database)
 
@@ -2003,20 +1831,12 @@ def test_nesting_write_transaction_fails_fast_rather_than_half_committing(tmp_pa
                 pass
         assert person_id
 
-    # The refusal must not leave the flag set, or every later import on this database would fail.
     with db.write_transaction(database) as connection:
         db.create_person({"name": "Second Person"}, connection=connection)
     assert len(services.list_people(db_path=database)) == 2
 
 
 def test_two_threads_importing_get_a_retryable_failure_not_a_traceback(tmp_path):
-    """The nesting guard must not fire on ordinary cross-session concurrency.
-
-    Nesting is a `with` inside a `with` -- same thread by definition. Two browser tabs importing at
-    once is concurrency SQLite's busy timeout already handles, and a module-level guard turned it
-    into a bare RuntimeError that the API does not catch, so the answer was a
-    bare 500 instead of the retryable failure message.
-    """
     database = tmp_path / "concurrent.db"
     db.init_db(database)
     started, seen = threading.Event(), {}
@@ -2034,7 +1854,7 @@ def test_two_threads_importing_get_a_retryable_failure_not_a_traceback(tmp_path)
         with db.write_transaction(database) as connection:
             db.create_person({"name": "Other Tab"}, connection=connection)
         seen["exc"] = None
-    except Exception as exc:  # noqa: BLE001 - the type is exactly what is under test
+    except Exception as exc:
         seen["exc"] = exc
     holder.join()
 
@@ -2042,7 +1862,6 @@ def test_two_threads_importing_get_a_retryable_failure_not_a_traceback(tmp_path)
     if exc is not None:
         assert isinstance(exc, ANSWERED_FAILURES), f"{type(exc).__name__} would render as a traceback"
         assert str(database) not in str(exc)
-    # A genuine same-thread nest is still refused.
     with db.write_transaction(database):
         with pytest.raises(RuntimeError, match="already open"):
             with db.write_transaction(database):

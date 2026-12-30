@@ -7,14 +7,8 @@ export type AppData = {
   recordTypes: RecordType[];
   ai: Schemas["AiSettings"];
   demo: boolean;
-  /** Load the profiles again after one is added, changed, locked or unlocked. */
   reloadPeople: () => void;
-  /** Say that every record was replaced, here and in the other tabs. */
   recordsReplaced: () => void;
-  /**
-   * Show something above the page until it is closed, even if the page underneath is replaced. With a
-   * person it says whose record it is about, and goes when their profile locks.
-   */
   announce: (message: ReactNode, personId?: number | null) => void;
 };
 
@@ -28,7 +22,6 @@ export function useApp(): AppData {
 
 const COLORS = 6;
 
-/** Each person keeps one color everywhere, so a glance says whose record is open. */
 export function colorOf(people: Person[], personId: number): string {
   const position = people.map((person) => person.id).sort((a, b) => a - b).indexOf(personId);
   return `person-${Math.max(0, position) % COLORS}`;

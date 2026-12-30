@@ -39,10 +39,6 @@ export const ANSWER = {
 export type Sent = { method: string; path: string; body: unknown };
 type Answer = unknown | ((sent: Sent) => unknown);
 
-/**
- * Stand in for the API. Keys look like "GET /api/people". A value is the JSON to answer with, a
- * Response, or a function of what was sent. An address with no answer fails the test loudly.
- */
 export function fakeApi(answers: Record<string, Answer>): Sent[] {
   const all: Record<string, Answer> = {
     "GET /api/people": [ALEX],
@@ -75,7 +71,6 @@ export function refusal(status: number, detail: unknown): Response {
   return Response.json({ detail }, { status });
 }
 
-/** Open the whole app at one address. */
 export function openApp(address: string) {
   globalThis.location.hash = address;
   return render(<App />);

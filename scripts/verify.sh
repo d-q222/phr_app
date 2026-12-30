@@ -1,13 +1,7 @@
 #!/usr/bin/env bash
-# Every check a pull request must pass, run side by side. Prints one line per check, and the end of
-# the log for one that fails.
-#
-#   ./scripts/verify.sh                                  everything
-#   ./scripts/verify.sh tests/test_basic.py -k profile   lint plus the tests you name
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
-# A git worktree has no .venv of its own, so fall back to the main checkout's.
 MAIN_CHECKOUT="$(dirname "$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null || pwd)")"
 PYTHON_BIN="${PHR_VERIFY_PYTHON_BIN:-}"
 for candidate in .venv/bin/python "$MAIN_CHECKOUT/.venv/bin/python" "$(command -v python3 || true)" python; do
@@ -26,7 +20,7 @@ LOGS="$(mktemp -d)"
 trap 'rm -rf "$LOGS"' EXIT
 NAMES=() PIDS=()
 
-check() { # name, command...
+check() {
   local name="$1"; shift
   ( SECONDS=0; status=0; "$@" >"$LOGS/$name" 2>&1 || status=$?; echo "$SECONDS" >"$LOGS/$name.time"; exit "$status" ) &
   NAMES+=("$name") PIDS+=("$!")
@@ -51,7 +45,6 @@ postgres_tests() {
 }
 
 web() {
-  # The client's toolchain supports Node 24; prefer an installed one over whatever is on PATH.
   local node; node="$(ls -d "${NVM_DIR:-$HOME/.nvm}"/versions/node/v24.* 2>/dev/null | tail -1)"
   [[ -n "$node" ]] && PATH="$node/bin:$PATH"
   cd web
@@ -60,7 +53,6 @@ web() {
   npx tsc --noEmit & pids+=("$!")
   npx vite build --logLevel warn & pids+=("$!")
   npx vitest run --silent & pids+=("$!")
-  # The client is typed from the API, so a route change that would break a page fails here.
   ( cd .. && "$PYTHON_BIN" -m scripts.export_openapi --check ) & pids+=("$!")
   local failed=0 pid; for pid in "${pids[@]}"; do wait "$pid" || failed=1; done
   return "$failed"

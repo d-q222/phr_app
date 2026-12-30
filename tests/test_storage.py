@@ -1,5 +1,3 @@
-"""The storage layer's promises: nothing is lost, and an upgrade never risks the file it upgrades."""
-
 from __future__ import annotations
 
 import importlib
@@ -22,7 +20,6 @@ ROOT = Path(__file__).resolve().parent.parent
 OLD_SCHEMA = importlib.import_module("backend.migrations.versions.0001_untyped_schema").SCHEMA
 STAMPS = {"created_at": "2025-01-01T00:00:00", "updated_at": "2025-01-01T00:00:00"}
 
-# Everything the old untyped columns accepted. Each value must read back exactly like this.
 MESSY = {
     "people": [
         {"id": 1, "name": "Ana", "date_of_birth": "around 1950", "profile_password_enabled": 1, "profile_password_hash": "h", **STAMPS},
@@ -65,7 +62,6 @@ def write_old_file(path: Path, tables: dict, skip: tuple[str, ...] = ()) -> Path
 
 
 def as_kept(path: Path, table: str) -> list[dict]:
-    """The rows exactly as their source wrote them, before anything tidies them for a page."""
     with db.get_connection(path) as connection:
         rows = connection.execute(db._select(table).order_by(db._TABLE[table].c.id)).mappings().all()
     return [typed_values.as_written(row) for row in rows]
@@ -406,7 +402,6 @@ def test_a_percent_sign_in_a_search_is_a_percent_sign(tmp_path):
 
 
 def test_a_hosted_copy_uploads_every_module_the_api_imports():
-    """Vercel gets only what .vercelignore names, so a missing module fails there and nowhere else."""
     code = "import sys, backend.main; print('\\n'.join(str(m.__file__) for m in sys.modules.values() if getattr(m, '__file__', None)))"
     loaded = subprocess.run([sys.executable, "-c", code], cwd=ROOT, capture_output=True, text=True, check=True).stdout.splitlines()
     local = {Path(name).relative_to(ROOT).parts[0] for name in loaded if Path(name).is_relative_to(ROOT) and ".venv" not in name}

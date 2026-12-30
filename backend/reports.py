@@ -1,5 +1,3 @@
-"""Read-only views over one profile's records: dashboard, summaries, conditions, body map and insights."""
-
 from __future__ import annotations
 
 from dataclasses import asdict
@@ -62,7 +60,7 @@ def dashboard(person: OpenPerson, db_path: DbPath) -> Dashboard:
 
 
 @router.get(ONE + "/provider-summary", response_class=PlainTextResponse)
-def provider_summary(  # noqa: PLR0913
+def provider_summary(
     person: OpenPerson,
     db_path: DbPath,
     dates: Annotated[DateRange, Depends()],
@@ -79,9 +77,6 @@ def emergency_snapshot(person: OpenPerson, db_path: DbPath) -> str:
 
 
 class ConditionRecords(BaseModel):
-    """A tracked condition and the records commonly kept for it. ``mapped`` is false when this app
-    knows no such records, which is different from knowing them and finding none."""
-
     name: str
     mapped: bool
     headline_table: str | None = None
@@ -125,7 +120,6 @@ class BodyRecord(BaseModel):
     reference_range: str | None
     note: str | None
     relevance: str
-    # A flag stays visible after a newer result replaces it, and says which of the two it is.
     flagged: Literal["current", "historical"] | None
 
 

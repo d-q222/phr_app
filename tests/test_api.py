@@ -99,7 +99,6 @@ def test_demo_database_file_is_opened_read_only(demo_client):
 
 @pytest.mark.parametrize("flag", ["", "0"])
 def test_a_public_host_is_always_the_demo(monkeypatch, tmp_path, flag):
-    """A forgotten or wrong flag on the host must not expose a configured real database."""
     monkeypatch.setenv("VERCEL", "1")
     monkeypatch.setenv("PHR_DEMO", flag)
     monkeypatch.setenv("PHR_DB_PATH", str(tmp_path / "private.db"))

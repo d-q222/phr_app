@@ -22,7 +22,6 @@ function problemsOf(error: unknown): Problem[] {
   return error instanceof ApiError && error.problems.length ? error.problems : [{ field: null, message: messageOf(error) }];
 }
 
-/** Send one change. Problems stay on the form; success is reported to the page. */
 function useSubmit(onDone: () => void) {
   const [problems, setProblems] = useState<Problem[]>([]);
   const [busy, setBusy] = useState(false);
@@ -178,15 +177,14 @@ type Open = { kind: "add" } | { kind: "edit" | "password" | "remove-password" | 
 export function Family() {
   const { people, demo, reloadPeople, announce } = useApp();
   const [asked, setOpen] = useState<Open | null>(null);
-  // A dialog about someone holds their details, so it goes when they are locked or gone.
   const open = asked && ("person" in asked ? people.some((person) => person.id === asked.person.id && !person.locked) : true) ? asked : null;
-  if (asked && !open) setOpen(null); // or it would come back by itself when the profile is unlocked
+  if (asked && !open) setOpen(null);
   const isLate = useIsLate();
   const [notice, setNotice] = useState<{ tone: "good" | "problem"; text: string } | null>(null);
   const close = () => setOpen(null);
 
   function done(text: string, form: Open | null = null) {
-    setOpen((current) => (current === form ? null : current)); // another may have been opened since
+    setOpen((current) => (current === form ? null : current));
     setNotice({ tone: "good", text });
     reloadPeople();
   }

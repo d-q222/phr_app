@@ -1,5 +1,3 @@
-"""The public demo: fictional records that stay current, and recorded answers that match them."""
-
 from __future__ import annotations
 
 from datetime import date
@@ -22,7 +20,7 @@ def database(tmp_path_factory):
 @pytest.mark.sqlite_only
 def test_the_family_always_looks_current(database):
     visits = {visit["title"]: visit["appointment_date"] for visit in services.list_items("appointments", 1, db_path=database)}
-    assert visits["Cardiology consult"] == "2031-03-04"  # five days away
+    assert visits["Cardiology consult"] == "2031-03-04"
     assert services.get_person(2, db_path=database)["date_of_birth"] == "2013-11-02"
     assert max(lab["lab_date"] for lab in services.list_items("lab_results", 1, db_path=database)) == "2031-02-26"
 

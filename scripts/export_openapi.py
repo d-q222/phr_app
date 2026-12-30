@@ -1,8 +1,3 @@
-"""Write the API's OpenAPI schema, the single source for the web client's types.
-
-``--check`` writes nothing and fails when the committed copy no longer matches the routes.
-"""
-
 from __future__ import annotations
 
 import json
@@ -13,8 +8,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from backend.config import Settings  # noqa: E402
-from backend.main import create_app  # noqa: E402
+from backend.config import Settings
+from backend.main import create_app
 
 TARGET = ROOT / "web" / "openapi.json"
 

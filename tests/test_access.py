@@ -1,5 +1,3 @@
-"""Profile locks at the API and storage boundaries. AGENTS.md section 4: locked profiles must not leak."""
-
 from __future__ import annotations
 
 import json
@@ -189,7 +187,6 @@ def test_other_sites_cannot_write_or_borrow_the_address(client, headers, status)
 
 
 def test_a_forgotten_check_fails_closed_in_every_helper(tmp_path):
-    """The storage layer refuses even when a caller passes a person id it has no right to."""
     db_path, alice, bob, _ = _two_profiles_with_allergies(tmp_path)
     record = services.list_items("allergies", alice, db_path=db_path)[0]["id"]
     helpers = [

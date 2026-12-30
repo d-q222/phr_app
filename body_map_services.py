@@ -21,8 +21,6 @@ from body_map_config import (
 
 @dataclass(frozen=True)
 class NormalizedBodyRecord:
-    """One source record normalized for body-map retrieval without medical interpretation."""
-
     record_id: int
     person_id: int
     source_table: str
@@ -179,11 +177,6 @@ def get_records_for_body_part(
     body_part_id: str,
     db_path: Path | str | None = None,
 ) -> list[NormalizedBodyRecord]:
-    """Return records from the five health-record tables relevant to one body part and person.
-
-    Exact stored health-entry mappings override curated name defaults. Every source query is scoped
-    to ``person_id``; unknown records are excluded and source records are not modified.
-    """
     db_path = db.DB_PATH if db_path is None else db_path
 
     if body_part_id not in BODY_PARTS:

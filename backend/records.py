@@ -1,9 +1,3 @@
-"""The eight kinds of health record: what each holds, and the routes that list, add, edit and delete them.
-
-``RECORD_TYPES`` is the only description of a record page. The web client reads it from the API and
-draws every page from it, so a new field is added here and in ``backend/models.py`` and nowhere else.
-"""
-
 from __future__ import annotations
 
 from collections.abc import Callable
@@ -20,7 +14,7 @@ from backend.access import DbPath, OpenPerson
 
 def _plain(value: object) -> object:
     if isinstance(value, bool):
-        raise ValueError("must be text or a number")  # or true would be stored as 1
+        raise ValueError("must be text or a number")
     return value
 
 
@@ -63,7 +57,6 @@ def _number(name: str, label: str, *, required: bool = False) -> Field:
 
 
 def _choice(name: str, label: str, options: list[str]) -> Field:
-    """A leading blank option means the record may leave it unsaid."""
     return Field(name=name, label=label, kind="choice", options=options)
 
 
@@ -71,7 +64,6 @@ def _notes(name: str = "notes", label: str = "Notes") -> Field:
     return Field(name=name, label=label, kind="textarea")
 
 
-# Labels match the ones in validation.py, which is how a message finds its field.
 RECORD_TYPES = [
     RecordType(
         table="health_entries",
@@ -127,7 +119,6 @@ RECORD_TYPES = [
             _text("unit", "Unit"),
             _number("reference_low", "Reference low"),
             _number("reference_high", "Reference high"),
-            # Blank first: a result nobody flagged must not be stored as "Normal".
             _choice("flag", "Lab flag", ["", *models.LAB_FLAGS]),
             _notes(),
         ],
@@ -184,7 +175,6 @@ RECORD_TYPES = [
         fields=[
             _text("condition_name", "Condition name", required=True),
             _choice("source", "Source", ["", *models.CONDITION_SOURCES]),
-            # Never filled in with today: that would invent a date nobody gave.
             _day("noted_date", "Noted date", starts_today=False),
             _notes(),
         ],
@@ -205,14 +195,11 @@ PERSON_LABELS = {"name": "Name", "date_of_birth": "Date of birth"}
 
 
 class Problem(BaseModel):
-    """One reason a form was refused. ``field`` is null when the message is about the whole form."""
-
     field: str | None
     message: str
 
 
 def refuse(messages: list[str], labels: dict[str, str]) -> None:
-    """Answer 422 with each validation message next to the field it is about."""
     if not messages:
         return
     problems = [
@@ -223,11 +210,6 @@ def refuse(messages: list[str], labels: dict[str, str]) -> None:
 
 
 def new_problems(validate: Callable[[dict], list[str]], existing: dict, changes: dict, labels: dict[str, str]) -> list[str]:
-    """What is wrong with an edit.
-
-    A value the source wrote oddly ("sometime last year") must not block an edit to the notes beside
-    it, so only problems this edit causes or touches count.
-    """
     already_there = set(validate(existing))
     touched = tuple(labels[name] for name in changes if name in labels)
     return [message for message in validate(existing | changes) if message not in already_there or message.startswith(touched)]
@@ -248,7 +230,6 @@ def _only_known(table: str, data: Record) -> None:
 
 
 def _own_record(table: Table, record_id: RecordId, person: OpenPerson, db_path: DbPath) -> Record:
-    """One record, or 404 whether it is missing or someone else's."""
     record = next(iter(services.list_items(table, person["id"], {"id": record_id}, db_path=db_path)), None)
     if record is None:
         raise HTTPException(404, "Not found")
@@ -280,12 +261,10 @@ def add_record(table: Table, body: Record, person: OpenPerson, db_path: DbPath) 
 
 @router.patch(PATH + "/{record_id}")
 def edit_record(table: Table, record_id: RecordId, body: Record, person: OpenPerson, db_path: DbPath) -> Record:
-    """Change the fields sent and no others."""
     _only_known(table, body)
     existing = _own_record(table, record_id, person, db_path)
     _refuse_record(table, new_problems(_VALIDATORS[table], existing, body, _labels(table)))
     if table in validation.STATUS_WHEN_BLANK and "status" in body and validation.is_blank(body["status"]):
-        # A new record may leave it out. Here it would turn a stopped medication into an active one.
         _refuse_record(table, [f"{_labels(table)['status']} is required."])
     data = validation.clean_payload(table, body, derive_numeric_value=False)
     if data.get("result_value", existing.get("result_value")) != existing.get("result_value") and "numeric_value" not in data:

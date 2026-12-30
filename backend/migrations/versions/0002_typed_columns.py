@@ -1,12 +1,3 @@
-"""Typed columns, checked vocabularies, and records deleted with their profile.
-
-Values a typed column cannot hold move, unchanged, to ``unreadable_values`` on the same row. The
-schema and rules below are frozen copies: a migration must not change when the models later do.
-
-Revision ID: 0002
-Revises: 0001
-"""
-
 from __future__ import annotations
 
 from alembic import op
@@ -38,7 +29,7 @@ RULES = {
 }
 REQUIRED = {
     "created_at", "updated_at", "lab_date", "entry_date", "appointment_date", "due_date", "value", "profile_password_enabled",
-}  # fmt: skip
+}
 
 SCHEMA = """
 CREATE TABLE people (
@@ -244,13 +235,11 @@ def upgrade() -> None:
         known = {column[1] for column in connection.execute(text(f"PRAGMA table_info({table})"))}
         for row in rows:
             values, set_aside = split(row, RULES[table], REQUIRED)
-            # A column this app never had goes along with the values its own columns cannot hold.
             set_aside |= {key: values.pop(key) for key in set(values) - known if values[key] is not None}
             values = {key: value for key, value in values.items() if key in known}
             values = {key: _stored(value) for key, value in values.items()} | {"unreadable_values": pack(set_aside)}
             columns = ", ".join(values)
             connection.execute(text(f"INSERT INTO {table} ({columns}) VALUES (:{', :'.join(values)})"), values)
-    # Keep counting from where the old file stopped, so a deleted record's id is never reused.
     connection.execute(text("DELETE FROM sqlite_sequence"))
     for name, seq in sequences:
         connection.execute(text("INSERT INTO sqlite_sequence (name, seq) VALUES (:name, :seq)"), {"name": name, "seq": seq})

@@ -104,16 +104,12 @@ RELATIONSHIP_STRENGTH_IDS: tuple[RelationshipStrength, ...] = ("primary", "secon
 
 @dataclass(frozen=True)
 class BodySystemDefinition:
-    """A canonical body-system ID and its display label."""
-
     id: BodySystemId
     display_name: str
 
 
 @dataclass(frozen=True)
 class BodyPartDefinition:
-    """A canonical body part and its deterministic system relationships."""
-
     id: BodyPartId
     display_name: str
     primary_systems: tuple[BodySystemId, ...]
@@ -122,16 +118,12 @@ class BodyPartDefinition:
 
 @dataclass(frozen=True)
 class MappingRelationship:
-    """A body-part or body-system target with its relationship strength."""
-
     id: str
     relationship_strength: RelationshipStrength
 
 
 @dataclass(frozen=True)
 class RecordBodyMapping:
-    """A curated, non-diagnostic relationship between a record name and body areas."""
-
     body_parts: tuple[MappingRelationship, ...]
     body_systems: tuple[MappingRelationship, ...]
     relevance_type: RelevanceType
@@ -140,8 +132,6 @@ class RecordBodyMapping:
 
 @dataclass(frozen=True)
 class RecordMappingDefinition:
-    """A canonical lookup name, its explicit aliases, and validated mapping."""
-
     record_name: str
     aliases: tuple[str, ...]
     mapping: RecordBodyMapping
@@ -189,7 +179,6 @@ BODY_PARTS: Mapping[BodyPartId, BodyPartDefinition] = MappingProxyType(
     }
 )
 
-# This explicit alias is the stable organ-to-system interface used by later body-map parts.
 BODY_PART_TO_SYSTEMS: Mapping[BodyPartId, BodyPartDefinition] = BODY_PARTS
 
 
@@ -301,16 +290,12 @@ _DEFAULT_MAPPING_DEFINITIONS = (
 
 
 def normalize_record_name(record_name: str) -> str:
-    """Normalize case, whitespace, and ordinary punctuation without fuzzy matching."""
-
     if not isinstance(record_name, str):
         return ""
     return " ".join(re.sub(r"[\W_]+", " ", record_name.casefold()).split())
 
 
 def validate_body_map_definitions() -> None:
-    """Validate canonical body-part and body-system definitions."""
-
     if tuple(BODY_PARTS) != BODY_PART_IDS or tuple(BODY_SYSTEMS) != BODY_SYSTEM_IDS:
         raise ValueError("Canonical body-map definitions do not match their ID lists")
     for system in BODY_SYSTEMS.values():
@@ -327,8 +312,6 @@ def validate_body_map_definitions() -> None:
 
 
 def validate_record_mapping(mapping: RecordBodyMapping) -> None:
-    """Reject empty mappings and references outside the canonical vocabulary."""
-
     if not mapping.body_parts or not mapping.body_systems:
         raise ValueError("Record mappings require at least one body part and body system")
     if mapping.relevance_type not in RELEVANCE_TYPE_IDS:
@@ -355,8 +338,6 @@ def validate_record_mapping(mapping: RecordBodyMapping) -> None:
 def build_record_mapping_registry(
     definitions: tuple[RecordMappingDefinition, ...],
 ) -> tuple[Mapping[str, RecordBodyMapping], Mapping[str, str]]:
-    """Validate definitions and return immutable mapping and normalized-alias registries."""
-
     mappings: dict[str, RecordBodyMapping] = {}
     lookup: dict[str, str] = {}
     for definition in definitions:
@@ -384,9 +365,6 @@ DEFAULT_RECORD_MAPPINGS, DEFAULT_RECORD_MAPPING_ALIASES = build_record_mapping_r
 
 
 def get_default_record_mapping(record_name: str) -> RecordBodyMapping | None:
-    """Return a curated default mapping or None for unknown or ambiguous names."""
-
-    # Uppercase EGFR commonly names a gene/receptor; only explicit eGFR casing or expanded lab names map.
     if isinstance(record_name, str) and record_name.strip() == "EGFR":
         return None
     key = DEFAULT_RECORD_MAPPING_ALIASES.get(normalize_record_name(record_name))

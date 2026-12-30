@@ -1,5 +1,3 @@
-// Hand-drawn SVG. It is sized in real pixels from its container, never scaled with a viewBox, so
-// text stays readable on a phone.
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { HealthRecord } from "../api/client";
 import { formatDate } from "../format";
@@ -24,7 +22,6 @@ import "./charts.css";
 export const FLAG_CAPTION =
   "Color and shape show the flag the source recorded, not an assessment by this app. Records with no flag are drawn hollow.";
 
-// High, Low and Abnormal share one hue on purpose: shape carries the direction.
 const FLAGS: Record<string, [color: string, shape: string]> = {
   Normal: ["#12805f", "circle"],
   High: ["#c47a00", "up"],
@@ -70,7 +67,6 @@ function Legend({ flags }: { flags: string[] }) {
 function useWidth() {
   const ref = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(600);
-  // Measured before the first paint, so a chart is never drawn wider than its place.
   useLayoutEffect(() => {
     if (ref.current?.clientWidth) setWidth(ref.current.clientWidth);
     if (!ref.current || typeof ResizeObserver === "undefined") return;
@@ -93,7 +89,6 @@ type FigureProps = {
   legend?: ReactNode;
 };
 
-/** A chart, what it shows in words, and the same numbers as a table. */
 function Figure({ caption, label, height, columns, rows, children, legend }: FigureProps) {
   const { ref, width } = useWidth();
   return (
@@ -143,7 +138,6 @@ function DateAxis({ domain, left, right, y, label = dayLabel }: { domain: [numbe
   );
 }
 
-/** Round tick values around the data. Zero is not forced onto a measurement's axis. */
 function ticksFor(values: number[]): number[] {
   let low = values.reduce((a, b) => Math.min(a, b));
   let high = values.reduce((a, b) => Math.max(a, b));
@@ -186,7 +180,6 @@ function ValueAxis({ ticks, left, right, y }: { ticks: number[]; left: number; r
 const unitWords = (unit: string) => unit || "no unit recorded";
 const rangeText = ({ low, high }: Point) => (low === null && high === null ? null : low === null ? `up to ${high}` : high === null ? `from ${low}` : `${low} to ${high}`);
 
-/** One record name in one unit, oldest first. */
 export function TrendChart({ points, domain }: { points: Point[]; domain?: [number, number] }) {
   const { record, unit } = points[0]!;
   const times = domain ?? timeDomain(points.map((point) => point.time))!;
@@ -239,7 +232,6 @@ export function TrendChart({ points, domain }: { points: Point[]; domain?: [numb
             })}
             <ValueAxis ticks={ticks} left={left} right={right} y={y} />
             <DateAxis domain={times} left={left + 8} right={right - 8} y={height - 30} />
-            {/* A line joins only one table's readings: a clinic weight and a watch estimate are not one series. */}
             {tables.map((table) => (
               <polyline
                 key={table}
@@ -263,7 +255,6 @@ export function TrendChart({ points, domain }: { points: Point[]; domain?: [numb
   );
 }
 
-/** A select of the record names that have points, and that record's charts, one for each unit. */
 export function RecordTrend({ points, label }: { points: Point[]; label: string }) {
   const [chosen, setChosen] = useState("");
   const names = [...new Set(points.map((point) => point.record))].sort();
@@ -554,7 +545,6 @@ export function SeverityChart({ entries }: { entries: Severity[] }) {
   );
 }
 
-/** A small line with its own scale, for one measurement in one unit. */
 export function Sparkline({ title, points, domain }: { title: string; points: Point[]; domain?: [number, number] }) {
   if (!points.length) return null;
   const { record, unit } = points[0]!;

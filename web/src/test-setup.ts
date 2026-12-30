@@ -4,7 +4,6 @@ import { afterEach } from "vitest";
 
 afterEach(cleanup);
 
-// jsdom has the dialog element but not its modal behaviour.
 HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
   this.open = true;
 };

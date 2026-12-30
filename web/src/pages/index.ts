@@ -16,13 +16,11 @@ type Page = {
   group: string;
   aboutPerson: boolean;
   component?: ComponentType;
-  /** A page of its own for one person. A record page without one uses RecordPage. */
   personComponent?: ComponentType<{ person: Person }>;
 };
 
 const about = (id: string, title: string, group: string, personComponent?: Page["personComponent"]): Page => ({ id, title, group, aboutPerson: true, personComponent });
 
-/** Every page, in menu order. */
 export const PAGES = [
   about("dashboard", "Dashboard", "Overview", Dashboard),
   about("body-map", "Body map", "Overview", BodyMap),

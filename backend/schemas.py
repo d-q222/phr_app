@@ -13,8 +13,6 @@ class PersonIn(BaseModel):
 
 
 class PersonEdit(BaseModel):
-    """Only the fields sent are changed."""
-
     name: str | None = None
     date_of_birth: str | None = None
     sex: str | None = None
@@ -24,8 +22,6 @@ class PersonEdit(BaseModel):
 
 
 class PersonOut(BaseModel):
-    """A profile. A locked one carries only what is needed to unlock it."""
-
     id: int
     name: str
     date_of_birth: str | None = None

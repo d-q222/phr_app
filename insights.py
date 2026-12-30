@@ -28,7 +28,7 @@ RED_FLAG_TERMS = [
     "loss of consciousness",
 ]
 
-def collect_health_context(  # noqa: PLR0913
+def collect_health_context(
     person_id: int,
     date_range: tuple | None,
     include_medications: bool = True,
@@ -94,7 +94,7 @@ def _safe_float(value: object) -> float | None:
         return None
 
 
-def generate_rule_based_insights(context: dict, focus_area: str | None = None) -> str:  # noqa: C901
+def generate_rule_based_insights(context: dict, focus_area: str | None = None) -> str:
     medications = context.get("medications", [])
     reminders = context.get("reminders", [])
     labs = context.get("labs", [])

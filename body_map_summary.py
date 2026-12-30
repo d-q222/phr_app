@@ -22,8 +22,6 @@ StatusLabel = Literal[
 
 @dataclass(frozen=True)
 class BodyPartHealthSummary:
-    """Conservative, non-diagnostic summary of profile-scoped body-map records."""
-
     status_label: StatusLabel
     status_reason: str
     latest_records: tuple[NormalizedBodyRecord, ...]
@@ -89,12 +87,6 @@ def _flag_reason(records: Sequence[NormalizedBodyRecord], timing: str) -> str:
 def summarize_body_part_health(
     records: Sequence[NormalizedBodyRecord],
 ) -> BodyPartHealthSummary:
-    """Return a conservative summary of normalized records for one body part.
-
-    The input is expected to come from one profile-scoped Part 2 retrieval. This function reads only
-    source flags and mapping metadata; it does not interpret values or reference ranges.
-    """
-
     source_records = tuple(records)
     counts = dict(sorted(Counter(record.record_type for record in source_records).items()))
     dated = sorted(

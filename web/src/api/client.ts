@@ -5,18 +5,15 @@ export type Schemas = components["schemas"];
 export type Person = Schemas["PersonOut"];
 export type RecordType = Schemas["RecordType"];
 export type Field = Schemas["Field"];
-/** One reason a form was refused. With no field, it is about the whole form. */
 export type Problem = { field: string | null; message: string };
 export type Value = string | number | null;
 export type HealthRecord = Record<string, Value>;
 
 export const api = createClient<paths>({
   baseUrl: globalThis.location?.origin ?? "",
-  // Looked up per call so tests can replace it.
   fetch: (request) => globalThis.fetch(request),
 });
 
-/** A refused or failed request, in words a person can act on. */
 export class ApiError extends Error {
   readonly status: number;
   readonly problems: Problem[];
@@ -32,7 +29,6 @@ export const UNEXPLAINED = "Something went wrong. Check what was saved before yo
 const UNREACHABLE = "The app could not be reached. Check that it is still running, then try again.";
 let onLocked = () => {};
 
-/** Called whenever the server says a profile is locked, so its records leave the screen at once. */
 export function whenLocked(listener: () => void) {
   onLocked = listener;
 }
@@ -47,7 +43,6 @@ export function errorFrom(status: number, body: unknown): ApiError {
   return new ApiError(status, UNEXPLAINED);
 }
 
-/** Wait for a request and return its data, or throw an ApiError. */
 export async function send<T>(request: Promise<{ data?: T; error?: unknown; response: Response }>): Promise<T> {
   let result;
   try {
@@ -60,7 +55,6 @@ export async function send<T>(request: Promise<{ data?: T; error?: unknown; resp
   throw errorFrom(result.response.status, result.error);
 }
 
-/** Save a file the server makes. A plain link would say nothing when the server refuses. */
 export async function download(path: string): Promise<void> {
   let response: Response;
   try {
@@ -82,7 +76,6 @@ export function saveFile(name: string, content: Blob) {
   URL.revokeObjectURL(link.href);
 }
 
-/** Send a chosen file as the request body. */
 export async function upload(path: string, file: File): Promise<Schemas["Imported"]> {
   let response: Response;
   try {
