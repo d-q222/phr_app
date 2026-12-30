@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+import hmac
 from urllib.parse import urlsplit
 
 from fastapi import APIRouter, FastAPI, Request, Response
 from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 import db
@@ -19,6 +21,7 @@ from backend.schemas import NewPassword, Password, PersonIn, PersonOut
 READ_METHODS = {"GET", "HEAD", "OPTIONS"}
 # These compute an answer from the fictional records and store nothing.
 DEMO_REPORTS = ("/insights", "/chat")
+LAUNCH_HEADER = "x-phr-launch"
 DEMO_READ_ONLY = "This public demo uses fictional records and is read-only."
 
 router = APIRouter(prefix="/api")
@@ -117,6 +120,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.middleware("http")
     async def guard(request: Request, call_next):
+        sent = request.headers.get(LAUNCH_HEADER, "")
+        if settings.launch_token and not hmac.compare_digest(sent.encode(), settings.launch_token.encode()):
+            return JSONResponse({"detail": "Open this from the Family Health Record app"}, status_code=403)
         if request.method not in READ_METHODS:
             if settings.demo and not request.url.path.endswith(DEMO_REPORTS):
                 return JSONResponse({"detail": DEMO_READ_ONLY}, status_code=403)
@@ -135,4 +141,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.add_exception_handler(db.DatabaseBusyError, _answer(503, "The database is busy. Try again."))
     for part in (router, records.router, reports.router, transfer.router):
         app.include_router(part)
+    if settings.web_dir:
+        app.mount("/", StaticFiles(directory=settings.web_dir, html=True))
     return app

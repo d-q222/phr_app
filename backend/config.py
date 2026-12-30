@@ -20,6 +20,8 @@ TRUE_VALUES = {"1", "true", "yes", "on"}
 class Settings:
     demo: bool
     db_path: Path | str
+    launch_token: str | None = None  # when set, every request must carry it (backend/desktop.py)
+    web_dir: Path | None = None  # the built web client, when this server hands it out too
 
 
 def _is_public_host() -> bool:
