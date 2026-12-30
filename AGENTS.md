@@ -38,6 +38,7 @@ Keep responsibilities separated:
 - `fhir.py`: local-record/FHIR conversion and validation boundaries.
 - `insights.py`: rule-based and AI-assisted health insight generation with safety constraints.
 - `ai_chat.py`: selected-profile AI chat context, provider calls, errors, and Streamlit chat UI.
+- `ai_safety.py`: deterministic check of AI text against the records, before anyone sees it.
 - `ai_config.py`: AI provider configuration, model candidates, token/context limits, and secrets.
 - `condition_*.py`: Tracked Conditions config, services, charts and UI.
 - `backend/`: FastAPI + SQLAlchemy migration skeleton; the Streamlit app is still the running one
@@ -95,8 +96,8 @@ Do not turn `app.py` into the implementation home for new business logic.
 - Preserve historical source-flagged records; do not hide them because a newer record is unflagged.
 - Current status may prefer the latest record, but historical context must remain visible.
 - Retain the existing medical disclaimer and urgent-care escalation behavior.
-- Any new AI output path must have a rule-based or safe failure mode and must enforce the same safety
-  constraints as `insights.py` and `ai_chat.py`.
+- Any new AI output path must pass provider text through `ai_safety.review_reply` before display and
+  must have a rule-based or safe failure mode, as `insights.py` and `ai_chat.py` do.
 
 ### Open P1 safety work
 
@@ -105,14 +106,10 @@ when no items remain.
 
 Do not lose these known gaps when planning related changes:
 
-- Add medical post-validation for AI provider output before display, with a safe local/chat or
-  rule-based fallback for diagnosis, medication-change, prognosis, urgent-care, and unsupported
-  raw-lab claims. Treat this as the highest-priority open item. Beyond safety, it is the feature
-  that distinguishes this app from exporting records into a general chatbot: scoping, minimization
-  and enforced output constraints are what a user cannot reproduce by pasting their data elsewhere.
-  This work owns authoring the unsafe provider strings for all five prohibited categories as its
-  regression inputs; the demo replay path (`AI_REPLAY`) deliberately ships only safe sample text,
-  because rendering an unvalidated unsafe response would demonstrate the gap rather than the guard.
+- `ai_safety.py` checks free prose, and free prose can always be reworded: an independent review kept
+  finding unsafe sentences built only from harmless words. Known attacks are regression tests, but the
+  gap closes only when the provider returns structured choices (record ids, question kinds) that this
+  app turns into sentences itself. Do not describe the check as a guarantee.
 - Enforce locked-profile authorization at reusable context/export boundaries before adding any
   HTTP, background-job, or other non-Streamlit caller; a supplied `person_id` is not authorization.
 

@@ -2204,7 +2204,8 @@ def test_ai_chat_handles_rate_limit(monkeypatch):
         ai_chat.call_zhipu_chat([{"role": "user", "content": "Question"}])
     except ai_chat.RateLimitError as exc:
         assert "could not complete" in exc.message
-        assert "model is busy" in (exc.detail or "")
+        assert "1305" in (exc.detail or "")
+        assert "model is busy" not in (exc.detail or "")  # provider text no safety check has seen
     else:
         raise AssertionError("Expected RateLimitError")
 
@@ -2634,15 +2635,13 @@ def test_insight_empty_model_candidates_raise_config_error_not_typeerror(monkeyp
     assert "No Zhipu model" in message
 
 
-def test_http_error_parsers_tolerate_pathologically_nested_error_bodies():
-    nested = b"[" * 20_000 + b"]" * 20_000
-    for parser in (ai_chat._parse_http_error, insights._parse_http_error):
-        error = urllib.error.HTTPError(
-            "https://example.invalid", 429, "Too Many Requests", hdrs=None, fp=BytesIO(nested)
-        )
-        code, detail = parser(error)
-        assert code is None
-        assert "429" in detail
+@pytest.mark.parametrize(
+    "body",
+    [b"[" * 20_000 + b"]" * 20_000, b"You have cancer.", b'{"error": {"code": "You have cancer.", "message": "Stop metformin"}}'],
+)
+def test_http_error_details_never_carry_provider_text(body):
+    error = urllib.error.HTTPError("https://example.invalid", 429, "Too Many Requests", hdrs=None, fp=BytesIO(body))
+    assert insights.parse_http_error(error) == (None, "HTTP 429")
 
 
 def test_profile_write_busy_shows_clean_error_with_apptest(tmp_path, monkeypatch):

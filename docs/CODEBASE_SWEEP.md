@@ -508,18 +508,6 @@ Regressions: `test_zhipu_model_candidates_ignore_blank_primary`, `test_ai_chat_c
 The `Open P1` entries below are temporary: delete each entry after its fix and required regression
 tests pass.
 
-- **Open P1 — AI provider output is not medically post-validated.** Recorded during
-  the PR #3 security audit on 2026-08-01. `ai_chat._call_zhipu_chat_model` accepts any
-  nonempty provider string and `render_ai_chatbot` displays it; Health Insights likewise
-  trusts provider text after appending the disclaimer. Prompts prohibit diagnosis,
-  medication or supplement changes, prognosis, urgent-symptom home management, and
-  unsupported raw-lab interpretation, but prompts are not an enforcement boundary.
-  A future fix must validate provider output before display and use a safe failure mode:
-  a cautious local message for chat and the existing rule-based report for insights.
-  Regression tests must mock unsafe provider strings for every prohibited category,
-  require source flags for abnormal-lab claims, confirm safe output still passes, and
-  make no real provider calls. Do not weaken the existing prompts or treat a disclaimer
-  appended to unsafe content as sufficient mitigation.
 - **Open P1 — locked-profile authorization is not enforced by direct context/export
   helpers.** Recorded during the PR #3 security audit on 2026-08-01. Normal Streamlit
   routing checks `security.health_data_visible`, but direct calls to helpers such as

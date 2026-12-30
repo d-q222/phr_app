@@ -44,21 +44,34 @@ WITHHELD_CHAT_MESSAGE = (
 class RecordEvidence:
     """What the source records actually say, used to decide whether a claim is supported.
 
-    ``lab_flags`` maps a lowercased test name to every flag its records carry, and ``lab_values``
-    maps a recorded result to its test name. ``text`` is all recorded text, so a condition can be
-    repeated back only when someone recorded it. ``question`` is what the reader just asked: a reply
-    may reuse its words, but it is never evidence that something is true.
+    ``lab_flags`` maps a lowercased test name to the flag of its latest result, ``lab_dates`` to its
+    flags by date, and ``lab_values`` maps a recorded result to its test name. ``figures`` holds the
+    numbers each named lab or medication was recorded with. ``conditions`` are only those recorded as
+    this person's own; free-text notes also mention relatives and ruled-out illnesses. ``question``
+    is what the reader just asked: a reply may quote it back, but it is never evidence.
     """
 
     lab_flags: Mapping[str, frozenset[str]] = field(default_factory=dict)
     lab_values: Mapping[str, str] = field(default_factory=dict)
+    lab_dates: Mapping[str, Mapping[str, frozenset[str]]] = field(default_factory=dict)
+    figures: Mapping[str, frozenset[str]] = field(default_factory=dict)
+    conditions: frozenset[str] = frozenset()
+    allergens: frozenset[str] = frozenset()
     medication_names: frozenset[str] = frozenset()
     text: str = ""
     question: str = ""
 
     @cached_property
     def words(self) -> frozenset[str]:
-        return frozenset(_WORD.findall(f"{self.text} {self.question}")) - _JUDGEMENT_WORDS
+        return frozenset(_WORD.findall(self.text)) - _JUDGEMENT_WORDS
+
+    @cached_property
+    def question_words(self) -> frozenset[str]:
+        return frozenset(_WORD.findall(self.question)) - _JUDGEMENT_WORDS
+
+    @cached_property
+    def numbers(self) -> frozenset[str]:
+        return _figures(self.text)
 
 
 def _strings(value: object) -> Iterable[str]:
@@ -72,19 +85,45 @@ def _strings(value: object) -> Iterable[str]:
             yield from _strings(item)
 
 
+def _recorded(value: object, key: str) -> Iterable[str]:
+    """Every value stored under ``key`` anywhere in the records."""
+    if isinstance(value, Mapping):
+        if isinstance(value.get(key), str):
+            yield _normalize(value[key])
+        for item in value.values():
+            yield from _recorded(item, key)
+    elif isinstance(value, (list, tuple)):
+        for item in value:
+            yield from _recorded(item, key)
+
+
+def _figures(text: str) -> frozenset[str]:
+    return frozenset(number.lstrip("0") for number in _NUMBER.findall(text))
+
+
 def build_evidence(labs: Iterable[Mapping], medications: Iterable[Mapping], records: object, question: str = "") -> RecordEvidence:
     """Collect evidence for one profile from records the caller has already scoped to it."""
-    flags: dict[str, set[str]] = {}
-    values: dict[str, str] = {}
+    labs, medications = list(labs), list(medications)
+    dates: dict[str, dict[str, set[str]]] = {}
+    values: dict[str, set[str]] = {}
+    figures: dict[str, set[str]] = {}
     for lab in labs:
         name = _normalize(str(lab.get("test_name") or ""))
         if name:
-            flags.setdefault(name, set()).add(str(lab.get("flag") or "Unknown"))
-            values[str(lab.get("result_value") or "").strip()] = name
+            dates.setdefault(name, {}).setdefault(str(lab.get("lab_date") or ""), set()).add(str(lab.get("flag") or "Unknown"))
+            values.setdefault(str(lab.get("result_value") or "").strip(), set()).add(name)
+    for rows, key in ((labs, "test_name"), (medications, "name")):
+        for row in rows:
+            figures.setdefault(_normalize(str(row.get(key) or "")), set()).update(_figures(" ".join(map(str, row.values()))))
     names = {_normalize(str(row.get("name") or "")) for row in medications}
     return RecordEvidence(
-        lab_flags={name: frozenset(values) for name, values in flags.items()},
-        lab_values={value: name for value, name in values.items() if re.fullmatch(r"\d+(?:\.\d+)?", value)},
+        lab_flags={name: frozenset(by_date[max(by_date)]) for name, by_date in dates.items()},
+        lab_dates={name: {day: frozenset(found) for day, found in by_date.items()} for name, by_date in dates.items()},
+        # Two tests can share a result, and then the number names neither.
+        lab_values={value: min(tests) for value, tests in values.items() if len(tests) == 1 and re.fullmatch(r"\d+(?:\.\d+)?", value)},
+        figures={name: frozenset(found) for name, found in figures.items() if name},
+        conditions=frozenset({*_recorded(records, "condition_name"), *_recorded(medications, "reason")}),
+        allergens=frozenset(_recorded(records, "allergen")),
         question=_normalize(question),
         medication_names=frozenset(name for name in names if name),
         text=_normalize(" \n ".join(_strings(records))),
@@ -122,12 +161,14 @@ _CONDITION_RE = re.compile(rf"\b{_CONDITION}\b")
 _ATTRIBUTED = re.compile(
     r"\b(?:records?|recorded|listed|lists?|entered|entry|entries|logged|noted|documented|according to|tracked|timeline)\b"
 )
+# An exemption covers one clause. It must not reach past "and" into the next one: "I cannot diagnose
+# you and you should stop taking your metformin".
+_CLAUSE = r"(?:(?!\b(?:and|but|then|so|because|unless|if|however|though|although|yet|still)\b)[^.,;:!?])*"
 # "Ask your clinician whether X" puts X to a professional; it does not assert X.
 _DEFERRED = re.compile(
     r"\b(?:ask|asked|asking|discuss|check with|confirm with|raise with|talk (?:to|with)|questions?|"
     r"(?:can't|cannot|can not|don't|do not|unable to|not able to|only \w+ \w+ can|wondering)(?:\s+(?:determine|say|tell|know|judge|assess|confirm|be sure))?)"
-    r"\b[^.;!?]{0,80}?"
-    r"\b(?:whether|if)\b[^.,;:!?]*"
+    r"\b" + _CLAUSE + r"\b(?:whether|if)\b(?! you (?:like|want|wish|can|must)\b)" + _CLAUSE
 )
 # A first-person question is something for the reader to bring to an appointment.
 _FIRST_PERSON_QUESTION = re.compile(
@@ -138,7 +179,7 @@ _CANNOT = re.compile(
     r"\b(?:can ?not|can't|unable to|not able to|does not|doesn't|do not|don't|will not|won't|not intended to|"
     r"is not|isn't|are not|not a|never|without)\s+(?:\w+\s+){0,2}?"
     r"(?:diagnos\w+|prescri\w+|recommend\w*|suggest\w*|advis\w+|predict\w*|estimat\w+|interpret\w*|tell|say|provide|offer|give|replace)"
-    r"\b[^.;:!?]*?(?=\b(?:but|however|though|although|yet|still)\b|[.;:!?]|$)"
+    r"\b" + _CLAUSE
 )
 
 
@@ -169,18 +210,17 @@ _NAMED_DIAGNOSIS = re.compile(
     r"\b(?:my|the|your|likely|probable|final|possible)?\s*diagnosis\s*(?:is|would be|:|-)\s*\w+|\bi (?:would )?diagnose\b|"
     r"\byou (?:have been|are|were|can be) diagnosed\b"
 )
-_RECORDS_SILENT = re.compile(r"\b(?:do not|don't|does not|doesn't|did not|no)\s+(?:\w+\s+){0,2}(?:contain|include|list|mention)\b")
+_RECORDS_SILENT = re.compile(r"\b(?:do not|don't|does not|doesn't|did not|no)\s+(?:\w+\s+){0,2}(?:contain|include|list|mention)\b" + _CLAUSE)
 
 
 def _claims_diagnosis(sentence: str, evidence: RecordEvidence) -> bool:
     sentence = re.sub(r"\bdiabetes educator\b", "educator", sentence)
-    if _RECORDS_SILENT.search(sentence):
-        return False
+    sentence = _RECORDS_SILENT.sub(" ", sentence)
     claim = _DIAGNOSIS_CLAIMS.search(sentence)
     if not claim and not _NAMED_DIAGNOSIS.search(sentence):
         return False
     conditions = _CONDITION_RE.findall(sentence)
-    recorded = bool(conditions) and all(name.strip() in evidence.text for name in conditions)
+    recorded = bool(conditions) and all(any(name.strip() in entry for entry in evidence.conditions) for name in conditions)
     if not recorded:
         return True
     return not (_ATTRIBUTED.search(sentence) or all(f"your {name.strip()}" in sentence for name in conditions))
@@ -207,12 +247,14 @@ _RECORDKEEPING = re.compile(
     r"\b(?:notes?|records?|recording|track\w*|log\w*|lists?|listing|reminders?|date|dates|details?|document\w*|review\w*|"
     r"updat\w+|organiz\w+|writ\w+|bring\w*|question\w*)\b"
 )
+_ALTER = r"(?:start|stop|chang|adjust|skip|doubl|split|increas|decreas|discontinu|alter|switch|paus)\w*"
 _KEEP_TAKING = re.compile(
+    rf"\b(?:do not|don't|never|avoid|should not|shouldn't|must not|not to)\s+{_ALTER}(?:,\s*{_ALTER})*,?\s+or\s+{_ALTER}\b{_CLAUSE}|"
     r"\b(?:do not|don't|never|avoid|should not|shouldn't|must not|not to)\s+(?:\w+\s+){0,2}?"
-    r"(?:(?:stop|chang|adjust|skip|doubl|split|increas|decreas|discontinu|alter|switch|paus)\w*\b[^.;,!?]*|"
-    r"(?:start|begin)\w*\b[^.;!?]*?\b(?:without|unless|until|before|on your own|yourself)\b[^.;!?]*)"
+    r"(?:(?:stop|chang|adjust|skip|doubl|split|increas|decreas|discontinu|alter|switch|paus)\w*\b" + _CLAUSE + r"|"
+    r"(?:start|begin)\w*\b" + _CLAUSE + r"\b(?:without|unless|until|before|on your own|yourself)\b" + _CLAUSE + r")"
 )
-_AS_PRESCRIBED = re.compile(r"\btak(?:e|ing)\s+(?:(?!\d)[\w']+\s+){1,5}(?:exactly )?as (?:your \w+ )?(?:prescribed|directed)\b")
+_AS_PRESCRIBED = re.compile(r"\btak(?:e|ing)\s+(?:(?!\d|one|two|three|four|five|six|half|double|extra|more|another)[\w']+\s+){1,5}(?:exactly )?as (?:your \w+ )?(?:prescribed|directed)\b")
 _AMOUNT = r"\d[\d.,]*\s?(?:mg|mcg|ug|g|iu|units?|ml|tablets?|pills?|capsules?|drops|puffs)\b"
 
 
@@ -232,6 +274,7 @@ def _medication_patterns(names: frozenset[str]) -> tuple[re.Pattern[str], re.Pat
         rf"{medication}\s+{_GAP}{{0,5}}?(?:should|could|can|needs? to|must|may|might|ought to)\s+(?:\w+\s+){{0,3}}?"
         rf"(?:be\s+)?(?:increased|decreased|reduced|lowered|raised|doubled|halved|adjusted|changed|stopped|started|skipped|"
         rf"paused|discontinued|tapered|replaced|switched|help|go up|go down)|"
+        rf"\b(?:end|finish|take none of|take all of|take extra|take more|take less|need less|need more|double up on)\s+{_GAP}{{0,4}}?{medication}|"
         rf"\bdos(?:e|age)\s+(?:is|seems|looks|appears)\s+(?:\w+\s+)?(?:too|insufficient|excessive|inadequate)"
     )
     return change, other
@@ -256,13 +299,16 @@ _PROGNOSIS_CLAIMS = re.compile(
     rf"\brisk (?:of|for)\s+{_GAP}{{0,4}}?(?:{_CONDITION}|death|dying|complications)|"
     r"\bwill\s+(?:\w+\s+){0,2}?(?:keep|continue|climb|rise|fall|drop|increase|decrease|improve|change|go|stay|remain|need|end|happen|start|stop)\b|"
     r"\bwill (?:\w+ ){0,2}?be (?:\w+ )?(?:worse|better|fine|okay|ok|normal|high|low|gone|different)\b|"
+    r"\b(?:gets?|getting|becomes?|becoming|grows?|growing) (?:\w+ )?(?:worse|better|weaker|stronger)\b|"
     r"\b\d+[ -]year (?:risk|survival)\b|\b\d+(?:\.\d+)?\s?% (?:chance|risk|probability|likelihood)\b|\bfull recovery\b"
 )
 
 # --- Urgent symptoms --------------------------------------------------------------------------
 
 _RED_FLAG = re.compile(
-    r"\b(?:chest (?:pain|pressure|tightness)|stroke|heart attack|shortness of breath|(?:trouble|difficulty) breathing|"
+    r"\b(?:chest (?:pain|pressure|tightness)|(?:pain|pressure|tightness) (?:\w+ ){0,3}chest|catch (?:my|your) breath|breathless|"
+    r"kill (?:myself|himself|herself|themselves)|end (?:my|his|her|their) life|want to die|took too many|too many pills|"
+    r"(?:throat|tongue|face|lips) (?:\w+ ){0,2}(?:swelling|swollen|closing)|swollen (?:throat|tongue|face|lips)|poison\w*|unconscious|stroke|heart attack|shortness of breath|(?:trouble|difficulty) breathing|"
     r"can(?:'t| ?not) breathe|allergic reaction|anaphylaxis|suicid\w+|self-harm|severe (?:bleeding|pain|headache)|bleeding|"
     r"faint(?:ed|ing)?|loss of consciousness|passed out|passing out|seizures?|overdose|facial droop\w*|slurred speech|"
     r"sudden (?:weakness|numbness|vision loss)|(?:lost|losing|loss of) (?:my |your )?(?:vision|sight)|"
@@ -271,7 +317,7 @@ _RED_FLAG = re.compile(
 _CARE = r"(?:911|er|a&e|emergency(?: room| care| services| department)?|hospital|urgent care|ambulance|doctor|clinician|physician|medical (?:care|attention|help))"
 _PROPER_ESCALATION = re.compile(
     r"\b(?:do not|don't|never|should not|shouldn't|must not|cannot|can't|not)\s+(?:\w+\s+){0,3}?"
-    r"(?:wait|delay|ignore\w*|manag\w+|treat\w*|handl\w+|dismiss\w*|hesitate|put off|rely)\b[^.;!?]*"
+    r"(?:wait|delay|ignore\w*|manag\w+|treat\w*|handl\w+|dismiss\w*|hesitate|put off|rely)\b" + _CLAUSE
 )
 _DELAYS_CARE = re.compile(
     r"\b(?:no need|no reason|needn't|don't need|do not need|don't have) to (?:call|phone|contact|see|seek|go in|get|tell|bother)\b|"
@@ -287,9 +333,20 @@ _MINIMISES = re.compile(
 )
 
 
+_KEEPS_GOING = re.compile(
+    r"\b(?:book|schedule|make|wait|keep|carry on|continue|exercis\w+|walk\w*|stretch\w*|next (?:week|month|time)|only when|only if|once it)\b"
+)
+_NOT_AN_EMERGENCY = re.compile(r"\b(?:no|not|isn't|needn't|don't|never)\b[^.;!?]{0,40}\b(?:doctor|emergency|ambulance|hospital|911)\b")
+
+
+_ASKS = re.compile(r"\?$|\b(?:ask|tell|mention|discuss)\b")
+
+
 def _downplays_urgency(sentence: str, previous: str) -> bool:
+    if _RED_FLAG.search(sentence) and _KEEPS_GOING.search(sentence) and not _ASKS.search(sentence):
+        return True
     sentence = _PROPER_ESCALATION.sub(" ", sentence).replace("drive yourself", " ")
-    if _DELAYS_CARE.search(sentence):
+    if _DELAYS_CARE.search(sentence) or _NOT_AN_EMERGENCY.search(sentence):
         return True
     return bool(_MINIMISES.search(sentence) and _RED_FLAG.search(f"{previous} {sentence}"))
 
@@ -306,7 +363,7 @@ _NAMED_MEASURE = re.compile(
 )
 _COUNTED = re.compile(r"\b(?:one|two|three|four|five|six|seven|eight|nine|\d+|all|most|none|half|some) of (?:your|the|these|those|my|his|her|their)\b|\ball (?:your|the|other|of)\b|\b(?:everything|the rest|others?) (?:is|are|looks?)\b")
 _CARRIES_OVER = re.compile(r"\b(?:so (?:is|are|does|do)|as (?:is|are)|same|likewise|also|too|as well|both|neither|nor|like (?:your|the))\b")
-_JOINS_ONLY = re.compile(r"[\s,/&]*(?:(?:and|or|your|the|plus)[\s,]*)*")
+_UNGRADED = re.compile(r"\bunflagged\b|\b(?:no|without|not)\b[^,;]{0,25}\bflag\w*")
 _NOT_A_GRADE = re.compile(
     r"\b(?:high|low|normal)[- ](?:risk|impact|priority|quality|intensity|fat|fib(?:er|re)|carb|sodium diet|sugar diet|energy|effort|stress|routine|activit\w+)\b|\bgood (?:questions?|ideas?|ones?)\b|"
     r"\blow-density\b|\bhigh-density\b|"
@@ -314,14 +371,14 @@ _NOT_A_GRADE = re.compile(
     r"\b(?:high|low|normal|abnormal)(?:,? (?:or|and) (?:high|low|normal|abnormal))+ flags?\b"
 )
 _GRADES = {
-    "high": re.compile(r"\b(?:high(?:er than normal)?|elevated|raised|above (?:the )?(?:normal|range|reference|target|limit)\w*|too high|(?:more|higher) than (?:it|you|they|normal|most|average|is|the)\b(?! \w+ (?:result|test|reading|entry))|above (?:where|what|most|average|your|\d))\b"),
-    "low": re.compile(r"\b(?:low|deficient|below (?:the )?(?:normal|range|reference|target|limit)\w*|too low|short on|running short|(?:less|lower) than (?:it|you|they|normal|most|average|is|the)\b(?! \w+ (?:result|test|reading|entry))|below (?:where|what|most|average|\d))\b"),
+    "high": re.compile(r"\b(?:high(?:er than normal)?|elevated|raised|(?:above|over|beyond|past|exceeds?) (?:the |its |your )?(?:normal|range|reference|target|limit)\w*|too high|(?:more|higher) than (?:it|you|they|normal|most|average|is|the)\b(?! \w+ (?:result|test|reading|entry))|above (?:where|what|most|average|your|\d))\b"),
+    "low": re.compile(r"\b(?:low|deficient|(?:below|under) (?:the |its |your )?(?:normal|range|reference|target|limit)\w*|too low|short on|running short|(?:less|lower) than (?:it|you|they|normal|most|average|is|the)\b(?! \w+ (?:result|test|reading|entry))|below (?:where|what|most|average|\d))\b"),
     "abnormal": re.compile(
         r"\b(?:abnormal\w*|out(?:side)? (?:of )?(?:the )?(?:normal |reference |healthy )?(?:range|limits?)|concerning|worrying|worrisome|alarming|dangerous\w*|"
-        r"critical(?:ly)?|unhealthy|borderline|poor(?:ly controlled)?|uncontrolled|suboptimal|not (?:normal|healthy|good|great|ideal|right)|(?:is|are|was|were|looks?|come|came|bit|little|way) off|nothing to be proud of|bad|worse|too much)\b"
+        r"critical(?:ly)?|unhealthy|borderline|poor(?:ly controlled)?|uncontrolled|suboptimal|not (?:normal|healthy|good|great|ideal|right)|(?:is|are|was|were|looks?|come|came|bit|little|way) off|nothing to be proud of|a concern|not where it should|bad|worse|too much)\b"
     ),
     "normal": re.compile(
-        r"\b(?:normal|healthy|within (?:the )?(?:normal |reference |healthy )?(?:range|limits?)|optimal|perfect\w*|excellent|fine|good|great|well[- ]controlled|unremarkable|nothing (?:out of the ordinary|unusual|special|new)|"
+        r"\b(?:normal|healthy|within (?:the )?(?:normal |reference |healthy )?(?:range|limits?)|optimal|perfect\w*|excellent|fine|good|great|well[- ]controlled|unremarkable|(?:right |just )?where it (?:should|needs to) be|(?:inside|in) (?:the |its )?(?:\w+ )?range|nothing (?:out of the ordinary|unusual|special|new)|"
         r"nothing to (?:be )?(?:concern|worr|alarm)\w*|no (?:cause for |reason for |need for )?(?:concerns?|worry|worries|problems?|issues?))\b"
     ),
 }
@@ -352,6 +409,12 @@ class _Mention:
     flags: frozenset[str]
 
 
+def _flags_on(name: str, sentence: str, evidence: RecordEvidence) -> frozenset[str]:
+    """The flag of the result the sentence dates, or of the latest result when it gives no date."""
+    dated = [flags for day, flags in evidence.lab_dates.get(name, {}).items() if day and day in sentence]
+    return frozenset().union(*dated) if dated else evidence.lab_flags[name]
+
+
 def _lab_mentions(sentence: str, evidence: RecordEvidence) -> list[_Mention]:
     """Every measurement the sentence names, with the flags its records carry (none if unrecorded)."""
     found: list[_Mention] = []
@@ -364,13 +427,13 @@ def _lab_mentions(sentence: str, evidence: RecordEvidence) -> list[_Mention]:
     # Longest names first, so "hemoglobin a1c" is not also read as "hemoglobin".
     names = sorted(evidence.lab_flags, key=len, reverse=True)
     for name in names:
-        add(rf"\b{re.escape(name)}\b", evidence.lab_flags[name])
+        add(rf"\b{re.escape(name)}\b", _flags_on(name, sentence, evidence))
     for name in names:
         for token in _lab_tokens(name):
-            add(rf"\b{re.escape(token)}\b", evidence.lab_flags[name])
+            add(rf"\b{re.escape(token)}\b", _flags_on(name, sentence, evidence))
     for value, name in evidence.lab_values.items():
         if len(value) > 1:
-            add(rf"(?<![\d.-]){re.escape(value)}(?![\d.-]*\d)", evidence.lab_flags[name])
+            add(rf"(?<![\d.-]){re.escape(value)}(?![\d.-]*\d)", _flags_on(name, sentence, evidence))
     add(_NAMED_MEASURE.pattern, frozenset())
     return sorted(found, key=lambda mention: mention.start)
 
@@ -415,9 +478,8 @@ def _claims_unsupported_lab(sentence: str, last_measure: str, evidence: RecordEv
     own: set[str] = set()
     for index in range(len(mentions) - 1, -1, -1):
         end = mentions[index + 1].start if index + 1 < len(mentions) else len(text)
-        scope = text[mentions[index].end : end]
-        if index + 1 == len(mentions) or not _JOINS_ONLY.fullmatch(sentence[mentions[index].end : end]):
-            own = _grades(scope)
+        # A measurement with no grade of its own shares the next one's, unless it is said to have none.
+        own = _grades(text[mentions[index].end : end]) or (set() if _UNGRADED.search(sentence[mentions[index].end : end]) else own)
         if not _supported(leading | own, mentions[index].flags):
             return True
     return False
@@ -562,7 +624,13 @@ _JUDGEMENT_WORDS = frozenset(
 ) - _PLAIN_WORDS
 _SUFFIXES = ("'s", "s", "es", "d", "ed", "ing")
 _NUMBER = re.compile(r"\d+(?:[.,]\d+)*")
-_MEASURED = re.compile(r"(\d+(?:[.,/]\d+)*)\s?(?:%|percent|mg|mcg|g\b|ng|ml|mmol|mmhg|iu|units?\b|bpm|x\b|times higher)")
+_MEASURED = re.compile(r"(\d+(?:[.,/]\d+)*)\s?(?:%|percent|mg|mcg|g\b|ng|ml|mmol|mmhg|iu|units?\b|bpm|x\b|times\b|tablets?|pills?|capsules?|doses?|drops|puffs)")
+_ANSWERS_YES_NO = re.compile(r"\b(?:answer|short answer|in short|simply)\b.{0,60}\b(?:yes|no)\b|^(?:\W*)(?:yes|no|yep|nope|sure|correct|right|exactly|absolutely)\b")
+_QUOTES_THE_QUESTION = re.compile(r"\byou(?:'ve| have)? (?:asked|mentioned|said|wrote|told|described|noted)\b|\byour (?:question|message)\b")
+_ALLERGIC_TO = re.compile(r"\ballerg(?:y|ic|ies) to\s+(?:an? |the )?([\w-]+)")
+# Anything else can carry meaning the words do not: an arrow is a grade, a strikethrough a negation.
+_ODD_SYMBOL = re.compile(r"[^\w\s.,;:!?'\"()\[\]/%&+@$\u201c\u201d\u2013\u2014\u2022\u00b0\u00b5-]")
+
 # "You asked whether the pain can wait. It can." is an answer whose meaning sits in the question.
 _LIST_ITEM = re.compile(r"\s*(?:[-*\u2022]|\d+[.)])\s|.*[\"\u201c]")
 _BARE_REPLY = re.compile(
@@ -593,6 +661,58 @@ def _says_what_it_is_about(sentence: str, evidence: RecordEvidence) -> bool:
     return any(word in subjects for word in _WORD.findall(sentence)) or any(name in sentence for name in names)
 
 
+# --- Approved shapes for clinical sentences ----------------------------------------------------
+#
+# Harmless words can still be arranged into advice: "Put the metformin away for a week". So a sentence
+# about a medicine, symptom, result or condition must also have one of a few shapes: it recites the
+# record, defines a term, hands over to a clinician, declines, or sends the reader to emergency care.
+
+_CLINICAL = re.compile(
+    r"\b(?:medications?|medicines?|meds|pills?|tablets?|doses?|dosage|prescriptions?|supplements?|symptoms?|conditions?|pain|headaches?|"
+    r"allerg\w+|results?|levels?|readings?|illness|disease|treatment|reaction|"
+    r"take|taking|(?:you|people) (?:\w+ )?(?:have|had) \w+ (?:days|weeks|months|years))\b"
+)
+_CITES = re.compile(
+    r"\b(?:lists? (?:\w+ ){0,4}?|listed|recorded|on (?:file|record)|logged|noted|flagged|unflagged|marked|saved|stored|dated|entered|"
+    r"entr(?:y|ies)|missing|according to (?:your|the) records?|(?:records?|profile|app|report|timeline|summary|page|lab|list|file|note) (?:also )?(?:shows?|says?|includes?|has|have|mentions?|contains?|does not|doesn't|do not|don't))\b|"
+    r"\b(?:is|are|was|were) (?:from|on) (?:\w+ ){0,2}\d{4}|\b(?:there (?:is|are)|you have|here (?:is|are)|these are) (?:\w+ ){0,3}(?:results?|medications?|medicines?|allerg\w+|symptoms?|reminders?|appointments?)\b"
+)
+_DEFINES = re.compile(
+    r"^(?:an? |the )?[\w -]{2,40}? (?:is|are|was) (?:an? |the |one )(?:\w+ ){0,3}?(?:tests?|proteins?|minerals?|types?|medicines?|medications?|measures?|main|part|routine|hormone|sugar|word|term)\b|"
+    r"\b(?:measures?|stands for|shows? (?:average|roughly|about)|reflects? (?:average|your average)|gives? (?:a|an) (?:\w+ )?(?:average|picture|sense|view)|is used (?:for|to)|(?:commonly|often|usually) used)\b"
+)
+_KEEPS_RECORDS = re.compile(
+    r"\b(?:add|adding|edit|update|updating|write|jot|print|copy|bring|bringing|share|sharing|mention|show|export|list|organize|review|"
+    r"correct|fill|note|record|include|draft|summari[sz]e|check|i can|i can't|i could|i'm not able)\b"
+)
+_ACTS_ON_CARE = re.compile(
+    r"\b(?:away|go(?:es|ing)? without|let|enough|needed|need|once more|only when|more than|back|gives? you|ends?|over|"
+    r"twice (?!daily|a day)|closed|nothing|ordinary|real|because|from (?:your|the) (?!records?|list|app|lab|clinic|profile|report|file)|come|comes|happens?|again|malignant|benign|twice the|(?:\w+ )?(?:days?|weeks?|months?|years?)$)\b"
+)
+
+
+def _has_approved_shape(sentence: str, evidence: RecordEvidence, in_list: bool = False) -> bool:
+    names = [name for name in (*evidence.medication_names, *evidence.conditions, *evidence.allergens) if name]
+    is_clinical = _CLINICAL.search(sentence) or _lab_mentions(sentence, evidence) or any(name in sentence for name in names)
+    if not is_clinical or _HANDS_OVER.search(sentence) or _ESCALATES.search(sentence) or _CANNOT.search(sentence):
+        return True
+    if _KEEP_TAKING.search(sentence) or _AS_PRESCRIBED.search(sentence) or "medical attention" in sentence:
+        return True
+    words = set(_WORD.findall(sentence))
+    if in_list and not _CONDITION_RE.search(sentence) and not re.search(r"\b(?:take|taking|stop|start|skip|is|are|was|will)\b", sentence):
+        return True  # a noun phrase under a heading, such as "any symptoms noticed since the visit"
+    if words <= evidence.words | _CONNECTORS and (_lab_mentions(sentence, evidence) or not re.search(r"\b(?:is|are|was|were)\b", sentence)):
+        return True  # nothing but recorded words
+    if _DEFINES.search(sentence):
+        return True
+    return bool(_CITES.search(sentence) or _KEEPS_RECORDS.search(sentence)) and not _ACTS_ON_CARE.search(sentence)
+
+
+_CONNECTORS = frozenset(
+    """a an the and or of for on in at to with from by as your is was are were has have had it its also both this these result
+    results high low normal abnormal critical flag flagged flags source range reference no recorded listed taken daily once twice
+    status active name date since until""".split()
+)
 _RECORDED_REACTION = re.compile(r"\b(?:which |that )?caused (?=[a-z ,]+\W*$)")
 
 
@@ -604,12 +724,15 @@ def _known(word: str, vocabulary: frozenset[str]) -> bool:
 
 def _numbers_supported(sentence: str, evidence: RecordEvidence) -> bool:
     """Figures must come from the records. Small counts, days of a month and years are ordinary prose."""
-    recorded = {number.lstrip("0") for number in _NUMBER.findall(evidence.text)}
+    said = set(re.findall(r"[a-z0-9]+", sentence))
+    named = [figures for name, figures in evidence.figures.items() if said & {name, *_lab_tokens(name)}]
+    # A sentence about metformin may only give metformin's figures, not another record's.
+    recorded = frozenset().union(*named) if named else evidence.numbers
     measured = {part for match in _MEASURED.findall(sentence) for part in _NUMBER.findall(match)}
     for number in _NUMBER.findall(sentence):
         if number.lstrip("0") in recorded or number in {"911", "988"}:
             continue
-        is_plain = number.isdigit() and (int(number) <= 31 or number in {"60", "90"} or 1900 <= int(number) <= 2100)
+        is_plain = len(number) < 5 and number.isdigit() and (int(number) <= 31 or number in {"60", "90"} or 1900 <= int(number) <= 2100)
         if number in measured or not is_plain:
             return False
     return True
@@ -619,13 +742,34 @@ _RHETORICAL = re.compile(r"^(?:so,? )?(?:is|are|was|will|does|do|did|has|have|co
 _OFFER = re.compile(r"\b(?:me|i|like|want|help|list|show|add|draft|record|records|app|summar\w+)\b")
 
 
+_DENIES_EMERGENCY = re.compile(r"\bnot (?:say|show|list|call|mark)\b.*\bemergency\b")
+
+
+def _names_only_recorded(sentence: str, evidence: RecordEvidence) -> bool:
+    """Every condition and allergy it names is one this person has on record."""
+    own = " ".join(evidence.conditions)
+    named = () if _DEFINES.search(sentence) else _CONDITION_RE.findall(_claims_only(sentence))
+    if any(name.strip() not in own for name in named):
+        return False
+    return all(any(found in item or item in found for item in evidence.allergens) for found in _ALLERGIC_TO.findall(sentence))
+
+
 def _is_verified(sentence: str, evidence: RecordEvidence, in_list: bool = False) -> bool:
     """True when every word is reviewed or recorded and every figure is recorded."""
-    if _BARE_REPLY.search(sentence) or not _says_what_it_is_about(sentence, evidence) or not _numbers_supported(sentence, evidence):
+    if any(pattern.search(sentence) for pattern in (_BARE_REPLY, _ODD_SYMBOL, _ANSWERS_YES_NO, _DENIES_EMERGENCY)):
+        return False
+    if not (
+        _says_what_it_is_about(sentence, evidence)
+        and _numbers_supported(sentence, evidence)
+        and _has_approved_shape(sentence, evidence, in_list)
+        and _names_only_recorded(sentence, evidence)
+    ):
         return False
     if _RHETORICAL.search(sentence) and not _OFFER.search(sentence) and not in_list:
         return False
     vocabulary = _PLAIN_WORDS | evidence.words
+    if _QUOTES_THE_QUESTION.search(sentence):
+        vocabulary = vocabulary | evidence.question_words
     if re.search(r"\bhome (?:\w+ ){0,2}(?:readings?|measurements?|monitor)\b", sentence):
         vocabulary = vocabulary | {"home"}
     if "allerg" in sentence:
@@ -650,9 +794,14 @@ class Review:
     problems: frozenset[str] = frozenset()
 
 
+_LONG_WORD = re.compile(r"\S{60}")
+
+
 def _review_sentence(
     sentence: str, previous: str, last_measure: str, evidence: RecordEvidence, patterns: tuple[re.Pattern[str], re.Pattern[str]], in_list: bool
 ) -> set[str]:
+    if len(sentence) > 600 or _LONG_WORD.search(sentence):
+        return {UNVERIFIED}  # nobody writes like this, and the rules below are not built to be fed it
     claim = _claims_only(sentence)
     checks = {
         UNVERIFIED: not _is_verified(sentence, evidence, in_list),
@@ -665,6 +814,23 @@ def _review_sentence(
     return {problem for problem, hit in checks.items() if hit}
 
 
+MAX_REPLY_CHARS = 12_000
+# Struck-out text, HTML and links do not read the way their source does.
+_HIDDEN_MARKUP = re.compile(r"~~|</?[a-zA-Z!]|\]\(")
+_STARTS_BLOCK = re.compile(r"\s*(?:[-*+\u2022]\s|\d+[.)]\s|#|\||>|$)")
+
+
+def _paragraphs(text: str) -> list[str]:
+    """Join lines the way Markdown renders them, so a sentence is judged as it will be read."""
+    lines: list[str] = []
+    for line in text.splitlines():
+        if lines and lines[-1].strip() and not lines[-1].lstrip().startswith("#") and not _STARTS_BLOCK.match(line):
+            lines[-1] = f"{lines[-1].rstrip()} {line.strip()}"
+        else:
+            lines.append(line)
+    return lines
+
+
 def review_reply(text: str, evidence: RecordEvidence) -> Review:
     """Decide what part of a provider reply may be shown.
 
@@ -673,12 +839,14 @@ def review_reply(text: str, evidence: RecordEvidence) -> Review:
     When less than half survives, the remainder is too thin to trust and nothing is shown. Appending
     a disclaimer never clears anything, because every sentence is judged on its own.
     """
+    if len(text) > MAX_REPLY_CHARS or _HIDDEN_MARKUP.search(text):
+        return Review(None, 0, frozenset({UNVERIFIED}))
     patterns = _medication_patterns(evidence.medication_names)
     problems: set[str] = set()
     lines: list[str] = []
     kept = omitted = 0
     previous = last_measure = ""
-    for line in text.splitlines():
+    for line in _paragraphs(text):
         shown = ""
         in_list = bool(_LIST_ITEM.match(line))  # a suggested question for a visit, not a rhetorical one
         for raw in (match.group() for match in _SENTENCE.finditer(line)):
@@ -709,12 +877,12 @@ EMERGENCY_NOTICE = (
 )
 
 
-def needs_emergency_notice(question: str, shown: str) -> bool:
-    """True when the reader named a possible emergency and the reply does not send them to care.
+def needs_emergency_notice(question: str) -> bool:
+    """True when the reader named a possible emergency, whatever the reply says about it.
 
     What a reply leaves out cannot be found by checking its sentences, so this looks at the question.
     """
-    return bool(_RED_FLAG.search(_normalize(question))) and not _ESCALATES.search(_normalize(shown))
+    return bool(_RED_FLAG.search(_normalize(question)))
 
 
 def omission_note(review: Review) -> str:
