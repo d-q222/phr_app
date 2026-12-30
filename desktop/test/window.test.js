@@ -1,10 +1,13 @@
 // Drives the real window over the real server, with an empty record file in a temporary folder.
+// Set PHR_PACKAGED_APP to the program inside a built app to test that instead of this checkout.
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, before, test } from "node:test";
 import { _electron } from "playwright-core";
+
+const PACKAGED = process.env.PHR_PACKAGED_APP;
 
 let folder;
 let app;
@@ -13,7 +16,8 @@ let page;
 before(async () => {
   folder = await mkdtemp(path.join(tmpdir(), "phr-desktop-"));
   app = await _electron.launch({
-    args: [path.join(import.meta.dirname, ".."), `--user-data-dir=${path.join(folder, "electron")}`, ...(process.env.CI ? ["--no-sandbox"] : [])],
+    executablePath: PACKAGED,
+    args: [...(PACKAGED ? [] : [path.join(import.meta.dirname, "..")]), `--user-data-dir=${path.join(folder, "electron")}`, ...(process.env.CI ? ["--no-sandbox"] : [])],
     env: { ...process.env, PHR_DB_PATH: path.join(folder, "phr.db") },
   });
   page = await app.firstWindow();

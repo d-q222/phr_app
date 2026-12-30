@@ -16,6 +16,20 @@ let server;
 let origin;
 let quitting = false;
 
+/** The program to run and where: the bundled server in the built app, or Python in a checkout. */
+function serverCommand() {
+  if (app.isPackaged) {
+    const parts = process.resourcesPath;
+    return {
+      program: path.join(parts, "phr-server", "phr-server"),
+      args: [],
+      cwd: parts,
+      env: { PHR_DB_PATH: path.join(app.getPath("userData"), "phr.db"), PHR_WEB_DIR: path.join(parts, "dist"), ...process.env },
+    };
+  }
+  return { program: pythonPath(), args: ["-m", "backend.desktop"], cwd: ROOT, env: process.env };
+}
+
 function pythonPath() {
   // A git worktree lives in .claude/worktrees/<name> and shares the main checkout's environment.
   const places = [process.env.PHR_PYTHON, path.join(ROOT, ".venv/bin/python"), path.join(ROOT, "../../../.venv/bin/python")];
@@ -27,7 +41,8 @@ function pythonPath() {
 /** Start the server and resolve with its port. */
 function startServer(token) {
   return new Promise((resolve, reject) => {
-    server = spawn(pythonPath(), ["-m", "backend.desktop"], { cwd: ROOT, stdio: ["pipe", "pipe", "pipe"] });
+    const { program, args, cwd, env } = serverCommand();
+    server = spawn(program, args, { cwd, env, stdio: ["pipe", "pipe", "pipe"] });
     let errors = "";
     const timer = setTimeout(() => reject(new Error("The records did not open in time.")), START_LIMIT_MS);
     server.stderr.on("data", (text) => (errors = (errors + text).slice(-MOST_ERROR_TEXT)));

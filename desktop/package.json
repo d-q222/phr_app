@@ -7,9 +7,11 @@
   "main": "main.js",
   "scripts": {
     "start": "npm run build --prefix ../web && electron .",
+    "package": "./package.sh",
     "test": "node --test test/*.test.js"
   },
   "devDependencies": {
+    "@electron/packager": "^20.3.1",
     "electron": "^45.8.3",
     "playwright-core": "^1.66.1"
   }

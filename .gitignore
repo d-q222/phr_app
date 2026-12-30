@@ -11,3 +11,4 @@ node_modules/
 web/dist/
 .vercel/
 .env*
+desktop/build/
