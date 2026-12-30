@@ -297,7 +297,10 @@ def build_ai_system_prompt() -> str:
         "information is missing or uncertain. For emergencies such as chest pain, trouble breathing, stroke symptoms, severe "
         "allergic reaction, suicidal thoughts, or any urgent medical concern, tell the user to seek emergency help immediately.\n\n"
         "Use only the selected patient context supplied in the current request. Do not infer or invent records. If the selected "
-        "patient context does not contain the needed data, say what is missing."
+        "patient context does not contain the needed data, say what is missing.\n\n"
+        "Every sentence is checked against the records before it is shown, and one that cannot be checked is removed. Write "
+        "short, plain sentences that each name the record, date or clinician they are about. Quote figures and flags exactly. "
+        "Do not grade a result the source did not flag, and do not reassure, predict or explain a cause."
     )
 
 
