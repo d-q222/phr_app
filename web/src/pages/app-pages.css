@@ -19,3 +19,4 @@
 .importer .notice { justify-self: stretch; margin: 0; }
 .downloads { margin-bottom: 1rem; padding: 0; list-style: none; }
 .downloads li { padding: 0.25rem 0; }
+.person-notes { max-width: 44rem; white-space: pre-line; }

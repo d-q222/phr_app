@@ -1,0 +1,44 @@
+.chart { margin: 0 0 1.5rem; min-width: 0; }
+.chart figcaption { font-weight: 600; }
+.chart > div > svg { display: block; overflow: visible; }
+.chart text { fill: var(--ink); font-size: 14px; }
+.chart .axis text { fill: var(--quiet); }
+.chart .axis line { stroke: #8a98a4; }
+.chart line.grid, .chart .axis line.grid { stroke: var(--line); }
+.chart .line { fill: none; stroke: var(--ink); stroke-width: 2; }
+.chart .band { fill: var(--ink); opacity: 0.1; }
+.chart .spread { stroke: var(--ink); stroke-width: 2; opacity: 0.4; }
+.chart .dot { fill: var(--ink); }
+.chart .hollow, .chart-legend .hollow { fill: var(--paper); stroke: var(--quiet); stroke-width: 1.5; }
+.chart .mark { stroke: var(--paper); stroke-width: 1; }
+.chart .span { fill: var(--quiet); }
+.chart .span-open { fill-opacity: 0.25; stroke: var(--quiet); stroke-dasharray: 4 3; }
+.chart summary { cursor: pointer; color: var(--quiet); font-size: 0.9375rem; }
+.chart-legend { display: flex; flex-wrap: wrap; gap: 0.25rem 1rem; padding: 0; list-style: none; font-size: 0.9375rem; }
+.chart-legend li { display: flex; gap: 0.375rem; align-items: center; }
+.swatch { width: 0.875rem; height: 0.875rem; }
+.type-0 { fill: var(--ink); background: var(--ink); }
+.type-1 { fill: #4d7391; background: #4d7391; }
+.type-2 { fill: #8ca9bf; background: #8ca9bf; }
+.type-3 { fill: #c3d0da; background: #c3d0da; }
+.chart-select { display: block; max-width: 22rem; margin-bottom: 0.75rem; }
+.trend-picker { margin-bottom: 1.5rem; }
+.sparklines { display: grid; grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr)); gap: 0 1.5rem; }
+
+.counts { display: flex; flex-wrap: wrap; gap: 0.75rem 2.5rem; margin: 1rem 0; }
+.counts dt { color: var(--quiet); font-size: 0.9375rem; }
+.counts dd { font-size: 1.25rem; font-weight: 700; }
+.conditions-records { margin-top: 3rem; }
+
+/* Body map */
+.body-map { display: grid; grid-template-columns: minmax(0, 20rem) minmax(0, 1fr); gap: 1.5rem; align-items: start; }
+.body-figure { display: block; width: 100%; height: auto; max-height: 70vh; }
+.body-figure .body { fill: #dce9e5; stroke: #78928a; stroke-width: 3; }
+.body-figure .organ { stroke: #fff; stroke-width: 2; opacity: 0.9; }
+.body-figure [role="button"] { cursor: pointer; outline: none; }
+.body-figure [role="button"]:is(:hover, :focus-visible, [aria-pressed="true"]) > * { opacity: 1; filter: drop-shadow(0 0 7px #1a73d1); }
+.body-figure [role="button"]:is(:focus-visible, [aria-pressed="true"]) > :not([fill="none"]) { stroke: #087ea4; stroke-width: 5; }
+@media (max-width: 48rem) {
+  .body-map { grid-template-columns: minmax(0, 1fr); }
+  .body-figure { max-height: 58vh; }
+}

@@ -16,6 +16,7 @@ export default defineConfig({
       ],
     },
   ],
-  server: { proxy: { "/api": "http://127.0.0.1:8000" } },
+  // Keep the page's own Host, because the API refuses a write whose Origin and Host differ.
+  server: { proxy: { "/api": { target: "http://127.0.0.1:8000", changeOrigin: false } } },
   test: { environment: "jsdom", setupFiles: "./src/test-setup.ts" },
 });

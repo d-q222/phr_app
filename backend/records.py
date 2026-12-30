@@ -71,7 +71,7 @@ def _notes(name: str = "notes", label: str = "Notes") -> Field:
 RECORD_TYPES = [
     RecordType(
         table="health_entries",
-        title="Health Timeline",
+        title="Health timeline",
         singular="entry",
         order_by="entry_date",
         newest_first=True,
@@ -173,7 +173,7 @@ RECORD_TYPES = [
     ),
     RecordType(
         table="conditions",
-        title="Tracked Conditions",
+        title="Tracked conditions",
         singular="condition",
         order_by="condition_name",
         newest_first=False,

@@ -13,14 +13,19 @@ let folder;
 let app;
 let page;
 
-before(async () => {
-  folder = await mkdtemp(path.join(tmpdir(), "phr-desktop-"));
+async function open() {
   app = await _electron.launch({
     executablePath: PACKAGED,
     args: [...(PACKAGED ? [] : [path.join(import.meta.dirname, "..")]), `--user-data-dir=${path.join(folder, "electron")}`, ...(process.env.CI ? ["--no-sandbox"] : [])],
     env: { ...process.env, PHR_DB_PATH: path.join(folder, "phr.db") },
   });
   page = await app.firstWindow();
+  page.setDefaultTimeout(10_000);
+}
+
+before(async () => {
+  folder = await mkdtemp(path.join(tmpdir(), "phr-desktop-"));
+  await open();
 });
 
 after(async () => {
@@ -42,6 +47,44 @@ test("the page has no Node and cannot reach other addresses", async () => {
   assert.equal(await page.evaluate(() => typeof globalThis.process + typeof globalThis.require), "undefinedundefined");
   assert.equal(await page.evaluate(() => fetch("https://example.com").then(() => "sent", () => "blocked")), "blocked");
   assert.equal(await page.evaluate(() => window.open("https://example.com")), null);
+});
+
+const button = (name) => page.getByRole("button", { name, exact: true });
+const inDialog = (name) => page.getByRole("dialog").getByRole("button", { name, exact: true });
+
+test("a first session: add a profile, record a medication, and lock it", async () => {
+  await page.getByLabel("Name").fill("Alex Rivera");
+  await button("Add profile").click();
+  await page.getByRole("navigation", { name: "Family members" }).getByRole("link", { name: "Alex Rivera" }).click();
+  await page.getByRole("link", { name: "Medications", exact: true }).click();
+  await button("Add medication").click();
+  await inDialog("Add medication").click();
+  await page.getByText("Medication name is required.").waitFor();
+  await page.getByRole("dialog").getByLabel("Medication name").fill("Metformin");
+  await inDialog("Add medication").click();
+  await page.getByRole("cell", { name: "Metformin", exact: true }).waitFor();
+
+  await page.getByRole("link", { name: "Manage profiles" }).click();
+  await button("Set password").click();
+  await page.getByLabel("New password", { exact: true }).fill("fictional-password");
+  await page.getByLabel("New password again").fill("fictional-password");
+  await button("Save password and lock").click();
+  await page.getByRole("heading", { name: "Locked profile 1" }).waitFor();
+});
+
+test("the next launch keeps the records and starts locked", async () => {
+  const unlock = async () => {
+    await page.getByRole("link", { name: "Locked profile 1" }).click();
+    await page.getByLabel("Password").fill("fictional-password");
+    await button("Unlock profile").click();
+    await page.getByRole("heading", { name: "Alex Rivera" }).waitFor();
+  };
+  await unlock();
+  await app.close();
+  await open();
+  await unlock();
+  await page.getByRole("link", { name: "Medications", exact: true }).click();
+  await page.getByRole("cell", { name: "Metformin", exact: true }).waitFor();
 });
 
 test("closing the window stops the server", async () => {

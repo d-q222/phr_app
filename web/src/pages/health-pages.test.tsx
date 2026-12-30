@@ -1,0 +1,115 @@
+import { screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, expect, test, vi } from "vitest";
+import type { RecordType } from "../api/client";
+import { fakeApi, openApp, refusal } from "../test-app";
+
+afterEach(() => vi.unstubAllGlobals());
+
+const field = (name: string, kind: "text" | "date" | "number") => ({ name, label: name, kind, options: [], required: name === "title_name", starts_today: false });
+const type = (table: RecordType["table"], title: string, first: string): RecordType => ({
+  table,
+  title,
+  singular: "record",
+  order_by: first,
+  newest_first: true,
+  fields: [{ ...field(first, "text"), required: true }],
+});
+const TYPES = [type("lab_results", "Labs", "test_name"), type("wearable_records", "Wearables", "metric_type"), type("conditions", "Tracked conditions", "condition_name")];
+const START = { "GET /api/record-types": TYPES };
+
+const LABS = [
+  { id: 2, test_name: "LDL", lab_date: "2026-03-01", numeric_value: 120, unit: "mg/dL", flag: "High", reference_low: 0, reference_high: 100 },
+  { id: 1, test_name: "LDL", lab_date: "2026-01-01", numeric_value: 140, unit: "mg/dL", flag: null },
+  { id: 3, test_name: "LDL", lab_date: "2026-04-01", numeric_value: null, unit: "mg/dL", flag: null },
+];
+
+test("labs chart the numbers, keep the source's flag and mention what is not charted", async () => {
+  fakeApi({ ...START, "GET /api/people/1/records/lab_results": LABS });
+  openApp("#/1/lab_results");
+  const chart = await screen.findByRole("img", { name: /Line chart of LDL, mg\/dL: 2 readings/ });
+  expect(chart.querySelector('[data-shape="up"]')).not.toBeNull();
+  expect(chart.querySelectorAll(".point title")).toHaveLength(2);
+  expect(screen.getByText(/Not charted: 1 lab record has no Numeric value/)).toBeInTheDocument();
+});
+
+test("wearables with nothing to chart show no chart", async () => {
+  fakeApi({ ...START, "GET /api/people/1/records/wearable_records": [{ id: 1, metric_type: "Steps", value: null, timestamp: "2026-01-01" }] });
+  openApp("#/1/wearable_records");
+  expect(await screen.findByText("Steps")).toBeInTheDocument();
+  expect(screen.queryByRole("img")).toBeNull();
+});
+
+const CONDITIONS = "GET /api/people/1/condition-records";
+const HYPERLIPID = { name: "High Cholesterol", mapped: true, headline_table: "lab_results", headline_record: "LDL", records: { lab_results: LABS.map((row) => ({ ...row, test_name: "LDL" })) } };
+const conditionsApi = (answer: unknown) => fakeApi({ ...START, [CONDITIONS]: answer, "GET /api/people/1/records/conditions": [] });
+
+test("a condition shows its sections and switching changes them", async () => {
+  conditionsApi([HYPERLIPID, { name: "Rare thing", mapped: false, records: {} }, { name: "Gout", mapped: true, records: {} }]);
+  openApp("#/1/conditions");
+  expect(await screen.findByRole("radio", { name: "High Cholesterol" })).toBeChecked();
+  for (const name of ["Measurement trends", "First and latest", "Source-flag history", "How often recorded", "Linked records"]) {
+    expect(screen.getByRole("heading", { name })).toBeInTheDocument();
+  }
+  expect(screen.queryByRole("heading", { name: "Recorded symptom severity" })).toBeNull();
+  expect(screen.getByText("-20")).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("radio", { name: "Rare thing" }));
+  expect(screen.getByText(/knows no records commonly kept/)).toBeInTheDocument();
+  expect(screen.queryByRole("heading", { name: "Linked records" })).toBeNull();
+  await userEvent.click(screen.getByRole("radio", { name: "Gout" }));
+  expect(screen.getByText(/are recorded yet/)).toBeInTheDocument();
+  expect(screen.queryByText(/knows no records/)).toBeNull();
+  expect(screen.getByRole("img", { name: /Small line chart for High Cholesterol/ })).toBeInTheDocument();
+});
+
+test("conditions that fail to load never read as none", async () => {
+  conditionsApi(refusal(503, "Busy."));
+  openApp("#/1/conditions");
+  expect(await screen.findByText(/Records for tracked conditions could not be loaded. This does not mean there are none/)).toBeInTheDocument();
+});
+
+const PARTS = { "GET /api/body-parts": [{ id: "heart", name: "Heart", systems: ["Cardiovascular"] }, { id: "liver", name: "Liver", systems: ["Digestive"] }] };
+const record = (id: number, date: string, flagged: string | null) => ({
+  source_table: "lab_results",
+  record_id: id,
+  name: "LDL",
+  date,
+  value: "130",
+  numeric_value: 130,
+  unit: "mg/dL",
+  flag: flagged && "High",
+  reference_range: null,
+  note: null,
+  relevance: "organ_function_marker",
+  flagged,
+});
+
+test("the body map works from the keyboard and says which flags are earlier", async () => {
+  fakeApi({
+    ...PARTS,
+    "GET /api/people/1/body-map/heart": { status: "Needs review", reason: "From the server.", latest_date: "2026-03-01", records: [record(2, "2026-03-01", "current"), record(1, "2026-01-01", "historical")] },
+    "GET /api/people/1/body-map/liver": { status: "No data", reason: "No relevant records are available.", latest_date: null, records: [] },
+  });
+  openApp("#/1/body-map");
+  const heart = await screen.findByRole("button", { name: "Heart" });
+  heart.focus();
+  await userEvent.keyboard("{Enter}");
+  expect(heart).toHaveAttribute("aria-pressed", "true");
+  expect(await screen.findByRole("heading", { name: "Needs review" })).toBeInTheDocument();
+  expect(screen.getByText("From the server.")).toBeInTheDocument();
+  const labs = within(screen.getByRole("heading", { name: "Labs" }).closest("section")!);
+  expect(labs.getByText("Flagged in the latest result")).toBeInTheDocument();
+  expect(labs.getByText("Flagged earlier")).toBeInTheDocument();
+  screen.getByRole("button", { name: "Liver" }).focus();
+  await userEvent.keyboard(" ");
+  expect(await screen.findByText(/No records found for this body area/)).toBeInTheDocument();
+  expect(screen.getByLabelText("Body part")).toHaveValue("liver");
+});
+
+test("a body area that fails to load never reads as none", async () => {
+  fakeApi({ ...PARTS, "GET /api/people/1/body-map/heart": refusal(503, "Busy.") });
+  openApp("#/1/body-map");
+  await userEvent.selectOptions(await screen.findByLabelText("Body part"), "heart");
+  expect(await screen.findByRole("alert")).toHaveTextContent("Records for Heart could not be loaded. This does not mean there are none.");
+  expect(screen.queryByText(/No records found/)).toBeNull();
+});

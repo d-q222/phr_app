@@ -18,13 +18,13 @@ function Document({ load, dependencies, file }: { load: () => Promise<string>; d
   return (
     <Load from={text} what="Records">
       {(markdown) => (
-        <>
+        <div className="document">
           <div className="toolbar no-print">
             <button onClick={() => window.print()}>Print</button>
             <button onClick={() => download(file, markdown)}>Download</button>
           </div>
           <Report>{markdown}</Report>
-        </>
+        </div>
       )}
     </Load>
   );

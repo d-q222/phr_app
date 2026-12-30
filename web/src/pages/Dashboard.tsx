@@ -6,7 +6,7 @@ import "./app-pages.css";
 
 const column = (name: string, label: string, kind?: string): Column => ({ name, label, kind });
 
-const REMINDERS = [column("due_date", "Due date", "date"), column("title", "Title"), column("reminder_type", "Type"), column("status", "Status"), column("notes", "Notes")];
+const REMINDERS = [column("due_date", "Due date", "date"), column("title", "Title"), column("reminder_type", "Type"), column("notes", "Notes")];
 const ALLERGIES = [column("allergen", "Allergen"), column("reaction", "Reaction"), column("severity", "Severity"), column("notes", "Notes")];
 const MEDICATIONS = [column("name", "Medication"), column("dose", "Dose"), column("frequency", "Frequency"), column("start_date", "Start date", "date")];
 const LABS = [column("test_name", "Test"), column("result", "Result"), column("unit", "Unit"), column("flag", "Lab flag"), column("lab_date", "Lab date", "date")];
@@ -43,7 +43,7 @@ export function Dashboard({ person }: { person: Person }) {
     ["Date of birth", formatDate(person.date_of_birth)],
     ["Sex", person.sex],
     ["Relationship", person.relationship],
-    ["Notes", person.notes],
+    ["Emergency contact", person.emergency_contact],
   ];
   return (
     <>
@@ -56,6 +56,7 @@ export function Dashboard({ person }: { person: Person }) {
           </div>
         ))}
       </dl>
+      {person.notes && <p className="person-notes">{person.notes}</p>}
       <Load from={dashboard} what="Records">
         {(data) => (
           <>

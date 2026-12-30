@@ -23,12 +23,12 @@ export function useApp(): AppData {
   return data;
 }
 
-const COLOURS = 6;
+const COLORS = 6;
 
-/** Each person keeps one colour everywhere, so a glance says whose record is open. */
-export function colourOf(people: Person[], personId: number): string {
+/** Each person keeps one color everywhere, so a glance says whose record is open. */
+export function colorOf(people: Person[], personId: number): string {
   const position = people.map((person) => person.id).sort((a, b) => a - b).indexOf(personId);
-  return `person-${Math.max(0, position) % COLOURS}`;
+  return `person-${Math.max(0, position) % COLORS}`;
 }
 
 export function Unlock({ person }: { person: Person }) {

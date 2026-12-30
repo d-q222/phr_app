@@ -71,7 +71,7 @@ def test_no_route_answers_for_a_locked_profile(home):
 def test_record_pages_match_the_forms_they_replace():
     for kind in records.RECORD_TYPES:
         old = streamlit_app.FIELD_CONFIGS[kind.table]
-        assert kind.title == old["title"]
+        assert kind.title.casefold() == old["title"].casefold()
         assert kind.order_by == old["order_by"]
         assert {field.name for field in kind.fields} == {name for name, _ in old["fields"]}
         for field in kind.fields:

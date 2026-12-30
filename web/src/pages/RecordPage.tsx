@@ -28,10 +28,10 @@ export function applyFilters(type: RecordType, rows: HealthRecord[], { search, c
   });
 }
 
-type Props = { personId: number; type: RecordType; intro: string; extras?: (rows: HealthRecord[]) => ReactNode; onChange?: () => void };
+type Props = { personId: number; type: RecordType; intro: string; heading?: ReactNode; extras?: (rows: HealthRecord[]) => ReactNode; onChange?: () => void };
 
 /** The page for any kind of record: list, filter, add, edit and delete. Its fields come from the API. */
-export function RecordPage({ personId, type, intro, extras, onChange }: Props) {
+export function RecordPage({ personId, type, intro, heading, extras, onChange }: Props) {
   const { demo } = useApp();
   const [filters, setFilters] = useState(NO_FILTERS);
   const [editing, setEditing] = useState<HealthRecord | "new" | null>(null);
@@ -40,8 +40,7 @@ export function RecordPage({ personId, type, intro, extras, onChange }: Props) {
   const path = { person_id: personId, table: type.table };
   const records = useLoad(() => send(api.GET("/api/people/{person_id}/records/{table}", { params: { path } })), [personId, type.table]);
 
-  const columns: Column[] = type.fields.filter((field) => field.kind !== "textarea");
-  const longText = type.fields.find((field) => field.kind === "textarea");
+  const columns: Column[] = type.fields;
   const date = type.fields.find((field) => field.kind === "date" || field.kind === "timestamp");
   const choice = type.fields.find((field) => field.kind === "choice");
   const rows = useMemo(() => applyFilters(type, records.data ?? [], filters), [type, records.data, filters]);
@@ -66,27 +65,22 @@ export function RecordPage({ personId, type, intro, extras, onChange }: Props) {
   }
 
   const actions = (record: HealthRecord) => (
-    <>
-      {longText && record[longText.name] && <p className="row-note">{record[longText.name]}</p>}
-      {!demo && (
-        <div className="row-buttons">
-          {type.table === "reminders" && record.status !== "Completed" && record.status !== "Dismissed" && (
-            <>
-              <button onClick={() => setStatus(record, "Completed")}>Mark complete</button>
-              <button onClick={() => setStatus(record, "Dismissed")}>Dismiss</button>
-            </>
-          )}
-          <button aria-label={`Edit ${titleOf(type, record)}${date ? `, ${formatDate(record[date.name])}` : ""}`} onClick={() => setEditing(record)}>
-            Edit
-          </button>
-        </div>
+    <div className="row-buttons">
+      {type.table === "reminders" && record.status !== "Completed" && record.status !== "Dismissed" && (
+        <>
+          <button onClick={() => setStatus(record, "Completed")}>Mark complete</button>
+          <button onClick={() => setStatus(record, "Dismissed")}>Dismiss</button>
+        </>
       )}
-    </>
+      <button aria-label={`Edit ${titleOf(type, record)}${date ? `, ${formatDate(record[date.name])}` : ""}`} onClick={() => setEditing(record)}>
+        Edit
+      </button>
+    </div>
   );
 
   return (
     <>
-      <PageTitle title={type.title}>{intro}</PageTitle>
+      {heading ?? <PageTitle title={type.title}>{intro}</PageTitle>}
       {notice && <Notice tone={notice.tone}>{notice.text}</Notice>}
       <Load from={records} what={type.title}>
         {(all) => (
@@ -138,7 +132,7 @@ export function RecordPage({ personId, type, intro, extras, onChange }: Props) {
                   </p>
                 )}
                 {extras?.(rows)}
-                <Table columns={columns} rows={shown} actions={actions} />
+                <Table columns={columns} rows={shown} actions={demo ? undefined : actions} />
                 {shown.length < rows.length && <button onClick={() => setShowAll(true)}>Show all {rows.length}</button>}
               </>
             )}

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { ApiError, type HealthRecord, type Value } from "./api/client";
 import { formatDate, isFlagged } from "./format";
 
@@ -76,9 +76,35 @@ export function Cell({ column, value }: { column: Column; value: Value | undefin
   return <>{value}</>;
 }
 
-/** Rows of records. On a phone each row becomes a card, so every value keeps its label. */
+function classOf({ kind }: Column) {
+  if (kind === "number") return "number";
+  if (kind === "textarea") return "row-note";
+  return kind === "date" || kind === "timestamp" ? "day" : undefined;
+}
+
+/** Mark the box when its table is too wide for it, so the rows can be drawn as cards instead. */
+function useCardsWhenTight() {
+  const box = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const element = box.current!;
+    const fit = () => {
+      element.classList.remove("cards");
+      element.classList.toggle("cards", element.scrollWidth > element.clientWidth + 1);
+    };
+    fit();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(fit);
+    observer.observe(element);
+    return () => observer.disconnect();
+  });
+  return box;
+}
+
+/** Rows of records. Where they do not fit, each row becomes a card, so every value keeps its label. */
 export function Table({ columns, rows, actions }: { columns: Column[]; rows: HealthRecord[]; actions?: (row: HealthRecord) => ReactNode }) {
+  const box = useCardsWhenTight();
   return (
+    <div ref={box}>
     <table className="records">
       <thead>
         <tr>
@@ -98,7 +124,7 @@ export function Table({ columns, rows, actions }: { columns: Column[]; rows: Hea
         {rows.map((row, index) => (
           <tr key={String(row.id ?? index)}>
             {columns.map((column) => (
-              <td key={column.name} data-label={column.label} className={column.kind === "number" ? "number" : undefined}>
+              <td key={column.name} data-label={column.label} className={classOf(column)}>
                 <Cell column={column} value={row[column.name]} />
               </td>
             ))}
@@ -107,6 +133,7 @@ export function Table({ columns, rows, actions }: { columns: Column[]; rows: Hea
         ))}
       </tbody>
     </table>
+    </div>
   );
 }
 

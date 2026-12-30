@@ -133,7 +133,9 @@ export function Insights({ person }: { person: Person }) {
                 <p>{made.provider_details}</p>
               </details>
             )}
-            <Report>{made.report}</Report>
+            <div className="document">
+              <Report>{made.report}</Report>
+            </div>
           </>
         )}
       </section>

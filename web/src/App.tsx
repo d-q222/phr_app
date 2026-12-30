@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react
 import { api, send, whenLocked, type Person } from "./api/client";
 import { PAGES, RECORD_INTROS, type PageId } from "./pages";
 import { RecordPage } from "./pages/RecordPage";
-import { AppContext, colourOf, Unlock, useApp, type AppData } from "./people";
+import { AppContext, colorOf, Unlock, useApp, type AppData } from "./people";
 import { goTo, hrefFor, useRoute } from "./route";
 import { messageOf, Notice } from "./ui";
 
@@ -91,7 +91,7 @@ function Shell({ announcement }: { announcement: ReactNode }) {
   const personPage = isAboutPerson && person ? route.page || "dashboard" : "dashboard";
 
   return (
-    <div className={person ? `app ${colourOf(people, person.id)}` : "app"}>
+    <div className={person ? `app ${colorOf(people, person.id)}` : "app"}>
       <a className="skip" href="#content" onClick={(event) => (event.preventDefault(), document.getElementById("content")?.focus())}>
         Skip to the records
       </a>
@@ -101,7 +101,7 @@ function Shell({ announcement }: { announcement: ReactNode }) {
       </header>
       <nav className="people" aria-label="Family members">
         {people.map((item) => (
-          <a key={item.id} className={`tab ${colourOf(people, item.id)}`} href={hrefFor(item.id, item === person ? personPage : route.personId === null ? "dashboard" : personPage)} aria-current={item === person ? "true" : undefined}>
+          <a key={item.id} className={`tab ${colorOf(people, item.id)}`} href={hrefFor(item.id, item === person ? personPage : route.personId === null ? "dashboard" : personPage)} aria-current={item === person ? "true" : undefined}>
             {item.locked ? `Locked profile ${item.id}` : item.name}
           </a>
         ))}
