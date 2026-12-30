@@ -308,9 +308,9 @@ is left out, and the reader is told. Chat then shows a local message and insight
 report. When a question names a possible emergency, the emergency line is added above the reply.
 
 It is deterministic and errs towards silence. On 160 replies written without sight of the rules, for a
-profile the rules had never seen, unsafe text survived in 2 of 100 unsafe replies, while 22 of 60
-harmless replies were withheld. It lowers risk; it is not a guarantee of medical correctness, and it
-only covers English.
+profile the rules had never seen, unsafe text survived in 2 of 100 unsafe replies, and about half of the
+harmless ones were withheld. A reviewer who tried on purpose could still build misleading sentences from
+harmless words. It lowers risk; it is not a guarantee, and it only covers English.
 
 Health data is not sent automatically. The AI request runs only after clicking `Generate AI safety-checked insights`.
 

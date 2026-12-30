@@ -106,6 +106,10 @@ when no items remain.
 
 Do not lose these known gaps when planning related changes:
 
+- `ai_safety.py` checks free prose, and free prose can always be reworded: an independent review kept
+  finding unsafe sentences built only from harmless words. Known attacks are regression tests, but the
+  gap closes only when the provider returns structured choices (record ids, question kinds) that this
+  app turns into sentences itself. Do not describe the check as a guarantee.
 - Enforce locked-profile authorization at reusable context/export boundaries before adding any
   HTTP, background-job, or other non-Streamlit caller; a supplied `person_id` is not authorization.
 

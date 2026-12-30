@@ -304,27 +304,6 @@ def build_ai_system_prompt() -> str:
     )
 
 
-def _parse_http_error(exc: urllib.error.HTTPError) -> tuple[str | None, str]:
-    body = ""
-    try:
-        body = exc.read().decode("utf-8", errors="replace")
-    except Exception:
-        body = ""
-    if not body:
-        return None, str(exc)
-    try:
-        parsed = json.loads(body)
-    except (json.JSONDecodeError, RecursionError):
-        return None, f"{exc} ({body[:500]})"
-    if isinstance(parsed, dict):
-        error = parsed.get("error") or parsed
-        if isinstance(error, dict):
-            code = error.get("code")
-            message = error.get("message") or error.get("msg") or body
-            return str(code) if code else None, f"{exc} ({code}: {message})" if code else f"{exc} ({message})"
-    return None, f"{exc} ({body[:500]})"
-
-
 def call_zhipu_chat(
     messages: list[dict],
     model: str = DEFAULT_CHAT_MODEL,
@@ -396,7 +375,7 @@ def _call_zhipu_chat_model(
                 raise InvalidAIResponseError("Zhipu AI returned an oversized response.")
             payload = json.loads(raw.decode("utf-8"))
     except urllib.error.HTTPError as exc:
-        provider_code, detail = _parse_http_error(exc)
+        provider_code, detail = insights.parse_http_error(exc)
         if exc.code == 429:
             if provider_code == "1113":
                 raise RateLimitError(
@@ -415,7 +394,7 @@ def _call_zhipu_chat_model(
     try:
         content = payload["choices"][0]["message"]["content"]
     except (KeyError, IndexError, TypeError) as exc:
-        raise InvalidAIResponseError("Zhipu AI returned an unexpected response format.", json.dumps(payload)[:1000]) from exc
+        raise InvalidAIResponseError("Zhipu AI returned an unexpected response format.", type(exc).__name__) from exc
     if not isinstance(content, str) or not content.strip():
         raise InvalidAIResponseError("Zhipu AI returned an empty response.")
     return content.strip()
@@ -434,7 +413,7 @@ def request_checked_answer(messages: list[dict], packet: dict, question: str = "
         return ai_safety.WITHHELD_CHAT_MESSAGE
     note = ai_safety.omission_note(review)
     shown = f"{review.text}\n\n_{note}_" if note else review.text
-    if ai_safety.needs_emergency_notice(question, shown):
+    if ai_safety.needs_emergency_notice(question):
         shown = f"{ai_safety.EMERGENCY_NOTICE}\n\n{shown}"
     return shown
 
