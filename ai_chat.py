@@ -13,6 +13,7 @@ from pathlib import Path
 import streamlit as st
 
 import ai_config
+import ai_safety
 import db
 import insights
 import services
@@ -296,29 +297,11 @@ def build_ai_system_prompt() -> str:
         "information is missing or uncertain. For emergencies such as chest pain, trouble breathing, stroke symptoms, severe "
         "allergic reaction, suicidal thoughts, or any urgent medical concern, tell the user to seek emergency help immediately.\n\n"
         "Use only the selected patient context supplied in the current request. Do not infer or invent records. If the selected "
-        "patient context does not contain the needed data, say what is missing."
+        "patient context does not contain the needed data, say what is missing.\n\n"
+        "Every sentence is checked against the records before it is shown, and one that cannot be checked is removed. Write "
+        "short, plain sentences that each name the record, date or clinician they are about. Quote figures and flags exactly. "
+        "Do not grade a result the source did not flag, and do not reassure, predict or explain a cause."
     )
-
-
-def _parse_http_error(exc: urllib.error.HTTPError) -> tuple[str | None, str]:
-    body = ""
-    try:
-        body = exc.read().decode("utf-8", errors="replace")
-    except Exception:
-        body = ""
-    if not body:
-        return None, str(exc)
-    try:
-        parsed = json.loads(body)
-    except (json.JSONDecodeError, RecursionError):
-        return None, f"{exc} ({body[:500]})"
-    if isinstance(parsed, dict):
-        error = parsed.get("error") or parsed
-        if isinstance(error, dict):
-            code = error.get("code")
-            message = error.get("message") or error.get("msg") or body
-            return str(code) if code else None, f"{exc} ({code}: {message})" if code else f"{exc} ({message})"
-    return None, f"{exc} ({body[:500]})"
 
 
 def call_zhipu_chat(
@@ -392,7 +375,7 @@ def _call_zhipu_chat_model(
                 raise InvalidAIResponseError("Zhipu AI returned an oversized response.")
             payload = json.loads(raw.decode("utf-8"))
     except urllib.error.HTTPError as exc:
-        provider_code, detail = _parse_http_error(exc)
+        provider_code, detail = insights.parse_http_error(exc)
         if exc.code == 429:
             if provider_code == "1113":
                 raise RateLimitError(
@@ -411,10 +394,28 @@ def _call_zhipu_chat_model(
     try:
         content = payload["choices"][0]["message"]["content"]
     except (KeyError, IndexError, TypeError) as exc:
-        raise InvalidAIResponseError("Zhipu AI returned an unexpected response format.", json.dumps(payload)[:1000]) from exc
+        raise InvalidAIResponseError("Zhipu AI returned an unexpected response format.", type(exc).__name__) from exc
     if not isinstance(content, str) or not content.strip():
         raise InvalidAIResponseError("Zhipu AI returned an empty response.")
     return content.strip()
+
+
+def request_checked_answer(messages: list[dict], packet: dict, question: str = "") -> str:
+    """Return the provider's answer, or a local message when it fails the medical-safety check.
+
+    ``packet`` is the selected profile's context as sent to the provider, so a claim is judged
+    against exactly what the model was shown.
+    """
+    answer = call_zhipu_chat(messages)
+    evidence = ai_safety.build_evidence(packet.get("recent_labs", []), packet.get("active_medications", []), packet, question)
+    review = ai_safety.review_reply(answer, evidence)
+    if review.text is None:
+        return ai_safety.WITHHELD_CHAT_MESSAGE
+    note = ai_safety.omission_note(review)
+    shown = f"{review.text}\n\n_{note}_" if note else review.text
+    if ai_safety.needs_emergency_notice(question):
+        shown = f"{ai_safety.EMERGENCY_NOTICE}\n\n{shown}"
+    return shown
 
 
 def _history_key(person_id: int, db_path: Path | str) -> str:
@@ -515,7 +516,7 @@ def render_ai_chatbot(person_id: int, db_path: Path | str | None = None) -> None
 
     try:
         with st.spinner("Asking Zhipu AI..."):
-            answer = call_zhipu_chat(messages)
+            answer = request_checked_answer(messages, packet, prompt)
     except AIChatError as exc:
         st.error(exc.message)
         if exc.detail:

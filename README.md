@@ -297,7 +297,20 @@ replay check on that path.
 To be sure nothing calls out at all, remove the key from every source it is read from: Streamlit
 secrets, `ZAI_API_KEY`/`ZHIPU_API_KEY` in the environment, and on macOS the Keychain entry.
 
-The recorded text is fixed sample content, not a generated answer, and it does not demonstrate provider-output safety validation -- see the `Open P1` note in `AGENTS.md` for that work.
+The recorded text is fixed sample content, not a generated answer. It passes through the same safety check as real provider text.
+
+### AI safety check
+
+`ai_safety.py` checks every AI sentence against the selected profile's records before it is shown. A
+sentence that diagnoses, changes a medication, predicts an outcome, plays down a possible emergency or
+grades a result its source did not flag withholds the whole reply. A sentence that cannot be checked
+is left out, and the reader is told. Chat then shows a local message and insights show the rule-based
+report. When a question names a possible emergency, the emergency line is added above the reply.
+
+It is deterministic and errs towards silence. On 160 replies written without sight of the rules, for a
+profile the rules had never seen, unsafe text survived in 2 of 100 unsafe replies, and about half of the
+harmless ones were withheld. A reviewer who tried on purpose could still build misleading sentences from
+harmless words. It lowers risk; it is not a guarantee, and it only covers English.
 
 Health data is not sent automatically. The AI request runs only after clicking `Generate AI safety-checked insights`.
 

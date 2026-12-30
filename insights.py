@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 import socket
 import time
 import urllib.error
@@ -9,6 +10,7 @@ from collections import Counter
 from datetime import date, timedelta
 
 import ai_config
+import ai_safety
 import db
 import services
 
@@ -307,26 +309,20 @@ def compact_context_for_ai(context: dict) -> dict:
     return _fit_packet_to_budget(packet, ai_config.ZHIPU_CONTEXT_BYTE_LIMIT)
 
 
-def _parse_http_error(exc: urllib.error.HTTPError) -> tuple[str | None, str]:
-    body = ""
+def parse_http_error(exc: urllib.error.HTTPError) -> tuple[str | None, str]:
+    """Return the provider's error code and a detail safe to show.
+
+    Only the status and a short code leave this function. The body is provider text that no safety
+    check has seen, so it must never reach the screen.
+    """
     try:
-        body = exc.read().decode("utf-8", errors="replace")
+        parsed = json.loads(exc.read().decode("utf-8", errors="replace"))
+        code = str((parsed.get("error") or parsed).get("code") or "")
     except Exception:
-        body = ""
-    if not body:
-        return None, str(exc)
-    try:
-        parsed = json.loads(body)
-        if isinstance(parsed, dict):
-            error = parsed.get("error") or parsed
-            if isinstance(error, dict):
-                message = error.get("message") or error.get("msg") or body
-                code = error.get("code")
-                detail = f"{exc} ({code}: {message})" if code else f"{exc} ({message})"
-                return str(code) if code else None, detail
-    except (json.JSONDecodeError, RecursionError):
-        pass
-    return None, f"{exc} ({body[:500]})"
+        code = ""
+    if not re.fullmatch(r"[\w.-]{1,20}", code):
+        return None, f"HTTP {exc.code}"
+    return code, f"HTTP {exc.code}, provider code {code}"
 
 
 def _call_zhipu_chat_completion(
@@ -350,7 +346,7 @@ def _call_zhipu_chat_completion(
                     raise ZhipuAPIError(None, None, "Zhipu AI returned an oversized response.")
                 return json.loads(raw.decode("utf-8"))
         except urllib.error.HTTPError as exc:
-            provider_code, detail = _parse_http_error(exc)
+            provider_code, detail = parse_http_error(exc)
             last_error = ZhipuAPIError(exc.code, provider_code, detail)
             if exc.code != 429 or provider_code == "1113":
                 raise last_error from exc
@@ -590,10 +586,19 @@ def generate_ai_insight_result(context: dict, focus_area: str | None = None) -> 
             "report": generate_rule_based_insights(context, focus_area),
             "used_fallback": True,
             "warning": "AI safety-checked insights unavailable because the provider request failed. Showing rule-based report instead.",
-            "provider_details": str(exc),
+            "provider_details": type(exc).__name__,
         }
-    text = _with_disclaimer(text)
-    warning = None
+    # The disclaimer is appended only after the check: it must never be what makes a report showable.
+    evidence = ai_safety.build_evidence(context.get("labs", []), context.get("medications", []), context)
+    review = ai_safety.review_reply(text, evidence)
+    if review.text is None:
+        return {
+            "report": generate_rule_based_insights(context, focus_area),
+            "used_fallback": True,
+            "warning": "The AI report was withheld because it went beyond what this app can safely say. Showing rule-based report instead.",
+        }
+    text = _with_disclaimer(review.text)
+    warning = ai_safety.omission_note(review) or None
     if model != ai_config.ZHIPU_MODEL:
-        warning = f"BigModel was busy for {ai_config.ZHIPU_MODEL}, so the app used fallback model {model}."
+        warning = f"{warning + ' ' if warning else ''}BigModel was busy for {ai_config.ZHIPU_MODEL}, so the app used fallback model {model}."
     return {"report": text, "used_fallback": False, "warning": warning}
