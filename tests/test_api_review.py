@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import random
 
 import pytest
 
@@ -423,3 +424,31 @@ def test_a_report_keeps_the_asterisks_in_a_record(home):  # noqa: F811
     services.create_item("allergies", alice, {"allergen": "Abacavir HLA-B*5701 and HLA-A*3101"}, db_path=db_path)
     for page in ("emergency-snapshot", "provider-summary"):
         assert r"HLA-B\*5701 and HLA-A\*3101" in client.get(f"/api/people/{alice}/{page}").text
+
+
+@pytest.mark.parametrize("seed", range(12))
+def test_no_restore_loses_moves_or_doubles_a_record(tmp_path, seed):
+    """Random installs whose ids and times collide."""
+    rng = random.Random(seed)
+
+    def install(tag, people):
+        family = {f"{tag}{person}": [f"{tag}{person} test {rng.randint(0, 2)}" for _ in range(rng.randint(0, 4))] for person in range(people)}
+        return family, _install(tmp_path, tag, family)
+
+    def together(*families):
+        return {name: sorted(labs) for family in families for name, labs in family.items()}
+
+    def held(path):
+        return {name: sorted(labs) for name, labs in _labs_of(path).items()}
+
+    (theirs, there), (ours, here) = install("There", rng.randint(1, 3)), install("Here", rng.randint(1, 3))
+    person = rng.randint(1, len(theirs))
+    one = imports_exports.export_json_backup(db_path=there, person_id=person)
+    for _ in range(2):
+        imports_exports.import_json_backup(one, db_path=here)
+        assert held(here) == together(ours, dict([list(theirs.items())[person - 1]]))
+    for _ in range(2):
+        imports_exports.import_json_backup(imports_exports.export_json_backup(db_path=there), db_path=here)
+        assert held(here) == together(ours, theirs)
+    imports_exports.import_json_backup(imports_exports.export_json_backup(db_path=here), db_path=here)
+    assert held(here) == together(ours, theirs)

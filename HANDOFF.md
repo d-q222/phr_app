@@ -3,13 +3,13 @@
 Current state of the move from Streamlit to React, FastAPI and Electron. Updated 2026-12-30.
 
 ## Done
-- PR 27 (web client on Vercel) and PR 28 (AI text checked against the records) are merged.
-- PR 29, `feat/persistence`: typed schema, a one-transaction upgrade of the original file with an automatic
-  backup, SQLite and PostgreSQL tests.
-- `feat/retire-streamlit`, on top of it: the API with profile locks (`backend/access.py`, `db.limit_access`),
+- PRs 27 (web client on Vercel), 28 (AI text checked against the records) and 29 (typed schema, a
+  one-transaction upgrade of the original file with an automatic backup, SQLite and PostgreSQL tests).
+- PR 30, `feat/retire-streamlit`: the API with profile locks (`backend/access.py`, `db.limit_access`),
   every page in React, the Electron app (`desktop/`), the demo with recorded AI answers, and no Streamlit.
 - Independent reviews of storage, the API and the web client. Every finding has a test, mostly in
   `tests/test_api_review.py`, `tests/test_storage.py` and `web/src/review.test.tsx`.
+  Restores are also tested with random installs whose ids and times collide.
 
 ## Know before you start
 - `./scripts/verify.sh` runs everything side by side and prints one line per check. Give it test names for a quick run.
