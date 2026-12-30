@@ -10,14 +10,17 @@ from collections.abc import Callable
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, HTTPException, Path
-from pydantic import BaseModel
+from pydantic import BaseModel, BeforeValidator
 
 import models
 import services
 import validation
 from backend.access import DbPath, OpenPerson
 
-Value = str | int | float | None
+Value = Annotated[
+    str | int | float | None,
+    BeforeValidator(lambda value: value.decode("utf-8", "replace") if isinstance(value, bytes) else value),
+]
 Record = dict[str, Value]
 Table = Literal[
     "health_entries", "medications", "allergies", "lab_results", "appointments", "reminders", "wearable_records", "conditions"

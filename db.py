@@ -8,9 +8,10 @@ Rows go out as plain dicts with ISO dates, exactly as their source wrote them.
 
 from __future__ import annotations
 
+import operator
 import sqlite3
 import threading
-from collections.abc import Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager, nullcontext
 from contextvars import ContextVar
 from datetime import datetime
@@ -30,8 +31,10 @@ from sqlalchemy import (
     false,
     func,
     insert,
+    or_,
     select,
     text,
+    type_coerce,
     update,
 )
 from sqlalchemy.exc import DBAPIError, IntegrityError
@@ -87,6 +90,12 @@ def _rule(column) -> typed_values.Rule | None:
     return next((kind for column_type, kind in kinds if isinstance(column.type, column_type)), None)
 
 
+# Columns that must hold a value, or else have the source's own text set aside beside them.
+REQUIRED = {
+    name: {str(item.name).removeprefix(f"{name}_").removesuffix("_present") for item in table.constraints if str(item.name).endswith("_present")}
+    | {"profile_password_enabled"}
+    for name, table in _TABLE.items()
+}
 RULES = {
     name: {column.name: rule for column in table.columns if (rule := _rule(column)) is not None}
     for name, table in _TABLE.items()
@@ -266,7 +275,7 @@ def write_transaction(db_path: Path | str | None = None):
 def init_db(db_path: Path | str | None = None) -> Path | str:
     """Create the database, or bring an existing one up to the current schema.
 
-    An older file is backed up first and converted on a copy, so a failure leaves it untouched. See
+    An older file is backed up first and converted in one transaction, so a failure undoes it. See
     ``backend/upgrade.py``.
     """
     from backend import upgrade  # imports this module's error type
@@ -275,6 +284,10 @@ def init_db(db_path: Path | str | None = None) -> Path | str:
     if not is_url(resolved):
         resolved = Path(resolved)
         resolved.parent.mkdir(parents=True, exist_ok=True)
+    with get_connection(resolved) as connection:
+        if upgrade.is_current(connection):
+            return resolved  # the usual case, and it must not wait for another window's write
+    if not is_url(resolved):
         with _native_errors():
             upgrade.upgrade_file(resolved, DATABASE_BUSY_TIMEOUT_MS)
     with _write_connection(resolved) as connection:
@@ -298,7 +311,7 @@ def _column(name: str, column: str, purpose: str):
     return _TABLE[name].c[column]
 
 
-def _storable(name: str, data: dict) -> tuple[dict, dict]:
+def _storable(name: str, data: dict, keep_blank: Iterable[str] = ()) -> tuple[dict, dict]:
     """Keep known columns, with text as text, and split off what a typed column cannot hold."""
     values = {}
     for key in ("id", *TABLE_COLUMNS[name]):
@@ -309,7 +322,7 @@ def _storable(name: str, data: dict) -> tuple[dict, dict]:
             raise TypeError(f"{key} must be a single value")
         is_text = isinstance(_TABLE[name].c[key].type, Text) and key not in RULES[name]
         values[key] = str(value) if is_text and value is not None else value
-    return typed_values.split(values, RULES[name])
+    return typed_values.split(values, RULES[name], keep_blank)
 
 
 def _insert(connection: Connection, name: str, values: dict, set_aside: dict) -> int:
@@ -402,28 +415,34 @@ def delete_person(person_id: int, db_path: Path | str | None = None) -> None:
 def get_record(table: str, record_id: int, db_path: Path | str | None = None) -> dict | None:
     source = _table(table)
     with get_connection(db_path) as connection:
-        row = connection.execute(select(source).where(source.c.id == record_id)).mappings().first()
+        row = connection.execute(_select(table).where(source.c.id == record_id)).mappings().first()
     allowed = _ACCESS.get()
     if row is not None and allowed is not None and row["id" if table == "people" else "person_id"] not in allowed:
         return None  # the same answer as an id that does not exist
     return typed_values.as_written(row) if row is not None else None
 
 
+def _select(table: str):
+    """Read dates as the text they are stored as, so one another program wrote badly still reads."""
+    columns = _TABLE[table].c
+    return select(*(type_coerce(c, Text).label(c.name) if isinstance(c.type, (Date, DateTime)) else c for c in columns))
+
+
+_COMPARE = {"gte": operator.ge, "lte": operator.le, "": operator.eq}
+
+
 def _filter(table: str, key: str, value: object):
-    name, _, operator = key.partition("__")
+    """The database's condition for one filter, and the same test for a value it set aside."""
+    name, _, kind = key.partition("__")
     column = _column(table, name, "filter")
-    if operator == "like":
-        return column.icontains(str(value), autoescape=True)
-    stored = typed_values.split({name: value}, RULES[table])[0][name]
-    if stored is None:
-        return false()  # not a value this column can hold, so nothing matches it
-    if operator == "gte":
-        return column >= stored
-    if operator == "lte":
-        return column <= stored
-    if operator:
+    if kind == "like":
+        return column.icontains(str(value), autoescape=True), lambda written: str(value).lower() in str(written).lower()
+    if kind not in _COMPARE:
         raise ValueError(f"Unsupported filter column: {key}")
-    return column == stored
+    compare = _COMPARE[kind]
+    stored = typed_values.split({name: value}, RULES[table])[0][name]
+    condition = false() if stored is None else compare(column, stored)
+    return condition, lambda written: compare(str(written), str(value))
 
 
 def list_records(
@@ -435,22 +454,47 @@ def list_records(
     limit: int | None = None,
     db_path: Path | str | None = None,
 ) -> list[dict]:
+    """List records. A value its column could not hold is filtered and ordered by its own text.
+
+    Leaving those out would hide a critical result from a dated view because its date was written
+    "20260428".
+    """
     source = _table(table)
     order = _column(table, order_by, "order_by")
     _require_access(person_id if "person_id" in TABLE_COLUMNS[table] else None)
-    query = select(source)
+    query = _select(table)
     if person_id is not None and "person_id" in TABLE_COLUMNS[table]:
         query = query.where(source.c.person_id == person_id)
+    tests = {}
     for key, value in (filters or {}).items():
         if value not in (None, ""):
-            query = query.where(_filter(table, key, value))
-    # Blank and unreadable values sort before everything else, and ties follow the record id.
+            condition, tests[key] = _filter(table, key, value)
+            column = key.partition("__")[0]
+            if column in RULES[table]:
+                condition = or_(condition, source.c.unreadable_values.is_not(None))
+            query = query.where(condition)
+    # Blank values sort before everything else, and ties follow the record id.
     if descending:
         query = query.order_by(order.desc().nulls_last(), source.c.id.desc())
     else:
         query = query.order_by(order.asc().nulls_first(), source.c.id.asc())
     with get_connection(db_path) as connection:
-        return [typed_values.as_written(row) for row in connection.execute(query.limit(limit)).mappings()]
+        stored = connection.execute(query).mappings().all()
+    set_aside = {row["id"]: typed_values.unpack(row["unreadable_values"]) for row in stored if row["unreadable_values"]}
+    rows = [
+        row
+        for row in map(typed_values.as_written, stored)
+        if row["id"] not in set_aside or all(_matches(row, key, test) for key, test in tests.items())
+    ]
+    if any(order_by in values for values in set_aside.values()):
+        rows.sort(key=lambda row: (str(row[order_by] or ""), row["id"]), reverse=descending)
+    return rows[:limit]
+
+
+def _matches(row: dict, key: str, test: Callable[[object], bool]) -> bool:
+    """Repeat a filter for a row the query let through only because it has something set aside."""
+    written = row[key.partition("__")[0]]
+    return written not in (None, "") and test(written)
 
 
 def list_people(db_path: Path | str | None = None) -> list[dict]:
@@ -471,7 +515,7 @@ def export_all_tables(db_path: Path | str | None = None) -> dict:
 
 def _restore_row(connection: Connection, table: str, row: dict) -> None:
     """Insert a backup row, or update the record that already has its id."""
-    values, set_aside = _storable(table, row)
+    values, set_aside = _storable(table, row, REQUIRED[table])
     if not values:
         return
     record_id = values.get("id")
@@ -505,5 +549,7 @@ def import_all_tables(
                 _restore_row(connection, table, row)
             if connection.dialect.name == "postgresql" and rows:
                 # Rows restored with their own ids do not advance the id sequence.
-                highest = select(func.coalesce(func.max(_TABLE[table].c.id), 1)).scalar_subquery()
-                connection.execute(select(func.setval(func.pg_get_serial_sequence(table, "id"), highest)))
+                sequence = func.pg_get_serial_sequence(table, "id")
+                highest = select(func.max(_TABLE[table].c.id)).scalar_subquery()
+                # Never backwards, which would hand out a deleted record's id again.
+                connection.execute(select(func.setval(sequence, func.greatest(func.nextval(sequence), highest))))

@@ -73,7 +73,7 @@ class Person(Record, Dated, Base):
     relationship: Mapped[str | None]
     emergency_contact: Mapped[str | None]
     notes: Mapped[str | None]
-    profile_password_enabled: Mapped[int | None] = mapped_column(server_default="0")
+    profile_password_enabled: Mapped[int | None] = mapped_column(server_default="0", info={"choices": (0, 1)})
     profile_password_hash: Mapped[str | None]
     profile_password_hint: Mapped[str | None]
 

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -18,7 +20,7 @@ from tests.test_api import LOCAL
 from tests.test_basic import _two_profiles_with_allergies
 
 PASSWORD = "correct horse"
-NO_SUCH_PROFILE = {"{}", "Profile not found.", "Profile not found"}
+NO_SUCH_PROFILE = {"{}", "[]", "Profile not found.", "Profile not found"}
 
 
 class Clock:
@@ -193,7 +195,7 @@ def test_a_forgotten_check_fails_closed_in_every_helper(tmp_path):
         lambda: services.delete_item("allergies", person_id=alice, record_id=record, db_path=db_path),
         lambda: services.update_person(alice, {"name": "X"}, db_path=db_path),
         lambda: services.delete_person(alice, db_path=db_path),
-        lambda: fhir.export_bundle(person_id=alice, db_path=db_path),
+        lambda: json.loads(fhir.export_bundle(person_id=alice, db_path=db_path)).get("entry", []),
         lambda: fhir.export_bundle(db_path=db_path),
         lambda: imports_exports.export_json_backup(db_path=db_path),
         lambda: db.export_all_tables(db_path=db_path),
@@ -205,7 +207,7 @@ def test_a_forgotten_check_fails_closed_in_every_helper(tmp_path):
         with db.limit_access(limit):
             for helper in helpers:
                 try:
-                    answer = helper()
+                    answer = str(helper())
                 except (db.AccessDenied, LookupError, ValueError) as refusal:
                     answer = str(refusal)
                 else:

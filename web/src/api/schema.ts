@@ -113,14 +113,673 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/record-types": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Record Types */
+        get: operations["list_record_types_api_record_types_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/people/{person_id}/records/{table}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Records */
+        get: operations["list_records_api_people__person_id__records__table__get"];
+        put?: never;
+        /** Add Record */
+        post: operations["add_record_api_people__person_id__records__table__post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/people/{person_id}/records/{table}/{record_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete Record */
+        delete: operations["delete_record_api_people__person_id__records__table___record_id__delete"];
+        options?: never;
+        head?: never;
+        /**
+         * Edit Record
+         * @description Change the fields sent and no others.
+         *
+         *     A value the source wrote oddly ("sometime last year") must not block an edit to the notes beside
+         *     it, so only problems this edit causes or touches are refused.
+         */
+        patch: operations["edit_record_api_people__person_id__records__table___record_id__patch"];
+        trace?: never;
+    };
+    "/api/people/{person_id}/dashboard": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Dashboard */
+        get: operations["dashboard_api_people__person_id__dashboard_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/people/{person_id}/provider-summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Provider Summary */
+        get: operations["provider_summary_api_people__person_id__provider_summary_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/people/{person_id}/emergency-snapshot": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Emergency Snapshot */
+        get: operations["emergency_snapshot_api_people__person_id__emergency_snapshot_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/people/{person_id}/condition-records": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Condition Records */
+        get: operations["condition_records_api_people__person_id__condition_records_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/body-parts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Body Parts */
+        get: operations["body_parts_api_body_parts_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/people/{person_id}/body-map/{part}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Body Area */
+        get: operations["body_area_api_people__person_id__body_map__part__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/people/{person_id}/insights": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Make Insights */
+        post: operations["make_insights_api_people__person_id__insights_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/people/{person_id}/chat": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Chat */
+        post: operations["chat_api_people__person_id__chat_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ai": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Ai Settings */
+        get: operations["ai_settings_api_ai_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ai/key": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Store Ai Key */
+        put: operations["store_ai_key_api_ai_key_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ai/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Test Ai Key */
+        post: operations["test_ai_key_api_ai_test_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/people/{person_id}/export/backup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Export Person Backup */
+        get: operations["export_person_backup_api_people__person_id__export_backup_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/people/{person_id}/export/fhir": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Export Person Fhir */
+        get: operations["export_person_fhir_api_people__person_id__export_fhir_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/export/backup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Export Backup */
+        get: operations["export_backup_api_export_backup_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/export/fhir": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Export Fhir */
+        get: operations["export_fhir_api_export_fhir_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/samples/{kind}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Sample Csv */
+        get: operations["sample_csv_api_samples__kind__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/people/{person_id}/import/{kind}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Import Csv */
+        post: operations["import_csv_api_people__person_id__import__kind__post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/import/backup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Restore Backup */
+        post: operations["restore_backup_api_import_backup_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/import/fhir": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Import Fhir */
+        post: operations["import_fhir_api_import_fhir_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** AiSettings */
+        AiSettings: {
+            /** Provider */
+            provider: string;
+            /** Key Configured */
+            key_configured: boolean;
+            /** Replay */
+            replay: boolean;
+            /** Model */
+            model: string;
+            /** Chat Models */
+            chat_models: string[];
+            /** Max Tokens */
+            max_tokens: number;
+            /** Context Bytes */
+            context_bytes: number;
+            /** Can Store Key */
+            can_store_key: boolean;
+            /** Privacy Notice */
+            privacy_notice: string;
+            /** Example Questions */
+            example_questions: string[];
+        };
+        /** ApiKey */
+        ApiKey: {
+            /** Api Key */
+            api_key: string;
+        };
+        /** BodyArea */
+        BodyArea: {
+            /** Status */
+            status: string;
+            /** Reason */
+            reason: string;
+            /** Latest Date */
+            latest_date: string | null;
+            /** Records */
+            records: components["schemas"]["BodyRecord"][];
+        };
+        /** BodyPart */
+        BodyPart: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Systems */
+            systems: string[];
+        };
+        /** BodyRecord */
+        BodyRecord: {
+            /** Source Table */
+            source_table: string;
+            /** Record Id */
+            record_id: number;
+            /** Name */
+            name: string;
+            /** Date */
+            date: string | null;
+            /** Value */
+            value: string | number | null;
+            /** Numeric Value */
+            numeric_value: string | number | null;
+            /** Unit */
+            unit: string | null;
+            /** Flag */
+            flag: string | null;
+            /** Reference Range */
+            reference_range: string | null;
+            /** Note */
+            note: string | null;
+            /** Relevance */
+            relevance: string;
+            /** Flagged */
+            flagged: ("current" | "historical") | null;
+        };
+        /** ChatReply */
+        ChatReply: {
+            /** Answer */
+            answer: string;
+        };
+        /** ChatRequest */
+        ChatRequest: {
+            /** Question */
+            question: string;
+            /**
+             * History
+             * @default []
+             */
+            history: components["schemas"]["Turn"][];
+            /**
+             * Consent
+             * @default false
+             */
+            consent: boolean;
+        };
+        /**
+         * ConditionRecords
+         * @description A tracked condition and the records commonly kept for it. ``mapped`` is false when this app
+         *     knows no such records, which is different from knowing them and finding none.
+         */
+        ConditionRecords: {
+            /** Name */
+            name: string;
+            /** Mapped */
+            mapped: boolean;
+            /** Headline Table */
+            headline_table?: string | null;
+            /** Headline Record */
+            headline_record?: string | null;
+            /** Records */
+            records: {
+                [key: string]: {
+                    [key: string]: string | number | null;
+                }[];
+            };
+        };
+        /** Dashboard */
+        Dashboard: {
+            /** Allergies */
+            allergies: {
+                [key: string]: string | number | null;
+            }[];
+            /** Active Medications */
+            active_medications: {
+                [key: string]: string | number | null;
+            }[];
+            /** Latest Labs */
+            latest_labs: {
+                [key: string]: string | number | null;
+            }[];
+            /** Recent Entries */
+            recent_entries: {
+                [key: string]: string | number | null;
+            }[];
+            /** Upcoming Appointments */
+            upcoming_appointments: {
+                [key: string]: string | number | null;
+            }[];
+            /** Overdue Reminders */
+            overdue_reminders: {
+                [key: string]: string | number | null;
+            }[];
+            /** Due Soon Reminders */
+            due_soon_reminders: {
+                [key: string]: string | number | null;
+            }[];
+            /** Wearable Summary */
+            wearable_summary: {
+                [key: string]: string | number | null;
+            }[];
+            /** Conditions */
+            conditions: {
+                [key: string]: string | number | null;
+            }[];
+        };
+        /** Field */
+        Field: {
+            /** Name */
+            name: string;
+            /** Label */
+            label: string;
+            /**
+             * Kind
+             * @default text
+             * @enum {string}
+             */
+            kind: "text" | "textarea" | "date" | "timestamp" | "number" | "choice";
+            /**
+             * Options
+             * @default []
+             */
+            options: string[];
+            /**
+             * Required
+             * @default false
+             */
+            required: boolean;
+            /**
+             * Starts Today
+             * @default false
+             */
+            starts_today: boolean;
+        };
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
+        };
+        /**
+         * Imported
+         * @description What an import did. ``counts`` is null for a backup restore, which does not count its records.
+         */
+        Imported: {
+            /** Counts */
+            counts: {
+                [key: string]: number;
+            } | null;
+            /** Skipped */
+            skipped: string[];
+        };
+        /** Included */
+        Included: {
+            /**
+             * Medications
+             * @default true
+             */
+            medications: boolean;
+            /**
+             * Allergies
+             * @default true
+             */
+            allergies: boolean;
+            /**
+             * Labs
+             * @default true
+             */
+            labs: boolean;
+            /**
+             * Health Entries
+             * @default true
+             */
+            health_entries: boolean;
+            /**
+             * Appointments
+             * @default true
+             */
+            appointments: boolean;
+            /**
+             * Reminders
+             * @default true
+             */
+            reminders: boolean;
+            /**
+             * Wearables
+             * @default true
+             */
+            wearables: boolean;
+        };
+        /** InsightReport */
+        InsightReport: {
+            /** Report */
+            report: string;
+            /** Warning */
+            warning?: string | null;
+            /** Provider Details */
+            provider_details?: string | null;
+        };
+        /** InsightRequest */
+        InsightRequest: {
+            /** Start */
+            start?: string | null;
+            /** End */
+            end?: string | null;
+            /**
+             * Focus Area
+             * @default General overview
+             * @enum {string}
+             */
+            focus_area: "General overview" | "Medication adherence" | "Lab trends" | "Activity and sleep" | "Weight trend" | "Symptoms by body system" | "Doctor visit preparation" | "Follow-up reminders";
+            /**
+             * @default {
+             *       "medications": true,
+             *       "allergies": true,
+             *       "labs": true,
+             *       "health_entries": true,
+             *       "appointments": true,
+             *       "reminders": true,
+             *       "wearables": true
+             *     }
+             */
+            include: components["schemas"]["Included"];
+            /**
+             * Use Ai
+             * @default false
+             */
+            use_ai: boolean;
+            /**
+             * Consent
+             * @default false
+             */
+            consent: boolean;
         };
         /** NewPassword */
         NewPassword: {
@@ -128,6 +787,15 @@ export interface components {
             password: string;
             /** Hint */
             hint?: string | null;
+        };
+        /** Outcome */
+        Outcome: {
+            /** Ok */
+            ok: boolean;
+            /** Message */
+            message: string;
+            /** Detail */
+            detail?: string | null;
         };
         /** Password */
         Password: {
@@ -180,6 +848,34 @@ export interface components {
             locked: boolean;
             /** Password Hint */
             password_hint?: string | null;
+        };
+        /** RecordType */
+        RecordType: {
+            /**
+             * Table
+             * @enum {string}
+             */
+            table: "health_entries" | "medications" | "allergies" | "lab_results" | "appointments" | "reminders" | "wearable_records" | "conditions";
+            /** Title */
+            title: string;
+            /** Singular */
+            singular: string;
+            /** Order By */
+            order_by: string;
+            /** Newest First */
+            newest_first: boolean;
+            /** Fields */
+            fields: components["schemas"]["Field"][];
+        };
+        /** Turn */
+        Turn: {
+            /**
+             * Role
+             * @enum {string}
+             */
+            role: "user" | "assistant";
+            /** Content */
+            content: string;
         };
         /** ValidationError */
         ValidationError: {
@@ -487,6 +1183,749 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_record_types_api_record_types_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecordType"][];
+                };
+            };
+        };
+    };
+    list_records_api_people__person_id__records__table__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                table: "health_entries" | "medications" | "allergies" | "lab_results" | "appointments" | "reminders" | "wearable_records" | "conditions";
+                person_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: string | number | null;
+                    }[];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    add_record_api_people__person_id__records__table__post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                table: "health_entries" | "medications" | "allergies" | "lab_results" | "appointments" | "reminders" | "wearable_records" | "conditions";
+                person_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    [key: string]: string | number | null;
+                };
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: string | number | null;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_record_api_people__person_id__records__table___record_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                table: "health_entries" | "medications" | "allergies" | "lab_results" | "appointments" | "reminders" | "wearable_records" | "conditions";
+                record_id: number;
+                person_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    edit_record_api_people__person_id__records__table___record_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                table: "health_entries" | "medications" | "allergies" | "lab_results" | "appointments" | "reminders" | "wearable_records" | "conditions";
+                record_id: number;
+                person_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    [key: string]: string | number | null;
+                };
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: string | number | null;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    dashboard_api_people__person_id__dashboard_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                person_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Dashboard"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    provider_summary_api_people__person_id__provider_summary_get: {
+        parameters: {
+            query?: {
+                labs?: boolean;
+                timeline?: boolean;
+                wearables?: boolean;
+                start?: string | null;
+                end?: string | null;
+            };
+            header?: never;
+            path: {
+                person_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": string;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    emergency_snapshot_api_people__person_id__emergency_snapshot_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                person_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": string;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    condition_records_api_people__person_id__condition_records_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                person_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConditionRecords"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    body_parts_api_body_parts_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BodyPart"][];
+                };
+            };
+        };
+    };
+    body_area_api_people__person_id__body_map__part__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                part: "heart" | "lungs" | "brain" | "liver" | "kidneys" | "stomach_intestines" | "bones" | "muscles" | "skin" | "thyroid" | "pancreas" | "lymph_nodes" | "reproductive_organs" | "general_body";
+                person_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BodyArea"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    make_insights_api_people__person_id__insights_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                person_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InsightRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InsightReport"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    chat_api_people__person_id__chat_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                person_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChatRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChatReply"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    ai_settings_api_ai_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AiSettings"];
+                };
+            };
+        };
+    };
+    store_ai_key_api_ai_key_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ApiKey"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Outcome"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    test_ai_key_api_ai_test_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Outcome"];
+                };
+            };
+        };
+    };
+    export_person_backup_api_people__person_id__export_backup_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                person_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    export_person_fhir_api_people__person_id__export_fhir_get: {
+        parameters: {
+            query?: {
+                version?: "R4" | "R5";
+            };
+            header?: never;
+            path: {
+                person_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    export_backup_api_export_backup_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+        };
+    };
+    export_fhir_api_export_fhir_get: {
+        parameters: {
+            query?: {
+                version?: "R4" | "R5";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    sample_csv_api_samples__kind__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                kind: "labs" | "wearables";
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    import_csv_api_people__person_id__import__kind__post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                kind: "labs" | "wearables";
+                person_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/octet-stream": string;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Imported"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    restore_backup_api_import_backup_post: {
+        parameters: {
+            query?: {
+                clear_existing?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/octet-stream": string;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Imported"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    import_fhir_api_import_fhir_post: {
+        parameters: {
+            query?: {
+                clear_existing?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/octet-stream": string;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Imported"];
+                };
             };
             /** @description Validation Error */
             422: {

@@ -52,9 +52,10 @@ def normalize_fhir_version(version: str) -> str:
 def export_bundle(version: str = "R4", person_id: int | None = None, db_path: Path | str | None = None) -> str:
     db_path = db.DB_PATH if db_path is None else db_path
     version = normalize_fhir_version(version)
-    people = services.list_people(db_path=db_path)
-    if person_id is not None:
-        people = [person for person in people if int(person["id"]) == person_id]
+    if person_id is None:
+        people = services.list_people(db_path=db_path)
+    else:
+        people = [person] if (person := services.get_person(person_id, db_path=db_path)) else []
 
     entries = []
     for person in people:

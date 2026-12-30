@@ -28,7 +28,7 @@ VALID = {
     "appointments": {"appointment_date": "2026-02-01", "title": "Check-up", "status": ""},
     "reminders": {"due_date": "2026-02-01", "title": "Refill", "reminder_type": "Medication", "status": "Upcoming"},
     "wearable_records": {"timestamp": "2026-01-05T08:00:00-05:00", "metric_type": "Steps", "value": "8000"},
-    "conditions": {"condition_name": "Type 2 Diabetes", "source": "Primary Care"},
+    "conditions": {"condition_name": "Diabetes", "source": "Primary Care"},
 }
 TABLES = list(VALID)
 # Reached before a profile is open, and carrying nobody's records.

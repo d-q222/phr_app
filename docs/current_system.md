@@ -245,9 +245,8 @@ Facts that matter for migration:
 `app.FIELD_CONFIGS` still repeats the columns for Streamlit's forms.
 
 **Migrations run at startup on the user's own file** (`backend/upgrade.py`, Alembic revisions in
-`backend/migrations/versions/`). The file is backed up to `data/backups/`, converted on a separate copy,
-checked record by record against the original, and only then swapped in. Any failure leaves the original
-untouched. A new revision needs a frozen copy of the schema it creates; a test fails when an upgraded
+`backend/migrations/versions/`). The file is backed up to `data/backups/`, converted, and checked record
+by record against the backup, all in one transaction. Any failure, crash or full disk undoes it. A new revision needs a frozen copy of the schema it creates; a test fails when an upgraded
 file and a new one differ.
 
 ### There are no entity types

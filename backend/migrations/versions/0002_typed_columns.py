@@ -25,7 +25,7 @@ APPOINTMENT_STATUSES = ("Scheduled", "Completed", "Canceled", "Missed", "Needs F
 REMINDER_STATUSES = ("Upcoming", "Completed", "Dismissed", "Overdue")
 STAMPS = {"created_at": TIMESTAMP, "updated_at": TIMESTAMP}
 RULES = {
-    "people": STAMPS | {"date_of_birth": DATE},
+    "people": STAMPS | {"date_of_birth": DATE, "profile_password_enabled": (0, 1)},
     "allergies": STAMPS,
     "medications": STAMPS | {"start_date": DATE, "end_date": DATE, "status": MEDICATION_STATUSES},
     "lab_results": STAMPS
@@ -36,6 +36,9 @@ RULES = {
     "wearable_records": {"value": NUMBER, "created_at": TIMESTAMP},
     "conditions": STAMPS | {"noted_date": DATE},
 }
+REQUIRED = {
+    "created_at", "updated_at", "lab_date", "entry_date", "appointment_date", "due_date", "value", "profile_password_enabled",
+}  # fmt: skip
 
 SCHEMA = """
 CREATE TABLE people (
@@ -238,8 +241,12 @@ def upgrade() -> None:
         if statement.strip():
             op.execute(statement)
     for table, rows in saved.items():
+        known = {column[1] for column in connection.execute(text(f"PRAGMA table_info({table})"))}
         for row in rows:
-            values, set_aside = split(row, RULES[table])
+            values, set_aside = split(row, RULES[table], REQUIRED)
+            # A column this app never had goes along with the values its own columns cannot hold.
+            set_aside |= {key: values.pop(key) for key in set(values) - known if values[key] is not None}
+            values = {key: value for key, value in values.items() if key in known}
             values = {key: _stored(value) for key, value in values.items()} | {"unreadable_values": pack(set_aside)}
             columns = ", ".join(values)
             connection.execute(text(f"INSERT INTO {table} ({columns}) VALUES (:{', :'.join(values)})"), values)
