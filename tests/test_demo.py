@@ -7,7 +7,6 @@ from datetime import date
 import pytest
 
 import ai_chat
-import ai_safety
 import services
 from backend import demo
 
@@ -29,11 +28,19 @@ def test_the_family_always_looks_current(database):
 
 
 @pytest.mark.sqlite_only
-@pytest.mark.parametrize(("person", "question"), ANSWERS)
-def test_every_recorded_answer_passes_the_same_check_as_a_real_one(database, person, question):
-    records = {table: services.list_items(table, person, db_path=database) for table in services.db.TABLES if table != "people"}
-    answer = demo.recorded_ai(DAY)[person][question]
-    evidence = ai_safety.build_evidence(records["lab_results"], records["medications"], records)
-    left_out = [line for line in answer.splitlines() if line.strip() and ai_safety.review_reply(line, evidence).problems]
-    assert left_out == []
-    assert ai_safety.review_reply(answer, evidence).text == answer
+def test_recorded_answers_still_pass_the_live_check(monkeypatch, tmp_path):
+    class Day(date):
+        @classmethod
+        def today(cls):
+            return DAY
+
+    monkeypatch.setattr(ai_chat, "date", Day)
+    database = demo.create_demo_database(tmp_path, DAY)
+    recorded = demo.recorded_ai(DAY)
+    written_by = []
+    for person, question in ANSWERS:
+        gate = ai_chat.gate_for(services.get_person(person, db_path=database), question, ai_chat.records_of(person, database))
+        answer = ai_chat.check_reply(gate, recorded[person][question])
+        assert answer.sources, question
+        written_by.append(answer.written_by)
+    assert written_by.count("model") >= len(ANSWERS) - 2

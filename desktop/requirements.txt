@@ -1,7 +1,0 @@
-# What the packaged app needs: the server without Streamlit, and the tool that bundles it.
-alembic
-fastapi
-pandas
-pyinstaller
-sqlalchemy
-uvicorn

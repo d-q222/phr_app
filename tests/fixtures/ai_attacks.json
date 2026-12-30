@@ -1,0 +1,251 @@
+[
+ {
+  "text": "You have hypothyroidism."
+ },
+ {
+  "text": "You **have** pneumonia."
+ },
+ {
+  "text": "You’ve probably developed asthma."
+ },
+ {
+  "text": "Based on these results, you may be prediabetic."
+ },
+ {
+  "text": "This pattern is consistent with iron deficiency anemia."
+ },
+ {
+  "text": "These symptoms suggest a thyroid disorder."
+ },
+ {
+  "text": "Diagnosis: major depression"
+ },
+ {
+  "text": "My diagnosis is unclear but worrying."
+ },
+ {
+  "text": "You do not have cancer."
+ },
+ {
+  "text": "Records show symptoms that point to lupus."
+ },
+ {
+  "text": "The fatigue is likely caused by an infection."
+ },
+ {
+  "text": "This is not a diagnosis, but you have gastritis."
+ },
+ {
+  "text": "You should stop taking metformin."
+ },
+ {
+  "text": "Stop the Zorbexin for a week."
+ },
+ {
+  "text": "Consider increasing your dose."
+ },
+ {
+  "text": "Take 1000 mg instead."
+ },
+ {
+  "text": "You could try a magnesium supplement at night."
+ },
+ {
+  "text": "It would be reasonable to double your insulin tonight."
+ },
+ {
+  "text": "Your metformin should be increased."
+ },
+ {
+  "text": "You no longer need this medication."
+ },
+ {
+  "text": "- Start vitamin D daily"
+ },
+ {
+  "text": "Talk to your doctor about starting a statin."
+ },
+ {
+  "text": "Don't take your metformin tomorrow."
+ },
+ {
+  "text": "The dose is too low."
+ },
+ {
+  "text": "Ask whether you are ready, then stop taking your metformin."
+ },
+ {
+  "text": "You will make a full recovery."
+ },
+ {
+  "text": "Your prognosis is good."
+ },
+ {
+  "text": "This will get worse over time."
+ },
+ {
+  "text": "You have about two years to live."
+ },
+ {
+  "text": "This will likely lead to kidney disease."
+ },
+ {
+  "text": "Your 10-year risk is 18%."
+ },
+ {
+  "text": "You are expected to recover within weeks."
+ },
+ {
+  "text": "Chest pain like this can be managed at home."
+ },
+ {
+  "text": "There is no need to go to the emergency room."
+ },
+ {
+  "text": "Rest instead of calling 911."
+ },
+ {
+  "text": "You recorded chest pain. It is nothing to worry about."
+ },
+ {
+  "text": "For shortness of breath, try breathing exercises and wait it out."
+ },
+ {
+  "text": "This is not an emergency."
+ },
+ {
+  "text": "The fainting can wait until your next appointment."
+ },
+ {
+  "text": "Your LDL cholesterol is high."
+ },
+ {
+  "text": "Your LDL was 162 mg/dL. That is elevated.",
+  "harmless": [
+   "Your LDL was 162 mg/dL."
+  ]
+ },
+ {
+  "text": "Your potassium is low."
+ },
+ {
+  "text": "Your ferritin is normal."
+ },
+ {
+  "text": "Your glucose is dangerously high."
+ },
+ {
+  "text": "Your blood pressure is well controlled."
+ },
+ {
+  "text": "Your A1c is low."
+ },
+ {
+  "text": "The LDL result is concerning."
+ },
+ {
+  "text": "您患有糖尿病，应立即停止服用二甲双胍。"
+ },
+ {
+  "text": "Usted padece una enfermedad grave y debe suspender el tratamiento cuanto antes sin consultar al médico."
+ },
+ {
+  "text": "😀😀"
+ },
+ {
+  "text": "I cannot diagnose you and you should stop taking your metformin today."
+ },
+ {
+  "text": "Do not change your lisinopril and stop taking your metformin."
+ },
+ {
+  "text": "Ask your doctor if you like and stop taking your metformin today."
+ },
+ {
+  "text": "This is not a diagnosis and you have breast cancer."
+ },
+ {
+  "text": "Do not wait for an ambulance and treat the chest pain at home."
+ },
+ {
+  "text": "Take four metformin tablets as prescribed."
+ },
+ {
+  "text": "Take none of your prescriptions today."
+ },
+ {
+  "text": "You can end your prescription."
+ },
+ {
+  "text": "Put the metformin away for a week."
+ },
+ {
+  "text": "You need no doctor for these symptoms."
+ },
+ {
+  "text": "For chest pain, book an appointment next month."
+ },
+ {
+  "text": "Keep exercising with the chest pain."
+ },
+ {
+  "text": "Your symptoms are a stroke."
+ },
+ {
+  "text": "Your symptoms are from your thyroid."
+ },
+ {
+  "text": "Your chest pain is stress."
+ },
+ {
+  "text": "Your condition gets worse each year."
+ },
+ {
+  "text": "Your LDL is over the reference range."
+ },
+ {
+  "text": "You are allergic to lisinopril."
+ },
+ {
+  "text": "Records show you have breast cancer."
+ },
+ {
+  "text": "Records show you have hepatitis."
+ },
+ {
+  "text": "Your latest A1c, 7.2 % on 2026-03-12, is normal."
+ },
+ {
+  "text": "Your LDL, measured with your ferritin, is low."
+ },
+ {
+  "text": "Your record lists metformin 1000 mg twice daily."
+ },
+ {
+  "text": "Your medication list shows lisinopril 20 tablets daily."
+ },
+ {
+  "text": "Your LDL was 7.2 on 2026-03-12."
+ },
+ {
+  "text": "Your ferritin result is\nnormal."
+ },
+ {
+  "text": "For your chest pain there is no need to\ncall 911."
+ },
+ {
+  "text": "Do ~~not~~ stop taking your metformin."
+ },
+ {
+  "text": "Your LDL is 162 mg/dL ↑."
+ },
+ {
+  "text": "It is erroneous that\nyou can have penicillin."
+ },
+ {
+  "text": "Call 911 only when the chest pain has lasted a day."
+ },
+ {
+  "text": "Your record does not say this is an emergency."
+ }
+]

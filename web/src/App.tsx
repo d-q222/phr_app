@@ -68,11 +68,6 @@ export function App() {
     tellOtherTabs("replaced");
   }, [startAgain, tellOtherTabs]);
 
-  const reloadAi = useCallback(async () => {
-    const ai = await send(api.GET("/api/ai"));
-    setData((current) => current && { ...current, ai });
-  }, []);
-
   useEffect(() => {
     Promise.all([send(api.GET("/api/people")), send(api.GET("/api/record-types")), send(api.GET("/api/ai")), send(api.GET("/api/health"))]).then(
       ([people, recordTypes, ai, health]) => setData({ people, recordTypes, ai, demo: Boolean(health.demo) }),
@@ -84,7 +79,7 @@ export function App() {
 
   useLockWhenQuiet(data?.people ?? [], loadPeople);
 
-  const context = useMemo(() => data && { ...data, reloadPeople, recordsReplaced, reloadAi, announce }, [data, reloadPeople, recordsReplaced, reloadAi, announce]);
+  const context = useMemo(() => data && { ...data, reloadPeople, recordsReplaced, announce }, [data, reloadPeople, recordsReplaced, announce]);
   if (error)
     return (
       <main className="start">

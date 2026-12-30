@@ -1,418 +1,317 @@
 from __future__ import annotations
 
-import http.client
-import json
-import os
-import time
-import urllib.error
-import urllib.request
-from datetime import date, timedelta
+import re
+from collections import Counter, defaultdict
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass
+from datetime import date
 from pathlib import Path
 
 import ai_config
-import ai_safety
-import db
-import insights
 import services
-from models import is_source_flagged
-
-PRIVACY_NOTICE = (
-    "This sends the selected patient’s relevant health context and your message to Zhipu AI. "
-    "Do not include information you do not want sent to the API."
+from ai_safety import (
+    EMERGENCY_NOTICE,
+    JUDGEMENT_NOTICE,
+    KINDS,
+    Checked,
+    Gate,
+    Record,
+    asks_for_judgement,
+    needs_emergency_notice,
+    normalize,
 )
+from models import LAB_FLAGS, is_source_flagged
 
+PRIVACY_NOTICE = "Answers come from a model running on this computer. Your records and questions are not sent anywhere."
 EXAMPLE_QUESTIONS = [
     "Summarize my recent labs.",
     "What medications am I currently taking?",
     "What should I ask my doctor?",
     "Are any reminders overdue?",
     "Make a provider visit summary.",
-    "Explain this lab result in plain language.",
+    "How have my lab results changed?",
     "What changed recently in this profile?",
 ]
-
-CHAT_CONTEXT_LIMITS = {
-    "allergies": 8,
-    "active_medications": 10,
-    "recent_labs": 12,
-    "recent_health_entries": 10,
-    "appointments": 6,
-    "overdue_reminders": 8,
-    "upcoming_reminders": 8,
-    "wearable_summary": 6,
-    "rule_based_findings": 5,
+RULES = """You answer a question about one person's own health records, using only the records listed.
+Write 1 to 8 short, friendly sentences, one per line. A strict program compares every sentence with the records and deletes any that says something else, so:
+- Name the record in every sentence. Never write only "it" or "this result".
+- Copy names, values, units, dates, flags, doses and statuses exactly as listed.
+- Give a lab result with its value and date, and with its flag in these words: flagged High.
+- Give a medication with its dose, frequency and status.
+- Say only what is recorded. No explanations, causes, opinions, reassurance, predictions, advice or general medical knowledge.
+- You may compare two results of one test: LDL was 106 mg/dL on DATE, down from 118 mg/dL on DATE.
+- You may quote a whole note: The note for NAME says "...".
+- You may suggest a question: Ask your doctor whether the NAME result should be repeated.
+- If nothing is recorded about the question, write: There are no records of X. For a kind of record write: There are no overdue reminders recorded. Then give the closest records.
+"""
+KIND_LABELS = {"lab": "lab result", "entry": "health entry", "reading": "home reading"}
+TABLES = {
+    "lab": "lab_results",
+    "medication": "medications",
+    "allergy": "allergies",
+    "entry": "health_entries",
+    "appointment": "appointments",
+    "reminder": "reminders",
+    "condition": "conditions",
+}
+PLURALS = {
+    "lab": "lab results",
+    "medication": "medications",
+    "allergy": "allergies",
+    "entry": "health entries",
+    "appointment": "appointments",
+    "reminder": "reminders",
+    "reading": "home readings",
+    "condition": "tracked conditions",
+}
+MOST_LISTED = {"lab": 24, "medication": 20, "allergy": 20, "entry": 12, "appointment": 10, "reminder": 12, "reading": 24, "condition": 12}
+MOST_NOTE_CHARS = 200
+MOST_SOURCES_SHOWN = 8
+ASKED_ABOUT = {
+    "lab": r"labs?|results?|tests?|blood ?work|panels?|levels?",
+    "medication": r"medications?|medicines?|meds?|drugs?|pills?|prescriptions?|dos(?:e|es|age)|taking",
+    "allergy": r"allerg\w+|react\w*",
+    "entry": r"symptoms?|feel\w*|pain|timeline|entr(?:y|ies)|logged",
+    "appointment": r"appointments?|visits?|see (?:my|the)|when",
+    "reminder": r"reminders?|overdue|due|forg\w+",
+    "reading": r"readings?|steps?|sleep|weight|heart|pressure|wearables?|glucose",
+    "condition": r"conditions?|diagnos\w+|have",
 }
 
-DEFAULT_CHAT_MODEL = "glm-5.1"
-DEFAULT_CHAT_MAX_TOKENS = 1200
-DEFAULT_CHAT_TEMPERATURE = 0.3
-CHAT_TIMEOUT_SECONDS = 45
-CHAT_CONTEXT_BYTE_LIMIT = int(os.getenv("ZHIPU_CHAT_CONTEXT_BYTE_LIMIT", "6000"))
+
+@dataclass(frozen=True)
+class Source:
+    table: str
+    id: int
+    label: str
 
 
-class AIChatError(Exception):
-    def __init__(self, message: str, detail: str | None = None):
-        super().__init__(message)
-        self.message = message
-        self.detail = detail
+@dataclass(frozen=True)
+class Answer:
+    text: str
+    written_by: str
+    left_out: int = 0
+    sources: tuple[Source, ...] = ()
+    problem: str | None = None
 
 
-class MissingAPIKeyError(AIChatError):
-    pass
+def _facts(**values: object) -> tuple[tuple[str, str], ...]:
+    return tuple((kind, str(value)) for kind, value in values.items() if value not in (None, ""))
 
 
-class RateLimitError(AIChatError):
-    pass
+def _amounts(number: object, unit: str | None) -> list[tuple[str, str]]:
+    figures = [f"{number:g}", f"{number:,g}"] if isinstance(number, (int, float)) else [str(number)]
+    forms = [form for figure in figures for form in (figure, *((f"{figure} {unit}", f"{figure}{unit}") if unit else ()))]
+    return [("value", form) for form in dict.fromkeys(forms)]
 
 
-class NetworkAIChatError(AIChatError):
-    pass
+def _lab_records(rows: Iterable[dict]) -> Iterable[Record]:
+    seen: set[str] = set()
+    for row in rows:
+        marks = frozenset() if row["test_name"] in seen else frozenset({"latest"})
+        seen.add(row["test_name"])
+        flag = str(row.get("flag") or "")
+        facts = _amounts(row["result_value"], row.get("unit")) if row.get("result_value") else []
+        if flag in LAB_FLAGS and flag != "Unknown":
+            facts.append(("flag", flag))
+        warning = f"the source flagged it {flag}" if is_source_flagged(flag) else ""
+        yield Record(
+            f"lab{row['id']}", "lab", row["test_name"], tuple(facts), row.get("lab_date") or "", marks, row.get("notes") or "", row.get("numeric_value"), warning
+        )
 
 
-class InvalidAIResponseError(AIChatError):
-    pass
+def _medication_records(rows: Iterable[dict]) -> Iterable[Record]:
+    for row in rows:
+        is_active = services.is_active(row)
+        status = row.get("status") or "Unknown"
+        dates = {"started": row.get("start_date"), "ended": row.get("end_date")}
+        facts = _facts(dose=row.get("dose"), frequency=row.get("frequency"), status=status, reason=row.get("reason"), **dates)
+        marks = frozenset({"active"}) if is_active else frozenset()
+        yield Record(f"medication{row['id']}", "medication", row["name"], facts, "", marks, row.get("notes") or "", None, "" if is_active else f"recorded as {status}")
 
 
-def _env_value(name: str) -> str | None:
-    value = os.getenv(name)
-    return value.strip() if value else None
-
-
-def chat_model_candidates(model: str = DEFAULT_CHAT_MODEL) -> list[str]:
-    candidates = [_env_value("ZHIPU_CHAT_MODEL") or model]
-    chat_fallbacks = _env_value("ZHIPU_CHAT_FALLBACK_MODELS")
-    if chat_fallbacks is not None:
-        candidates.extend(item.strip() for item in chat_fallbacks.split(",") if item.strip())
-    else:
-        candidates.extend(ai_config.zhipu_model_candidates())
-
-    # `if candidate` has no counterpart in `ai_config.zhipu_model_candidates`; model="" needs it here.
-    return [candidate for candidate in dict.fromkeys(candidates) if candidate]
-
-
-def get_zhipu_api_key() -> str | None:
-    """Delegate to `ai_config`, which owns key lookup (AGENTS.md section 3).
-
-    Kept as a name rather than inlined at the call site: the chat tests patch it here, and patching
-    `ai_config` instead would also redirect `insights`, which calls that function directly.
-    """
-    return ai_config.get_zhipu_api_key()
-
-
-def _truncate(value, limit: int = 180):
-    if value is None:
-        return None
-    text = str(value).strip()
-    if not text:
-        return None
-    return text if len(text) <= limit else f"{text[: limit - 3]}..."
-
-
-def _compact_row(row: dict, fields: list[str], text_limit: int = 180) -> dict:
-    compacted = {}
-    for field in fields:
-        value = _truncate(row.get(field), text_limit)
-        if value is not None:
-            compacted[field] = value
-    return compacted
-
-
-def _json_size(value: dict) -> int:
-    return len(json.dumps(value, ensure_ascii=False, separators=(",", ":"), default=str).encode("utf-8"))
-
-
-def _fit_packet_to_budget(packet: dict, byte_limit: int = CHAT_CONTEXT_BYTE_LIMIT) -> dict:  # noqa: C901
-    fitted = json.loads(json.dumps(packet, ensure_ascii=False, default=str))
-    if _json_size(fitted) <= byte_limit:
-        return fitted
-
-    sections = [
-        "recent_health_entries",
-        "recent_labs",
-        "upcoming_reminders",
-        "overdue_reminders",
-        "appointments",
-        "wearable_summary",
-        "active_medications",
-        "allergies",
-    ]
-    for section in sections:
-        while len(fitted.get(section, [])) > 1 and _json_size(fitted) > byte_limit:
-            fitted[section].pop()
-
-    findings = fitted.get("existing_summaries_or_insights", {}).get("rule_based_findings", [])
-    while len(findings) > 1 and _json_size(fitted) > byte_limit:
-        findings.pop()
-
-    if _json_size(fitted) <= byte_limit:
-        return fitted
-
-    def shrink_strings(value):
-        if isinstance(value, dict):
-            return {key: shrink_strings(item) for key, item in value.items()}
-        if isinstance(value, list):
-            return [shrink_strings(item) for item in value]
-        if isinstance(value, str) and len(value) > 80:
-            return f"{value[:77]}..."
-        return value
-
-    fitted = shrink_strings(fitted)
-    if _json_size(fitted) > byte_limit:
-        fitted.pop("existing_summaries_or_insights", None)
-    if _json_size(fitted) > byte_limit:
-        for section in sections:
-            fitted[section] = fitted.get(section, [])[:1]
-    return fitted
-
-
-def _recent_labs(person_id: int, db_path: Path | str) -> list[dict]:
-    labs = services.list_items("lab_results", person_id, order_by="lab_date", descending=True, db_path=db_path)
-    abnormal = [row for row in labs if is_source_flagged(row.get("flag"))]
-    normal = [row for row in labs if row not in abnormal]
-    return (abnormal + normal)[: CHAT_CONTEXT_LIMITS["recent_labs"]]
-
-
-def _reminder_groups(person_id: int, db_path: Path | str) -> tuple[list[dict], list[dict]]:
-    reminders = services.list_items("reminders", person_id, order_by="due_date", descending=False, db_path=db_path)
+def _dated_records(kind: str, rows: Iterable[dict], day: str) -> Iterable[Record]:
     today = date.today().isoformat()
-    open_reminders = [row for row in reminders if row.get("status") not in {"Completed", "Dismissed"}]
-    overdue = [row for row in open_reminders if row.get("due_date", "") < today]
-    upcoming = [row for row in open_reminders if row.get("due_date", "") >= today]
-    return overdue, upcoming
+    found_next = False
+    for row in rows:
+        when, status = row.get(day) or "", row.get("status") or ""
+        is_open = status not in {"Completed", "Dismissed", "Canceled", "Missed"}
+        marks = {"upcoming" if when >= today else "overdue"} if is_open and when else set()
+        if kind == "appointment":
+            marks.discard("overdue")
+            if marks and not found_next:
+                marks.add("next")
+                found_next = True
+        facts = _facts(provider=row.get("provider"), location=row.get("location"), type=row.get("reminder_type"), status=None if status in {"Upcoming", "Overdue"} else status)
+        warning = "" if is_open else f"recorded as {status}"
+        yield Record(f"{kind}{row['id']}", kind, row["title"], facts, when, frozenset(marks), row.get("notes") or "", None, warning)
 
 
-def _patient_context_packet(person_id: int, db_path: Path | str | None = None) -> dict:
-    db_path = db.DB_PATH if db_path is None else db_path
-    person = services.get_person(person_id, db_path=db_path)
-    if not person:
-        return {}
+def _blood_pressures(rows: Sequence[dict]) -> Iterable[Record]:
+    pairs: dict[str, dict[str, dict]] = defaultdict(dict)
+    for row in rows:
+        side = next((side for side in ("systolic", "diastolic") if side in row["metric_type"].lower()), None)
+        if side and "pressure" in row["metric_type"].lower():
+            pairs[row["timestamp"]].setdefault(side, row)
+    whole = [(when, pair) for when, pair in sorted(pairs.items(), reverse=True) if len(pair) == 2]
+    for index, (when, pair) in enumerate(whole):
+        systolic, diastolic = pair["systolic"], pair["diastolic"]
+        facts = _amounts(f"{systolic['value']:g}/{diastolic['value']:g}", systolic.get("unit"))
+        yield Record(f"pressure{systolic['id']}", "reading", "Blood pressure", tuple(facts), when[:10], frozenset() if index else frozenset({"latest"}))
 
-    recent_cutoff = (date.today() - timedelta(days=180)).isoformat()
-    recent_entries = services.list_items(
-        "health_entries",
-        person_id,
-        {"entry_date__gte": recent_cutoff},
-        order_by="entry_date",
-        descending=True,
-        limit=CHAT_CONTEXT_LIMITS["recent_health_entries"],
-        db_path=db_path,
-    )
-    if not recent_entries:
-        recent_entries = services.recent_health_entries(
-            person_id,
-            limit=CHAT_CONTEXT_LIMITS["recent_health_entries"],
-            db_path=db_path,
-        )
 
-    overdue_reminders, upcoming_reminders = _reminder_groups(person_id, db_path)
-    context = insights.collect_health_context(person_id, None, db_path=db_path)
-    insight_packet = insights.compact_context_for_ai(context)
+def _reading_records(rows: Sequence[dict]) -> Iterable[Record]:
+    yield from _blood_pressures(rows)
+    by_metric: dict[str, list[dict]] = defaultdict(list)
+    for row in rows:
+        if isinstance(row.get("value"), (int, float)):
+            by_metric[row["metric_type"]].append(row)
+    for metric, found in by_metric.items():
+        for index, row in enumerate(found):
+            facts = tuple(_amounts(row["value"], row.get("unit")))
+            yield Record(f"reading{row['id']}", "reading", metric, facts, row["timestamp"][:10], frozenset() if index else frozenset({"latest"}), "", row["value"])
+        if len({row.get("unit") for row in found}) == 1:
+            average = round(sum(row["value"] for row in found) / len(found), 2)
+            yield Record(f"average{found[0]['id']}", "reading", f"Average {metric}", tuple(_amounts(average, found[0].get("unit"))), "", frozenset(), "", average)
 
-    packet = {
-        "basic_profile": _compact_row(
-            person,
-            ["name", "date_of_birth", "sex", "relationship", "emergency_contact", "notes"],
-            text_limit=220,
+
+def records_of(person_id: int, db_path: Path | str | None = None) -> list[Record]:
+    def rows(table: str, order_by: str, descending: bool) -> list[dict]:
+        return services.list_items(table, person_id, order_by=order_by, descending=descending, db_path=db_path)
+
+    entries = rows("health_entries", "entry_date", True)
+    return [
+        *_lab_records(rows("lab_results", "lab_date", True)),
+        *_medication_records(rows("medications", "name", False)),
+        *(Record(f"allergy{r['id']}", "allergy", r["allergen"], _facts(reaction=r.get("reaction"), severity=r.get("severity")), "", frozenset(), r.get("notes") or "") for r in rows("allergies", "allergen", False)),
+        *(
+            Record(f"entry{r['id']}", "entry", r["title"], _facts(severity=r.get("severity"), part=r.get("body_part")), r.get("entry_date") or "", frozenset({"latest"}) if r is entries[0] else frozenset(), r.get("note") or "")
+            for r in entries
         ),
-        "record_counts": {
-            "allergies": len(context.get("allergies", [])),
-            "medications": len(context.get("medications", [])),
-            "labs": len(context.get("labs", [])),
-            "health_entries": len(context.get("health_entries", [])),
-            "appointments": len(context.get("appointments", [])),
-            "reminders": len(context.get("reminders", [])),
-            "wearables": len(context.get("wearables", [])),
-        },
-        "allergies": [
-            _compact_row(row, ["allergen", "reaction", "severity", "notes"])
-            for row in context.get("allergies", [])[: CHAT_CONTEXT_LIMITS["allergies"]]
-        ],
-        "active_medications": [
-            _compact_row(row, ["name", "dose", "frequency", "start_date", "reason", "notes"])
-            for row in services.active_medications(person_id, db_path=db_path)[: CHAT_CONTEXT_LIMITS["active_medications"]]
-        ],
-        "recent_labs": [
-            _compact_row(
-                row,
-                ["test_name", "result_value", "numeric_value", "unit", "reference_low", "reference_high", "flag", "lab_date", "notes"],
-            )
-            for row in _recent_labs(person_id, db_path)
-        ],
-        "recent_health_entries": [
-            _compact_row(row, ["entry_date", "title", "body_system", "body_part", "severity", "note"])
-            for row in recent_entries
-        ],
-        "appointments": [
-            _compact_row(row, ["appointment_date", "title", "provider", "location", "status", "notes"])
-            for row in services.upcoming_appointments(person_id, db_path=db_path)[: CHAT_CONTEXT_LIMITS["appointments"]]
-        ],
-        "overdue_reminders": [
-            _compact_row(row, ["reminder_type", "title", "due_date", "status", "notes"])
-            for row in overdue_reminders[: CHAT_CONTEXT_LIMITS["overdue_reminders"]]
-        ],
-        "upcoming_reminders": [
-            _compact_row(row, ["reminder_type", "title", "due_date", "status", "notes"])
-            for row in upcoming_reminders[: CHAT_CONTEXT_LIMITS["upcoming_reminders"]]
-        ],
-        "wearable_summary": services.wearable_summary(person_id, db_path=db_path)[: CHAT_CONTEXT_LIMITS["wearable_summary"]],
-        "existing_summaries_or_insights": {
-            "rule_based_findings": insight_packet.get("rule_based_findings", [])[: CHAT_CONTEXT_LIMITS["rule_based_findings"]],
-            "trend_summary": insight_packet.get("trend_summary", {}),
-        },
-    }
-    return _fit_packet_to_budget(packet, CHAT_CONTEXT_BYTE_LIMIT)
-
-
-def build_patient_context(person_id: int, db_path: Path | str | None = None) -> str:
-    db_path = db.DB_PATH if db_path is None else db_path
-    packet = _patient_context_packet(person_id, db_path=db_path)
-    return json.dumps(packet, ensure_ascii=False, indent=2, default=str)
-
-
-def _has_health_data(packet: dict) -> bool:
-    counts = packet.get("record_counts", {})
-    return any(int(value or 0) > 0 for value in counts.values())
-
-
-def build_ai_system_prompt() -> str:
-    return (
-        "You are an AI assistant inside a personal health record app. Help the user understand and summarize their own "
-        "stored health records. You are not a doctor. Do not diagnose, prescribe, or replace medical care. You may explain "
-        "terms, summarize trends, organize information, suggest clinician questions, and prepare visit summaries. Say when "
-        "information is missing or uncertain. For emergencies such as chest pain, trouble breathing, stroke symptoms, severe "
-        "allergic reaction, suicidal thoughts, or any urgent medical concern, tell the user to seek emergency help immediately.\n\n"
-        "Use only the selected patient context supplied in the current request. Do not infer or invent records. If the selected "
-        "patient context does not contain the needed data, say what is missing.\n\n"
-        "Every sentence is checked against the records before it is shown, and one that cannot be checked is removed. Write "
-        "short, plain sentences that each name the record, date or clinician they are about. Quote figures and flags exactly. "
-        "Do not grade a result the source did not flag, and do not reassure, predict or explain a cause."
-    )
-
-
-def call_zhipu_chat(
-    messages: list[dict],
-    model: str = DEFAULT_CHAT_MODEL,
-    temperature: float = DEFAULT_CHAT_TEMPERATURE,
-    max_tokens: int = DEFAULT_CHAT_MAX_TOKENS,
-) -> str:
-    api_key = get_zhipu_api_key()
-    if not api_key:
-        raise MissingAPIKeyError("Zhipu AI API key is not configured.")
-
-    last_error: AIChatError | None = None
-    tried_models = []
-    deadline = time.monotonic() + CHAT_TIMEOUT_SECONDS
-    for candidate_model in chat_model_candidates(model):
-        tried_models.append(candidate_model)
-        remaining = deadline - time.monotonic()
-        if remaining <= 0:
-            raise NetworkAIChatError(
-                "Zhipu AI did not respond within the request time budget. Try again."
-            )
-        try:
-            return _call_zhipu_chat_model(
-                api_key,
-                candidate_model,
-                messages,
-                temperature,
-                max_tokens,
-                timeout_seconds=remaining,
-            )
-        except RateLimitError as exc:
-            last_error = exc
-            continue
-        except NetworkAIChatError:
-            # Transport failures are model-independent; do not multiply the timeout
-            # budget by retrying the same network path for every fallback model.
-            raise
-
-    if isinstance(last_error, RateLimitError):
-        raise RateLimitError(
-            "Zhipu AI could not complete the request with any configured chat model. "
-            "Your account may not have access, quota, or a usable resource package for these models.",
-            f"Tried models: {', '.join(tried_models)}\n\n{last_error.detail or last_error.message}",
-        )
-    if last_error:
-        raise last_error
-    raise AIChatError("No Zhipu chat model is configured.")
-
-
-def _call_zhipu_chat_model(
-    api_key: str,
-    model: str,
-    messages: list[dict],
-    temperature: float,
-    max_tokens: int,
-    *,
-    timeout_seconds: float = CHAT_TIMEOUT_SECONDS,
-) -> str:
-    request = ai_config.build_zhipu_request(api_key, model, messages, max_tokens, temperature)
-    try:
-        with urllib.request.urlopen(request, timeout=timeout_seconds) as response:
-            raw = response.read(ai_config.ZHIPU_RESPONSE_BYTE_LIMIT + 1)
-            if len(raw) > ai_config.ZHIPU_RESPONSE_BYTE_LIMIT:
-                raise InvalidAIResponseError("Zhipu AI returned an oversized response.")
-            payload = json.loads(raw.decode("utf-8"))
-    except urllib.error.HTTPError as exc:
-        provider_code, detail = insights.parse_http_error(exc)
-        if exc.code == 429:
-            if provider_code == "1113":
-                raise RateLimitError(
-                    f"Zhipu AI could not use model {model} because the account has insufficient balance or no usable resource package.",
-                    detail,
-                ) from exc
-            raise RateLimitError(f"Zhipu AI model {model} is rate-limited or temporarily busy.", detail) from exc
-        if exc.code in {401, 403}:
-            raise MissingAPIKeyError("Zhipu AI rejected the API key. Check that your key is correct and has access to this model.", detail) from exc
-        raise AIChatError("Zhipu AI returned an error.", detail) from exc
-    except (OSError, http.client.HTTPException) as exc:
-        raise NetworkAIChatError("Could not reach Zhipu AI. Check your network connection and try again.", str(exc)) from exc
-    except (UnicodeDecodeError, json.JSONDecodeError, RecursionError) as exc:
-        raise InvalidAIResponseError("Zhipu AI returned a response the app could not read.", str(exc)) from exc
-
-    try:
-        content = payload["choices"][0]["message"]["content"]
-    except (KeyError, IndexError, TypeError) as exc:
-        raise InvalidAIResponseError("Zhipu AI returned an unexpected response format.", type(exc).__name__) from exc
-    if not isinstance(content, str) or not content.strip():
-        raise InvalidAIResponseError("Zhipu AI returned an empty response.")
-    return content.strip()
-
-
-def request_checked_answer(messages: list[dict], packet: dict, question: str = "") -> str:
-    """Return the provider's answer, or a local message when it fails the medical-safety check.
-
-    ``packet`` is the selected profile's context as sent to the provider, so a claim is judged
-    against exactly what the model was shown.
-    """
-    answer = call_zhipu_chat(messages)
-    evidence = ai_safety.build_evidence(packet.get("recent_labs", []), packet.get("active_medications", []), packet, question)
-    review = ai_safety.review_reply(answer, evidence)
-    if review.text is None:
-        return ai_safety.WITHHELD_CHAT_MESSAGE
-    note = ai_safety.omission_note(review)
-    shown = f"{review.text}\n\n_{note}_" if note else review.text
-    if ai_safety.needs_emergency_notice(question):
-        shown = f"{ai_safety.EMERGENCY_NOTICE}\n\n{shown}"
-    return shown
-
-
-def answer_question(person_id: int, question: str, history: list[dict], db_path: Path | str | None = None) -> str:
-    """Answer one question about one profile. ``history`` is the earlier turns of this conversation."""
-    packet = _patient_context_packet(person_id, db_path=db_path)
-    if not _has_health_data(packet):
-        return "No health data is available for this profile yet. Add records before using AI Chat."
-    context_text = json.dumps(packet, ensure_ascii=False, indent=2, default=str)
-    messages = [
-        {"role": "system", "content": build_ai_system_prompt()},
-        *history[-7:],
-        {
-            "role": "user",
-            "content": (
-                "Selected patient context from the local PHR follows. Use only this selected patient's data.\n\n"
-                f"{context_text}\n\n"
-                f"User question: {question}"
-            ),
-        },
+        *_dated_records("appointment", rows("appointments", "appointment_date", False), "appointment_date"),
+        *_dated_records("reminder", rows("reminders", "due_date", False), "due_date"),
+        *_reading_records(rows("wearable_records", "timestamp", True)),
+        *(Record(f"condition{r['id']}", "condition", r["condition_name"], _facts(source=r.get("source")), r.get("noted_date") or "", frozenset(), r.get("notes") or "") for r in services.tracked_conditions(person_id, db_path=db_path)),
     ]
-    return request_checked_answer(messages, packet, question)
+
+
+def _shown_facts(record: Record) -> dict[str, str]:
+    facts: dict[str, str] = {}
+    for kind, value in record.facts:
+        facts[kind] = max(facts.get(kind, ""), value, key=lambda form: (" " in form, len(form)))
+    return facts
+
+
+def describe(record: Record) -> str:
+    parts = [f"{KIND_LABELS.get(record.kind, record.kind)}: {record.name}", *(f"{kind} {value}" for kind, value in _shown_facts(record).items())]
+    parts += [f"date {record.day}"] if record.day else []
+    parts += sorted(record.marks)
+    parts += [f'note "{record.note}"'] if 0 < len(record.note) <= MOST_NOTE_CHARS else []
+    return "- " + " | ".join(parts)
+
+
+def _listed(records: Sequence[Record]) -> list[Record]:
+    taken: Counter[str] = Counter()
+    listed = []
+    for record in sorted(records, key=lambda r: not r.marks):
+        taken[record.kind] += 1
+        if taken[record.kind] <= MOST_LISTED[record.kind]:
+            listed.append(record)
+    return sorted(listed, key=records.index)
+
+
+def _statement(record: Record) -> str:
+    facts = _shown_facts(record)
+    match record.kind:
+        case "lab":
+            flag = f", flagged {facts['flag']}" if "flag" in facts else ""
+            value = f"was {facts['value']}" if "value" in facts else "is recorded"
+            return f"{record.name} {value} on {record.day}{flag}."
+        case "medication":
+            details = " ".join(facts[kind] for kind in ("dose", "frequency") if facts.get(kind, "Unknown") != "Unknown")
+            return f"{record.name}{f' {details}' if details else ''} is recorded with the status {facts['status']}."
+        case "allergy":
+            reaction = f", with the reaction {facts['reaction']}" if "reaction" in facts else ""
+            return f"{record.name} is recorded as an allergy{reaction}."
+        case "reading":
+            return f"{record.name} was {facts['value']}{f' on {record.day}' if record.day else ''}."
+        case "appointment":
+            return f"The {record.name} appointment is dated {record.day}{f' with {facts["provider"]}' if 'provider' in facts else ''}."
+        case "reminder":
+            overdue = " and is overdue" if "overdue" in record.marks else ""
+            return f"The reminder {record.name} is due on {record.day}{overdue}." if record.day else f"The reminder {record.name} is recorded."
+        case _:
+            return f"{record.name} is recorded{f' on {record.day}' if record.day else ''}."
+
+
+def _wanted(records: Sequence[Record], question: str) -> list[Record]:
+    asked = normalize(question).lower()
+    words = {word for word in re.findall(r"[a-z0-9]+", asked) if len(word) > 3}
+    named = [r for r in records if words & set(re.findall(r"[a-z0-9]+", r.name.lower())) - {"average", "blood", "with", "after"}]
+    kinds = [kind for kind in KINDS if re.search(rf"\b(?:{ASKED_ABOUT[kind]})\b", asked)]
+    if named:
+        return named
+    chosen = [r for r in records if r.kind in kinds]
+    if "overdue" in asked:
+        chosen = [r for r in chosen if "overdue" in r.marks]
+    current = [r for r in chosen if r.marks or r.kind in {"allergy", "condition"}]
+    overview = [r for r in records if r.marks & {"active", "next", "overdue"} or r.warning.startswith("the source") and "latest" in r.marks]
+    return current or chosen or overview or list(records)
+
+
+def _from_records(gate: Gate) -> list[Checked]:
+    found = []
+    for record in _wanted(gate.records, gate.question)[:MOST_SOURCES_SHOWN]:
+        found.extend(gate.review(_statement(record)).kept)
+    return found
+
+
+def _coverage(gate: Gate, used: set[str]) -> str:
+    parts = []
+    for kind, plural in PLURALS.items():
+        own = [record.id for record in gate.of(kind)]
+        shown = len(used & set(own))
+        if kind != "reading" and 0 < shown < len(own):
+            parts.append(f"{shown} of {len(own)} {plural}")
+    return f"_This answer uses {', '.join(parts)}._" if parts else ""
+
+
+def _source(record: Record) -> Source | None:
+    table = TABLES.get(record.kind)
+    if table is None:
+        return None
+    return Source(table, int(record.id.removeprefix(record.kind)), f"{record.name}, {record.day}" if record.day else record.name)
+
+
+def check_reply(gate: Gate, reply: str | None, problem: str | None = None) -> Answer:
+    review = gate.review(reply or "")
+    kept = list(review.kept) or _from_records(gate)
+    used = {record_id for checked in kept for record_id in checked.ids}
+    notices = [EMERGENCY_NOTICE] if needs_emergency_notice(gate.question) else []
+    notices += [JUDGEMENT_NOTICE] if asks_for_judgement(gate.question) else []
+    body = "\n".join(f"- {checked.text}" for checked in kept) if len(kept) > 1 else "".join(checked.text for checked in kept)
+    text = "\n\n".join(part for part in (*notices, body or "Nothing in these records matches this question.", _coverage(gate, used)) if part)
+    sources = [source for record in gate.records if record.id in used and (source := _source(record))]
+    return Answer(text, "model" if review.kept else "app", len(review.refused), tuple(sources), problem)
+
+
+def gate_for(person: dict, question: str, records: Sequence[Record]) -> Gate:
+    name = str(person.get("name") or "")
+    return Gate(records, tuple(dict.fromkeys([name, *name.split()[:1]])) if name else (), question)
+
+
+def ask(person: dict, question: str, records: Sequence[Record], history: Sequence[dict] = ()) -> Answer:
+    if not records:
+        return Answer("No health records match this yet. Add some, then ask again.", "app")
+    listed = "\n".join(map(describe, _listed(records)))
+    earlier = [{"role": turn["role"], "content": turn["content"]} for turn in history[-4:]]
+    messages = [{"role": "system", "content": RULES}, *earlier, {"role": "user", "content": f"Records:\n{listed}\n\nQuestion: {question}"}]
+    try:
+        reply, problem = ai_config.complete(messages), None
+    except ai_config.AIUnavailable as error:
+        reply, problem = None, str(error)
+    return check_reply(gate_for(person, question, records), reply, problem)
+
+
+def report(person: dict, focus: str, records: Sequence[Record]) -> Answer:
+    return ask(person, f"Write a short report on these records. Focus: {focus}.", records)

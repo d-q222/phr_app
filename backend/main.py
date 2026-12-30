@@ -1,11 +1,12 @@
 from __future__ import annotations
 
 import hmac
+import secrets
 from urllib.parse import urlsplit
 
 from fastapi import APIRouter, FastAPI, Request, Response
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
@@ -31,7 +32,7 @@ from backend.schemas import NewPassword, Password, PersonEdit, PersonIn, PersonO
 READ_METHODS = {"GET", "HEAD", "OPTIONS"}
 # These compute an answer from the fictional records and store nothing.
 DEMO_REPORTS = ("/insights", "/chat")
-LAUNCH_HEADER = "x-phr-launch"
+OPEN_PATH = "/api/open"
 DEMO_READ_ONLY = "This public demo uses fictional records and is read-only."
 
 router = APIRouter(prefix="/api")
@@ -129,18 +130,41 @@ def _is_from_another_site(request: Request) -> bool:
     return origin is not None and urlsplit(origin).netloc != request.headers.get("host")
 
 
+class Opened:
+    def __init__(self, token: str) -> None:
+        self._token: str | None = token
+        self._cookie = secrets.token_urlsafe(32)
+
+    @staticmethod
+    def _name(request: Request) -> str:
+        return f"phr_opened_{request.url.port}"
+
+    def holds(self, request: Request) -> bool:
+        return hmac.compare_digest(request.cookies.get(self._name(request), "").encode(), self._cookie.encode())
+
+    def enter(self, request: Request, token: str = "") -> Response:
+        if self._token is None or not hmac.compare_digest(token.encode(), self._token.encode()):
+            return JSONResponse({"detail": "This address works once. Start the app again."}, status_code=403)
+        self._token = None
+        response = RedirectResponse("/", status_code=303)
+        response.set_cookie(self._name(request), self._cookie, httponly=True, samesite="strict", path="/")
+        return response
+
+
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or load_settings()
     app = FastAPI(title="Family Health Record API", docs_url="/api/docs", redoc_url=None, openapi_url="/api/openapi.json")
     app.state.settings = settings
     app.state.sessions = Sessions()
+    if settings.launch_token:
+        opened = Opened(settings.launch_token)
+        app.add_api_route(OPEN_PATH, opened.enter, include_in_schema=False)
     if not settings.demo:
         db.init_db(settings.db_path)
 
     @app.middleware("http")
     async def guard(request: Request, call_next):
-        sent = request.headers.get(LAUNCH_HEADER, "")
-        if settings.launch_token and not hmac.compare_digest(sent.encode(), settings.launch_token.encode()):
+        if settings.launch_token and request.url.path != OPEN_PATH and not opened.holds(request):
             return JSONResponse({"detail": "Open this from the Family Health Record app"}, status_code=403)
         if request.method not in READ_METHODS:
             if settings.demo and not request.url.path.endswith(DEMO_REPORTS):

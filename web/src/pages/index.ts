@@ -8,7 +8,6 @@ import { Family } from "./Family";
 import { Files } from "./Files";
 import { Insights } from "./Insights";
 import { Labs, Wearables } from "./Measured";
-import { Settings } from "./Settings";
 import { EmergencySnapshot, ProviderSummary } from "./Summaries";
 
 type Page = {
@@ -38,10 +37,9 @@ export const PAGES = [
   about("provider-summary", "Provider summary", "For a visit", ProviderSummary),
   about("emergency-snapshot", "Emergency snapshot", "For a visit", EmergencySnapshot),
   about("insights", "Health insights", "Ask", Insights),
-  about("chat", "AI chat", "Ask", Chat),
+  about("chat", "Ask the records", "Ask", Chat),
   about("files", "Import and export", "Manage", Files),
   { id: "family", title: "Profiles", group: "Manage", aboutPerson: false, component: Family },
-  { id: "settings", title: "AI settings", group: "Manage", aboutPerson: false, component: Settings },
 ] satisfies Page[] as Page[];
 
 export type PageId = string;

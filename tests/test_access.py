@@ -193,7 +193,7 @@ def test_a_forgotten_check_fails_closed_in_every_helper(tmp_path):
     db_path, alice, bob, _ = _two_profiles_with_allergies(tmp_path)
     record = services.list_items("allergies", alice, db_path=db_path)[0]["id"]
     helpers = [
-        lambda: ai_chat.build_patient_context(alice, db_path=db_path),
+        lambda: ai_chat.records_of(alice, db_path),
         lambda: insights.collect_health_context(alice, None, db_path=db_path),
         lambda: services.dashboard_data(alice, db_path=db_path),
         lambda: services.generate_provider_summary(alice, db_path=db_path),

@@ -27,7 +27,7 @@ function halfTyped(label: string) {
 test("pages about nobody lead back to the person who was open", async () => {
   fakeApi({ "GET /api/people": [ALEX, MAYA], "GET /api/people/2/records/medications": [] });
   openApp("#/2/medications");
-  await userEvent.click(await screen.findByRole("link", { name: "AI settings" }));
+  await userEvent.click(await screen.findByRole("link", { name: "Profiles" }));
   expect(await screen.findByText("For Maya Rivera")).toBeInTheDocument();
   await userEvent.click(screen.getByRole("link", { name: "Medications" }));
   expect(globalThis.location.hash).toBe("#/2/medications");

@@ -21,16 +21,19 @@ export const MEDICATIONS: RecordType = {
 };
 
 export const AI = {
-  provider: "zhipu",
-  key_configured: true,
   replay: false,
-  model: "glm",
-  chat_models: ["glm"],
-  max_tokens: 220,
-  context_bytes: 1200,
-  can_store_key: true,
-  privacy_notice: "Selected records leave this computer.",
+  model: "small-model",
+  problem: null as string | null,
+  privacy_notice: "Nothing leaves this computer.",
   example_questions: ["What are my allergies?"],
+};
+
+export const ANSWER = {
+  text: "Penicillin is recorded as an allergy.",
+  written_by: "model",
+  left_out: 0,
+  sources: [{ table: "allergies", id: 1, label: "Penicillin" }],
+  problem: null as string | null,
 };
 
 export type Sent = { method: string; path: string; body: unknown };
