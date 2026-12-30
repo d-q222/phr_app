@@ -1,6 +1,4 @@
 .streamlit/secrets.toml
-.env
-.env.*
 __pycache__/
 .pytest_cache/
 data/*.db
@@ -9,3 +7,7 @@ data/*.db
 .Rhistory
 *.pyc
 .claude/*.local.md
+node_modules/
+web/dist/
+.vercel/
+.env*

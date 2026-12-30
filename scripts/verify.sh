@@ -38,4 +38,4 @@ fi
 
 # Forward optional arguments so Codex can use focused selections:
 #   ./scripts/verify.sh tests/test_basic.py -k profile
-"$PYTHON_BIN" -m pytest -q "$@"
+"$PYTHON_BIN" -m pytest -q -n auto "$@"
