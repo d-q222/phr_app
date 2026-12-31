@@ -160,3 +160,6 @@ dialog h2 { margin-bottom: 1rem; }
   .folder { display: block; border: 0; }
   .app, main { padding: 0; }
 }
+
+.slow-start { padding: 2rem; animation: appear 0s 4s both; }
+@keyframes appear { from { visibility: hidden; } }

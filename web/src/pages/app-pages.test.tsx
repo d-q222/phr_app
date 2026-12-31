@@ -111,8 +111,6 @@ test("a failed question is kept with nothing left in history, and an answer list
   const box = await screen.findByLabelText("Your question");
   expect(screen.getByRole("button", { name: "Send question" })).toBeDisabled();
   await click("What are my allergies?");
-  expect(box).toHaveValue("What are my allergies?");
-  await userEvent.type(box, "{Control>}{Enter}{/Control}");
   expect(await screen.findByRole("alert")).toHaveTextContent("The database is busy.");
   expect(box).toHaveValue("What are my allergies?");
   expect(screen.getByRole("log")).toBeEmptyDOMElement();
@@ -161,11 +159,14 @@ test("without a model the page says how to get one and still answers", async () 
   expect(await screen.findByText(/The app wrote this answer from the records/)).toBeInTheDocument();
 });
 
-test("the demo chat takes only example questions", async () => {
-  fakeApi({ "GET /api/health": { status: "ok", demo: true }, "GET /api/ai": { ...AI, replay: true, model: null } });
+test("in the demo one click on an example question gets its answer", async () => {
+  const demo = { "GET /api/health": { status: "ok", demo: true }, "GET /api/ai": { ...AI, replay: true, model: null } };
+  const sent = fakeApi({ ...demo, [CHAT]: ANSWER });
   openApp("#/1/chat");
-  expect(await screen.findByLabelText("Your question")).toHaveAttribute("readonly");
-  expect(screen.getByText(/answers only the example questions/)).toBeInTheDocument();
+  await userEvent.click(await screen.findByRole("button", { name: "What are my allergies?" }));
+  expect(await screen.findByText("Penicillin is recorded as an allergy.")).toBeInTheDocument();
+  expect(posts(sent, "chat")[0]?.body).toMatchObject({ question: "What are my allergies?" });
+  expect(screen.queryByLabelText("Your question")).toBeNull();
 });
 
 test("with no profiles the first screen adds one, with problems beside their field", async () => {
