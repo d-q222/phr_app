@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -180,14 +181,20 @@ def get_records_for_body_part(
     except (TypeError, ValueError) as error:
         raise ValueError(f"Invalid person ID: {person_id!r}") from error
 
-    results = []
-    for table in _RECORD_ADAPTERS:
-        for record in services.list_items(table, selected_person_id, db_path=db_path):
-            normalized = _normalize_record(table, record, body_part_id)
-            if normalized is not None:
-                results.append(normalized)
-    return sorted(
-        results,
-        key=lambda record: (record.date or "", record.source_table, record.record_id),
-        reverse=True,
-    )
+    return _records_of(selected_person_id, [body_part_id], db_path)[body_part_id]
+
+
+def records_by_body_part(person_id: int, db_path: Path | str | None = None) -> dict[str, list[NormalizedBodyRecord]]:
+    return _records_of(person_id, BODY_PARTS, db_path)
+
+
+def _records_of(person_id: int, parts: Iterable[str], db_path: Path | str | None) -> dict[str, list[NormalizedBodyRecord]]:
+    rows = [(table, record) for table in _RECORD_ADAPTERS for record in services.list_items(table, person_id, db_path=db_path)]
+    return {
+        part: sorted(
+            (found for table, record in rows if (found := _normalize_record(table, record, part)) is not None),
+            key=lambda record: (record.date or "", record.source_table, record.record_id),
+            reverse=True,
+        )
+        for part in parts
+    }

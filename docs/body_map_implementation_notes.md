@@ -434,3 +434,9 @@ and filtered heading, and the new profile starts without the prior selection.
 The selector remains front-view only and depends on JavaScript/custom-component support. The native
 selectbox remains the fallback. The SVG remains replaceable as long as its clickable regions retain
 Part 1 canonical IDs.
+
+## The overview (React)
+
+Before a part is chosen, the figure fills the parts that have records and marks those whose newest result the lab flagged.
+A list beside it gives the counts. `GET /api/people/{person_id}/body-map` returns every part from one read of the records,
+and a test checks that it agrees with each part's own page. It replaced `GET /api/body-parts` and the body part menu.

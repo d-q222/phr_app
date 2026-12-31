@@ -1,20 +1,21 @@
-import { useCallback, useState, type ReactNode, type SVGProps } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { api, send, type HealthRecord, type Person, type Schemas } from "../api/client";
-import type { paths } from "../api/schema";
 import { MissingNumbers, RecordTrend, SeverityChart, Undated } from "../charts/Charts";
 import { missingNumbers, severityPoints, trendPoints, uncharted, undatedCount } from "../charts/data";
-import { formatDate } from "../format";
+import { countOf, dayInWords, formatDate } from "../format";
+import { Icon } from "../icons";
 import { Load, PageTitle, Table, useLoad, type Column } from "../ui";
 
 type Part = Schemas["BodyPart"];
 type BodyRecord = Schemas["BodyRecord"];
-type PartId = paths["/api/people/{person_id}/body-map/{part}"]["get"]["parameters"]["path"]["part"];
-
-const loadParts = () => send(api.GET("/api/body-parts"));
+type PartId = Part["id"];
 
 export function BodyMap({ person }: { person: Person }) {
-  const parts = useLoad(loadParts);
-  const [selected, setSelected] = useState("");
+  const load = useCallback(() => send(api.GET("/api/people/{person_id}/body-map", { params: { path: { person_id: person.id } } })), [person.id]);
+  const parts = useLoad(load);
+  const [selected, setSelected] = useState<PartId | null>(null);
+  const [last, setLast] = useState<PartId | null>(null);
+  const select = (id: PartId | null) => (setLast(selected), setSelected(id));
   return (
     <>
       <PageTitle title="Body map">Records grouped by the part of the body they are commonly kept for.</PageTitle>
@@ -22,22 +23,26 @@ export function BodyMap({ person }: { person: Person }) {
         {(all) => {
           const part = all.find((item) => item.id === selected);
           return (
-            <div className="body-map">
-              <Figure parts={all} selected={selected} onSelect={setSelected} />
+            <div className={part ? "body-map has-part" : "body-map"}>
               <div>
-                <label className="chart-select">
-                  Body part
-                  <select value={selected} onChange={(event) => setSelected(event.target.value)}>
-                    <option value="">Choose a body part</option>
-                    {all.map((item) => (
-                      <option key={item.id} value={item.id}>
-                        {item.name}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                {part ? <Area key={part.id} personId={person.id} part={part} /> : <p className="quiet">Select a region of the figure, or choose one above, to see its records.</p>}
+                <Figure parts={all} selected={selected} onSelect={select} />
+                <p className="body-key small">
+                  <span className="key-has">Has records</span>
+                  <span className="key-none">Nothing recorded</span>
+                  {all.some((item) => item.flagged === "now") && <span className="key-flag">Flagged by the lab now</span>}
+                </p>
               </div>
+              {part ? (
+                <Shown key={part.id}>
+                  <button className="back link" onClick={() => select(null)}>
+                    <Icon name="back" />
+                    All body parts
+                  </button>
+                  <Area personId={person.id} part={part} />
+                </Shown>
+              ) : (
+                <Overview parts={all} last={last} onSelect={select} />
+              )}
             </div>
           );
         }}
@@ -46,18 +51,78 @@ export function BodyMap({ person }: { person: Person }) {
   );
 }
 
-type Choice = { parts: Part[]; selected: string; onSelect: (id: string) => void };
+function Shown({ children }: { children: ReactNode }) {
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const element = box.current;
+    if (!element) return;
+    if (document.activeElement === document.body) element.querySelector("button")?.focus({ preventScroll: true });
+    const { top } = element.getBoundingClientRect();
+    if (top < 0 || top > window.innerHeight * 0.6) element.scrollIntoView();
+  }, []);
+  return <div ref={box}>{children}</div>;
+}
 
-function Organ({ id, parts, selected, onSelect, children, ...rest }: Choice & { id: string; children: ReactNode } & Omit<SVGProps<SVGGElement>, "onSelect">) {
+const FLAGGED = { now: "Flagged by the lab now", earlier: "Flagged earlier" };
+const ORDER = ["now", "earlier", null];
+const takeLostFocus = (element: HTMLElement | null) => void (document.activeElement === document.body && element?.focus());
+
+function Overview({ parts, last, onSelect }: { parts: Part[]; last: PartId | null; onSelect: (id: PartId) => void }) {
+  const kept = parts.filter((part) => part.records > 0).toSorted((a, b) => ORDER.indexOf(a.flagged) - ORDER.indexOf(b.flagged) || b.records - a.records);
+  const empty = parts.filter((part) => part.records === 0);
+  return (
+    <div>
+      <h2>{kept.length ? "Where the records are" : "No records point to a part of the body yet"}</h2>
+      <ul className="body-parts">
+        {kept.map((part) => (
+          <li key={part.id}>
+            <button ref={part.id === last ? takeLostFocus : undefined} onClick={() => onSelect(part.id)}>
+              <strong>{part.name}</strong>
+              <span>
+                {countOf(part.records, "record")}
+                {part.latest_date && `, newest ${dayInWords(part.latest_date)}`}
+              </span>
+              {part.flagged && <em className={`is-${part.flagged}`}>{FLAGGED[part.flagged]}</em>}
+              <Icon name="forward" />
+            </button>
+          </li>
+        ))}
+      </ul>
+      {empty.length > 0 && <p className="quiet">Nothing recorded for: {empty.map((part) => part.name).join(", ")}.</p>}
+    </div>
+  );
+}
+
+type Choice = { parts: Part[]; selected: PartId | null; onSelect: (id: PartId) => void };
+
+const MARKS: Record<PartId, [number, number]> = {
+  brain: [175, 28],
+  thyroid: [165, 96],
+  lungs: [109, 160],
+  heart: [173, 178],
+  liver: [108, 230],
+  pancreas: [176, 262],
+  kidneys: [111, 262],
+  stomach_intestines: [172, 300],
+  reproductive_organs: [164, 340],
+  lymph_nodes: [203, 180],
+  bones: [57, 320],
+  muscles: [200, 370],
+  skin: [250, 300],
+  general_body: [150, 400],
+};
+
+function Organ({ id, parts, selected, onSelect, children }: Choice & { id: PartId; children: ReactNode }) {
   const part = parts.find((item) => item.id === id);
   if (!part) return null;
+  const label = [part.name, part.records ? countOf(part.records, "record") : "nothing recorded", part.flagged && FLAGGED[part.flagged].toLowerCase()].filter(Boolean).join(", ");
   return (
     <g
-      {...rest}
       id={id}
+      className={part.records ? "has-records" : undefined}
       role="button"
       tabIndex={0}
-      aria-label={part.name}
+      aria-label={label}
       aria-pressed={selected === id}
       onClick={() => onSelect(id)}
       onKeyDown={(event) => {
@@ -66,7 +131,7 @@ function Organ({ id, parts, selected, onSelect, children, ...rest }: Choice & { 
         onSelect(id);
       }}
     >
-      <title>{part.name}</title>
+      <title>{label}</title>
       {children}
     </g>
   );
@@ -128,6 +193,11 @@ function Figure(shared: Choice) {
           <circle key={`${x} ${y}`} className="organ" cx={x} cy={y} r="6" />
         ))}
       </Organ>
+      {shared.parts
+        .filter((part) => part.flagged === "now")
+        .map(({ id }) => (
+          <circle key={id} className="flag-mark" cx={MARKS[id][0]} cy={MARKS[id][1]} r="7" />
+        ))}
     </svg>
   );
 }
@@ -137,7 +207,6 @@ const COLUMNS = [
   column("date", "Date", "timestamp"),
   column("name", "Record"),
   column("value", "Value"),
-  column("unit", "Unit"),
   column("flag", "Source flag"),
   column("flagged", "Flag history"),
   column("reference_range", "Reference range"),
@@ -162,7 +231,7 @@ function chartRecords(records: BodyRecord[]): Record<"lab_results" | "wearable_r
 
 function Area({ personId, part }: { personId: number; part: Part }) {
   const load = useCallback(
-    () => send(api.GET("/api/people/{person_id}/body-map/{part}", { params: { path: { person_id: personId, part: part.id as PartId } } })),
+    () => send(api.GET("/api/people/{person_id}/body-map/{part}", { params: { path: { person_id: personId, part: part.id } } })),
     [personId, part.id],
   );
   const area = useLoad(load);
@@ -188,10 +257,10 @@ function Area({ personId, part }: { personId: number; part: Part }) {
                 ) : (
                   <dl className="counts">
                     {[
-                      ["Relevant records", records.length],
-                      ["Current flagged", records.filter((r) => r.flagged === "current").length],
+                      ["Records", records.length],
+                      ["Flagged now", records.filter((r) => r.flagged === "current").length],
                       ["Flagged earlier", records.filter((r) => r.flagged === "historical").length],
-                      ["Latest date", latest_date ? formatDate(latest_date) : "None"],
+                      ["Newest", latest_date ? formatDate(latest_date) : "None"],
                     ].map(([label, value]) => (
                       <div key={label}>
                         <dt>{label}</dt>
@@ -208,6 +277,7 @@ function Area({ personId, part }: { personId: number; part: Part }) {
                 const rows = found.map((r) =>
                   Object.assign({}, r, {
                     id: `${r.source_table}-${r.record_id}`,
+                    value: r.value === null || r.value === "" ? null : [r.value, r.unit].filter(Boolean).join(" "),
                     flagged: isAnyFlagged ? (r.flagged ? FLAGGED_WORDS[r.flagged] : "Not flagged") : null,
                   }),
                 );

@@ -19,7 +19,7 @@ from backend.access import DbPath, OpenPerson
 from backend.records import Record, refuse
 from backend.visits import Group
 from body_map_config import BODY_PARTS, BODY_SYSTEMS, BodyPartId
-from body_map_services import NormalizedBodyRecord, get_records_for_body_part
+from body_map_services import NormalizedBodyRecord, get_records_for_body_part, records_by_body_part
 from body_map_summary import summarize_body_part_health
 from condition_config import get_condition_primary_metric, get_condition_record_mapping
 from condition_services import get_records_for_condition
@@ -100,9 +100,12 @@ def condition_records(person: OpenPerson, db_path: DbPath) -> list[ConditionReco
 
 
 class BodyPart(BaseModel):
-    id: str
+    id: BodyPartId
     name: str
     systems: list[str]
+    records: int
+    latest_date: str | None
+    flagged: Literal["now", "earlier"] | None
 
 
 class BodyRecord(BaseModel):
@@ -127,11 +130,23 @@ class BodyArea(BaseModel):
     records: list[BodyRecord]
 
 
-@router.get("/body-parts")
-def body_parts() -> list[BodyPart]:
-    return [
-        BodyPart(id=part.id, name=part.display_name, systems=[BODY_SYSTEMS[item].display_name for item in part.primary_systems]) for part in BODY_PARTS.values()
-    ]
+@router.get(ONE + "/body-map")
+def body_map(person: OpenPerson, db_path: DbPath) -> list[BodyPart]:
+    found = []
+    for name, records in records_by_body_part(person["id"], db_path=db_path).items():
+        part, summary = BODY_PARTS[name], summarize_body_part_health(records)
+        is_flagged_now = summary.current_flagged_records or summary.status_label == "Needs review"
+        found.append(
+            BodyPart(
+                id=part.id,
+                name=part.display_name,
+                systems=[BODY_SYSTEMS[item].display_name for item in part.primary_systems],
+                records=len(records),
+                latest_date=summary.latest_relevant_date,
+                flagged="now" if is_flagged_now else "earlier" if summary.historical_flagged_records else None,
+            )
+        )
+    return found
 
 
 @router.get(ONE + "/body-map/{part}")

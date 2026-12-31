@@ -53,7 +53,7 @@ def test_current_flagged_record_returns_needs_review():
 
     assert summary.status_label == "Needs review"
     assert summary.current_flagged_records == summary.latest_records
-    assert summary.status_reason == "1 latest relevant record is source-flagged high."
+    assert summary.status_reason == "1 newest result is flagged high by the lab."
 
 
 def test_newer_unflagged_record_preserves_old_flag_as_historical():
@@ -77,7 +77,7 @@ def test_uncertain_mappings_return_mapping_uncertain():
 
     assert summary.status_label == "Mapping uncertain"
     assert summary.current_flagged_records
-    assert "source-flagged high" in summary.status_reason
+    assert "flagged high by the lab" in summary.status_reason
 
 
 def test_mixed_mapping_confidence_keeps_reliable_status_and_surfaces_uncertainty():
@@ -88,7 +88,7 @@ def test_mixed_mapping_confidence_keeps_reliable_status_and_surfaces_uncertainty
 
     assert summary.status_label == "No flagged items"
     assert summary.uncertain_mapping_records == (uncertain,)
-    assert "low-confidence mapping" in summary.status_reason
+    assert "only loosely linked" in summary.status_reason
 
 
 def test_latest_record_is_selected_per_comparable_key():
@@ -140,7 +140,7 @@ def test_missing_dates_do_not_crash_or_become_current():
     assert summary.status_label == "Needs review"
     assert summary.latest_records == summary.current_flagged_records == summary.historical_flagged_records == ()
     assert summary.chronology_unknown_records == (malformed, missing)
-    assert "unknown chronology" in summary.status_reason
+    assert "1 flagged result has no readable date" in summary.status_reason
 
 
 def test_records_are_sorted_newest_first():
@@ -163,5 +163,5 @@ def test_record_counts_by_type_are_correct():
 def test_summary_language_is_non_diagnostic():
     reason = summarize_body_part_health([_record(flag="critical")]).status_reason.casefold()
 
-    assert "source-flagged" in reason
+    assert "flagged critical by the lab" in reason
     assert not {"healthy", "unhealthy", "diagnosis", "treatment"} & set(reason.split())
