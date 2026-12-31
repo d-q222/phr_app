@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { ApiError, UNEXPLAINED, type HealthRecord, type Value } from "./api/client";
 import { Flag } from "./flags";
 import { compareValues, formatDate, timeOf } from "./format";
+import { Icon, type IconName } from "./icons";
 
 export type Loaded<T> = { data: T | null; error: string | null; reload: () => void };
 
@@ -78,14 +79,26 @@ export function Notice({ tone = "plain", children }: { tone?: "plain" | "problem
   );
 }
 
+export const PageIcon = createContext<IconName | undefined>(undefined);
+
 export function PageTitle({ title, children }: { title: string; children?: ReactNode }) {
+  const icon = useContext(PageIcon);
   return (
     <header className="page-title">
-      <h1>{title}</h1>
-      {children && <p>{children}</p>}
+      {icon && <Mark icon={icon} />}
+      <div>
+        <h1>{title}</h1>
+        {children && <p>{children}</p>}
+      </div>
     </header>
   );
 }
+
+export const Mark = ({ icon }: { icon: IconName }) => (
+  <span className="mark">
+    <Icon name={icon} />
+  </span>
+);
 
 export type Column = { name: string; label: string; kind?: string };
 

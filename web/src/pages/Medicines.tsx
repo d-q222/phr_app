@@ -4,7 +4,7 @@ import { countOf, dayInWords, dayOf, today } from "../format";
 import { Icon } from "../icons";
 import { voiceOf } from "../people";
 import { hrefFor } from "../route";
-import { Load, useLoad } from "../ui";
+import { Load, Mark, useLoad } from "../ui";
 import { useEditor } from "./useEditor";
 import "./care.css";
 
@@ -62,6 +62,7 @@ export function Medicines({ person }: { person: Person }) {
                   <ul className="taking">
                     {now.map((row) => (
                       <li key={String(row.id)}>
+                        <Mark icon="medicines" />
                         <div>
                           <h2>{row.name}</h2>
                           <p className="how">{joined(row.dose, row.frequency) || "Dose not recorded"}</p>

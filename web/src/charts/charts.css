@@ -25,14 +25,14 @@
 .trend-picker { margin-bottom: 1.5rem; }
 .sparklines { display: grid; grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr)); gap: 0 1.5rem; }
 
-.counts { display: flex; flex-wrap: wrap; gap: 0.75rem 2.5rem; margin: 1rem 0; }
-.counts dt { color: var(--quiet); font-size: 0.9375rem; }
-.counts dd { font-size: 1.25rem; font-weight: 700; }
+.counts { display: flex; flex-wrap: wrap; gap: 1rem 3rem; margin: 1rem 0; padding: 1.25rem 1.5rem; border-radius: var(--panel); background: var(--tint); }
+.counts dt { color: color-mix(in oklab, var(--ink) 80%, var(--tint)); font-size: 0.9375rem; }
+.counts dd { font-size: 1.5rem; font-weight: 700; }
 .conditions-records { margin-top: 3rem; }
 
 .body-map { display: grid; grid-template-columns: minmax(0, 20rem) minmax(0, 1fr); gap: 1.5rem; align-items: start; }
 .body-figure { display: block; width: 100%; height: auto; max-height: 78vh; overflow: visible; }
-.body-figure .body { fill: var(--layer); }
+.body-figure .body { fill: color-mix(in oklab, var(--person) 45%, var(--ground)); }
 .body-figure .organ { fill: var(--ground); stroke: var(--ink); stroke-width: 1.5; stroke-linejoin: round; }
 .body-figure .fold { fill: none; stroke: var(--edge); stroke-width: 1.25; stroke-linecap: round; pointer-events: none; }
 .body-figure .line { fill: none; stroke: var(--edge); stroke-linecap: round; pointer-events: stroke; }
@@ -40,7 +40,7 @@
 .body-figure .bone { stroke-width: 6; }
 .body-figure .spine { stroke-width: 6; stroke-dasharray: 0.1 9; }
 .body-figure [role="button"] { cursor: pointer; outline: none; }
-.body-figure [role="button"]:is(:hover, :focus-visible) .organ { fill: var(--layer); stroke-width: 3; }
+.body-figure [role="button"]:is(:hover, :focus-visible) .organ { fill: var(--tint); stroke-width: 3; }
 .body-figure [role="button"]:is(:hover, :focus-visible) .line { stroke: var(--ink); }
 .body-figure [role="button"]:is(:hover, :focus-visible) .body { stroke: var(--ink); stroke-width: 6; }
 .body-figure [aria-pressed="true"]:is(:hover, :focus-visible, *) :is(.organ, .body) { fill: var(--person); }

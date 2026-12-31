@@ -29,7 +29,7 @@ a folder to take to the next visit, charts, and a one-page emergency card.
   never detected from records, and the app never claims that one is current.
 - A body map that gathers records by body part, keeping older flagged results in view beside newer ones.
 - A provider summary and an emergency snapshot to print or download.
-- Light and dark colors, following the computer. Every page fits a phone.
+- Bright colors, or dark ones if you choose them at the foot of a page. Every page fits a phone.
 - Imports from CSV, FHIR R4 and R5 bundles and JSON backups, and exports to FHIR and JSON.
 - Questions and reports answered from the records, by a free AI model on your own computer or, without one, by
   the app itself. Nothing is sent anywhere and there is no key or account.
