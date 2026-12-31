@@ -205,7 +205,7 @@ npm run --prefix web api:types             # after an API change
 | tsc, Oxlint, Knip | Wrong types, hook and accessibility mistakes, unused exports |
 | pytest on SQLite and PostgreSQL, Python 3.12 and 3.14, any warning is a failure | Broken behavior |
 | Vitest, a Vite build, `scripts/export_openapi.py --check` | Broken pages, a stale API description |
-| `scripts/check_demo.py` | A broken or unprotected live demo |
+| `scripts/check_demo.py` | A broken or unprotected live demo, or a page whose own files are missing |
 
 A mistake that got through becomes a check here. Tests use temporary databases; a guard in `conftest.py` fails any
 test that opens the real one. `scripts/deploy_demo.sh` deploys only what is on main, to the right project, and then

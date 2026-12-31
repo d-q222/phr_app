@@ -1,0 +1,37 @@
+from __future__ import annotations
+
+import json
+
+import pytest
+
+from scripts import check_demo
+
+PAGE = b'<link href="/assets/app.css"><div id="root"></div><script src="/assets/app.js"></script>'
+
+
+def _site(monkeypatch, lost=()):
+    def call(path, body=None):
+        if path in lost:
+            return 404, b"", set()
+        replies = {
+            "/": PAGE,
+            "/api/people": json.dumps([{"id": 1, "name": name} for name in check_demo.FAMILY]).encode(),
+            "/api/health": b'{"demo": true}',
+            "/api/people/1/chat": b'{"text": "Lisinopril"}',
+        }
+        status = 403 if path == "/api/people" and body else 200
+        return status, replies.get(path, b""), check_demo.NEEDED_HEADERS
+
+    monkeypatch.setattr(check_demo, "call", call)
+
+
+def test_a_whole_demo_passes(monkeypatch):
+    _site(monkeypatch)
+    assert check_demo.problems() == []
+
+
+@pytest.mark.parametrize("name", ["/assets/app.js", "/assets/app.css"])
+def test_a_demo_whose_files_are_missing_fails(monkeypatch, name):
+    _site(monkeypatch, lost=(name,))
+    [problem] = check_demo.problems()
+    assert name in problem
