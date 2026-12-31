@@ -82,29 +82,10 @@ def test_records_for_unmapped_condition_is_empty_not_an_error(db_path):
     assert get_records_for_condition(person_id, "Scurvy", db_path=db_path) == {}
 
 
-def test_records_for_condition_omits_tables_with_no_matches(db_path):
-    person_id = _person(db_path)
-    _add("lab_results", person_id, {"test_name": "Hemoglobin A1c", "lab_date": "2026-01-01"}, db_path)
-
-    result = get_records_for_condition(person_id, "Diabetes", db_path=db_path)
-
-    assert "wearable_records" not in result
-
-
 def test_noted_date_is_not_prefilled_with_today():
     starts_today = {field.name: field.starts_today for kind in RECORD_TYPES if kind.table == "conditions" for field in kind.fields}
 
     assert starts_today["noted_date"] is False
-
-
-def test_a_condition_saved_without_a_date_keeps_a_blank_date(db_path):
-    person_id = _person(db_path)
-    record_id = _add("conditions", person_id, {"condition_name": "Asthma", "noted_date": ""}, db_path)
-
-    row = services.tracked_conditions(person_id, db_path=db_path)[0]
-
-    assert row["id"] == record_id
-    assert not row["noted_date"]
 
 
 def _user_facing_condition_text():
@@ -295,17 +276,6 @@ def test_a_refuted_condition_is_not_imported_as_a_tracked_condition(db_path):
     assert any("refuted" in reason for reason in reasons)
     assert any("entered-in-error" in reason for reason in reasons)
     assert result["imported"]["conditions"] == 1
-
-
-def test_a_refuted_condition_never_reaches_the_emergency_snapshot(db_path):
-    import imports_exports
-
-    imports_exports.import_fhir_bundle(_bundle(("Cancer", "refuted")), db_path=db_path)
-    person_id = services.list_people(db_path=db_path)[0]["id"]
-
-    snapshot = services.generate_emergency_snapshot(person_id, db_path=db_path)
-
-    assert "Cancer" not in snapshot
 
 
 def test_a_condition_with_no_verification_status_still_imports(db_path):

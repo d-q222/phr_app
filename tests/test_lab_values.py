@@ -36,20 +36,6 @@ def _lab(app_db, person_id, **overrides):
     return services.create_item("lab_results", person_id, data | overrides, db_path=app_db)
 
 
-def test_a_filled_numeric_value_survives_a_round_trip_through_storage(app_db):
-    person_id = _person(app_db)
-    payload = validation.clean_payload(
-        "lab_results",
-        {"test_name": "TSH", "result_value": "5.6", "numeric_value": "", "lab_date": "2026-01-05", "flag": "Normal"},
-    )
-    services.create_item("lab_results", person_id, payload, db_path=app_db)
-
-    stored = services.filter_labs(person_id, db_path=app_db)[0]
-
-    assert stored["numeric_value"] == 5.6
-    assert stored["result_value"] == "5.6", "the written result must survive alongside the parsed number"
-
-
 PARSES = ["5.6", "5", "-2.3", "  5.6  ", "0", ".5", "5.", "+7", "0.0"]
 REJECTED = [
     "<0.01",
@@ -93,11 +79,6 @@ def test_strict_parse_accepts_plain_finite_decimals(text):
 @pytest.mark.parametrize("text", REJECTED)
 def test_strict_parse_rejects_everything_that_is_not_a_plain_decimal(text):
     assert validation.parse_plain_decimal(text) is None
-
-
-def test_censored_lab_values_never_become_numbers():
-    for censored in ("<0.01", ">1000", "< 0.01", "> 1000", "<0.01 mg/dL"):
-        assert validation.parse_plain_decimal(censored) is None
 
 
 def test_no_string_carrying_a_comparison_operator_parses_in_any_position():

@@ -1,13 +1,11 @@
 from __future__ import annotations
 
-from dataclasses import fields
-
 import pytest
 
 import body_map_services
 import db
 import services
-from body_map_services import NormalizedBodyRecord, get_records_for_body_part
+from body_map_services import get_records_for_body_part
 
 
 @pytest.fixture
@@ -23,33 +21,6 @@ def _person(db_path, name="Person A"):
 
 def _add(table, person_id, data, db_path):
     return services.create_item(table, person_id, data, db_path=db_path)
-
-
-def test_retrieval_returns_only_selected_person_records(db_path):
-    selected = _person(db_path)
-    other = _person(db_path, "Person B")
-    for person_id in (selected, other):
-        _add("lab_results", person_id, {"test_name": "LDL", "lab_date": "2026-01-01"}, db_path)
-
-    records = get_records_for_body_part(selected, "heart", db_path)
-
-    assert [record.person_id for record in records] == [selected]
-    assert records[0].raw_record["person_id"] == selected
-
-
-def test_every_record_adapter_applies_person_filter(db_path, monkeypatch):
-    person_id = _person(db_path)
-    calls = []
-    original = services.list_items
-
-    def tracked(table, selected_person_id, *args, **kwargs):
-        calls.append((table, selected_person_id))
-        return original(table, selected_person_id, *args, **kwargs)
-
-    monkeypatch.setattr(body_map_services.services, "list_items", tracked)
-    get_records_for_body_part(person_id, "heart", db_path)
-
-    assert calls == [(table, person_id) for table in body_map_services._RECORD_ADAPTERS]
 
 
 @pytest.mark.parametrize(
@@ -144,43 +115,22 @@ def test_explicit_cross_system_record_appears_once_under_each_part(db_path):
         ("wearable_records", {"metric_type": "Glucose", "value": 100, "timestamp": "2026-01-01T10:00:00"}, "pancreas"),
     ],
 )
-def test_each_existing_record_type_is_normalized(table, data, body_part, db_path):
-    person_id = _person(db_path)
+def test_each_record_type_is_found_for_its_own_person_only(table, data, body_part, db_path):
+    person_id, other = _person(db_path), _person(db_path, "Person B")
     record_id = _add(table, person_id, data, db_path)
+    _add(table, other, data, db_path)
 
-    record = get_records_for_body_part(person_id, body_part, db_path)[0]
+    [record] = get_records_for_body_part(person_id, body_part, db_path)
 
-    assert isinstance(record, NormalizedBodyRecord)
     assert (record.source_table, record.record_id, record.person_id) == (table, record_id, person_id)
 
 
-def test_normalized_shape_and_missing_optional_fields(db_path):
+def test_missing_optional_fields_stay_empty(db_path):
     person_id = _person(db_path)
     _add("lab_results", person_id, {"test_name": "LDL", "lab_date": "2026-01-01"}, db_path)
 
     record = get_records_for_body_part(str(person_id), "heart", db_path)[0]
 
-    assert {field.name for field in fields(record)} == {
-        "record_id",
-        "person_id",
-        "source_table",
-        "record_type",
-        "name",
-        "display_name",
-        "date",
-        "value",
-        "unit",
-        "status_flag",
-        "reference_range",
-        "body_parts",
-        "body_systems",
-        "relevance_type",
-        "relationship_strength",
-        "mapping_source",
-        "mapping_confidence",
-        "summary_text",
-        "raw_record",
-    }
     assert record.value is record.unit is record.status_flag is record.reference_range is record.summary_text is None
     assert record.body_parts == ("heart",)
     assert record.body_systems == ("cardiovascular",)

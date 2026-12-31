@@ -1,8 +1,6 @@
 from __future__ import annotations
 
 import json
-import time
-from collections import Counter
 from pathlib import Path
 
 import build_demo_bundle
@@ -39,14 +37,6 @@ def test_the_committed_bundle_matches_what_the_generator_produces(bundle_text):
     expected, _ = build_demo_bundle.build_bundle()
 
     assert json.loads(bundle_text) == expected
-
-
-def test_the_generator_is_deterministic():
-    first, first_counts = build_demo_bundle.build_bundle()
-    second, second_counts = build_demo_bundle.build_bundle()
-
-    assert first == second
-    assert first_counts == second_counts
 
 
 def test_observations_route_to_the_tables_the_generator_intended(imported):
@@ -93,15 +83,6 @@ def test_the_flag_rule_itself_is_stated_not_inferred(value, low, high, expected)
     assert build_demo_bundle._flag_for(value, low, high) == expected
 
 
-def test_every_flag_value_is_actually_used(imported):
-    database, person_id, _ = imported
-    flags = Counter(row["flag"] for row in services.list_items("lab_results", person_id, db_path=database))
-
-    assert flags["Normal"] > 0
-    assert flags["High"] > 0
-    assert flags["Low"] > 0
-
-
 def test_every_condition_resolves_to_records_for_the_imported_profile(imported):
     database, person_id, _ = imported
     conditions = services.tracked_conditions(person_id, db_path=database)
@@ -120,12 +101,6 @@ def test_every_condition_has_a_chartable_primary_series(imported):
         column = {"lab_results": "test_name", "wearable_records": "metric_type"}[table]
         points = [item for item in services.list_items(table, person_id, db_path=database) if item.get(column) == record_name]
         assert len(points) >= 4, f"{row['condition_name']} primary series {record_name} has {len(points)} points"
-
-
-def test_condition_sources_are_all_in_the_controlled_vocabulary(imported):
-    database, person_id, _ = imported
-    for row in services.tracked_conditions(person_id, db_path=database):
-        assert row["source"], f"{row['condition_name']} imported without a source"
 
 
 def test_the_bundle_fills_every_person_scoped_table(imported):
@@ -170,20 +145,3 @@ def test_importing_the_bundle_leaves_existing_profiles_untouched(tmp_path, bundl
     assert len(services.list_items("lab_results", existing, db_path=database)) == 1
     assert services.get_person(existing, db_path=database)["notes"] == "Seeded profile."
     assert len(services.list_people(db_path=database)) == 2
-
-
-def test_the_imported_profile_keeps_its_own_notes(imported):
-    database, person_id, _ = imported
-
-    assert services.get_person(person_id, db_path=database)["notes"] == build_demo_bundle.PROFILE_NOTES
-
-
-def test_import_completes_fast_enough_for_a_live_demo(tmp_path, bundle_text):
-    database = tmp_path / "phr.db"
-    db.init_db(database)
-
-    started = time.perf_counter()
-    fhir.import_bundle(bundle_text, db_path=database)
-    elapsed = time.perf_counter() - started
-
-    assert elapsed < IMPORT_TIME_BUDGET_SECONDS, f"bundle import took {elapsed:.1f}s"

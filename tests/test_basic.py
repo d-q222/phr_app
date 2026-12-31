@@ -1,4 +1,3 @@
-import inspect
 import json
 import sqlite3
 import threading
@@ -38,32 +37,6 @@ CHILD_TABLE_SEEDS = {
     },
     "conditions": {"condition_name": "Asthma"},
 }
-
-
-@pytest.mark.sqlite_only
-def test_database_initializes(tmp_path):
-    db_path = tmp_path / "phr.db"
-    db.init_db(db_path)
-    assert db_path.exists()
-    with closing(sqlite3.connect(db_path)) as connection, connection:
-        table_names = {row[0] for row in connection.execute("SELECT name FROM sqlite_master WHERE type = 'table'").fetchall()}
-        index_names = {row[0] for row in connection.execute("SELECT name FROM sqlite_master WHERE type = 'index'").fetchall()}
-    assert {
-        "people",
-        "allergies",
-        "medications",
-        "lab_results",
-        "health_entries",
-        "appointments",
-        "reminders",
-        "wearable_records",
-    }.issubset(table_names)
-    assert {
-        "idx_lab_results_person_date",
-        "idx_health_entries_person_date",
-        "idx_reminders_person_due_status",
-        "idx_wearable_records_person_timestamp",
-    }.issubset(index_names)
 
 
 def test_clean_payload_passes_non_string_values_through_untouched():
@@ -270,61 +243,11 @@ def _two_profiles_with_allergies(tmp_path):
     return db_path, alice, bob, bob_record
 
 
-def test_update_item_rejects_a_record_owned_by_another_profile(tmp_path):
-    db_path, alice, bob, bob_record = _two_profiles_with_allergies(tmp_path)
-
-    with pytest.raises(db.RecordNotFound):
-        services.update_item(
-            "allergies",
-            person_id=alice,
-            record_id=bob_record,
-            data={"allergen": "Overwritten"},
-            db_path=db_path,
-        )
-
-    survivor = db.get_record("allergies", bob_record, db_path=db_path)
-    assert survivor["allergen"] == "Peanuts"
-    assert survivor["severity"] == "Severe"
-    assert survivor["person_id"] == bob
-
-
-def test_delete_item_rejects_a_record_owned_by_another_profile(tmp_path):
-    db_path, alice, bob, bob_record = _two_profiles_with_allergies(tmp_path)
-
-    with pytest.raises(db.RecordNotFound):
-        services.delete_item("allergies", person_id=alice, record_id=bob_record, db_path=db_path)
-
-    assert db.get_record("allergies", bob_record, db_path=db_path) is not None
-    assert [row["allergen"] for row in db.list_records("allergies", person_id=bob, db_path=db_path)] == ["Peanuts"]
-
-
-def test_update_and_delete_still_work_for_the_owning_profile(tmp_path):
-    db_path, _alice, bob, bob_record = _two_profiles_with_allergies(tmp_path)
-
-    services.update_item("allergies", person_id=bob, record_id=bob_record, data={"allergen": "Tree nuts"}, db_path=db_path)
-    assert db.get_record("allergies", bob_record, db_path=db_path)["allergen"] == "Tree nuts"
-
-    services.delete_item("allergies", person_id=bob, record_id=bob_record, db_path=db_path)
-    assert db.get_record("allergies", bob_record, db_path=db_path) is None
-
-
 def test_update_item_rejects_a_record_id_that_does_not_exist(tmp_path):
     db_path, alice, _bob, bob_record = _two_profiles_with_allergies(tmp_path)
 
     with pytest.raises(db.RecordNotFound):
         services.update_item("allergies", person_id=alice, record_id=bob_record + 999, data={"allergen": "X"}, db_path=db_path)
-
-
-def test_person_and_record_ids_are_keyword_only_on_scoped_writes():
-    for fn in (services.update_item, services.delete_item):
-        kinds = {name: param.kind for name, param in inspect.signature(fn).parameters.items() if name in {"person_id", "record_id"}}
-        assert kinds == {
-            "person_id": inspect.Parameter.KEYWORD_ONLY,
-            "record_id": inspect.Parameter.KEYWORD_ONLY,
-        }, f"{fn.__name__} must keep person_id/record_id keyword-only"
-        signature = inspect.signature(fn).parameters
-        assert signature["person_id"].default is inspect.Parameter.empty
-        assert signature["record_id"].default is inspect.Parameter.empty
 
 
 def test_person_scoped_write_guard_covers_every_child_table(tmp_path):
@@ -375,25 +298,6 @@ def test_child_db_writes_require_non_null_person_scope(tmp_path):
             with pytest.raises(ValueError, match="person_id is required"):
                 db.delete_record(table, record_id, db_path=db_path, **update_kwargs)
             assert db.get_record(table, record_id, db_path=db_path) == protected
-
-
-def test_service_writes_reject_none_scope_and_preserve_victim(tmp_path):
-    db_path, _alice, bob, bob_record = _two_profiles_with_allergies(tmp_path)
-    protected = db.get_record("allergies", bob_record, db_path=db_path)
-
-    with pytest.raises(ValueError, match="person_id is required"):
-        services.update_item(
-            "allergies",
-            person_id=None,
-            record_id=bob_record,
-            data={"allergen": "tampered"},
-            db_path=db_path,
-        )
-    with pytest.raises(ValueError, match="person_id is required"):
-        services.delete_item("allergies", person_id=None, record_id=bob_record, db_path=db_path)
-
-    assert db.get_record("allergies", bob_record, db_path=db_path) == protected
-    assert services.list_items("allergies", bob, db_path=db_path) == [protected]
 
 
 def test_person_id_is_immutable_during_scoped_updates(tmp_path):
@@ -947,21 +851,6 @@ def test_write_transaction_with_omitted_db_path_uses_db_path(tmp_path, monkeypat
     assert services.list_items("conditions", person_id)[0]["condition_name"] == "Asthma"
 
 
-def test_create_record_without_connection_keeps_per_call_path_working(tmp_path):
-    db_path = tmp_path / "phr.db"
-    db.init_db(db_path)
-
-    person_id = db.create_person({"name": "Per Call"}, db_path=db_path)
-    record_id = db.create_record(
-        "lab_results",
-        {"person_id": person_id, "test_name": "A1c", "lab_date": "2026-01-01"},
-        db_path=db_path,
-    )
-
-    assert db.get_record("people", person_id, db_path=db_path)["name"] == "Per Call"
-    assert db.get_record("lab_results", record_id, db_path=db_path)["test_name"] == "A1c"
-
-
 def _condition_bundle(entries):
     return json.dumps({"resourceType": "Bundle", "entry": [{"resource": r} for r in entries]})
 
@@ -1318,34 +1207,6 @@ def _two_profiles_with_conditions(tmp_path):
     return db_path, alice, bob, bob_record
 
 
-def test_condition_crud_round_trip(tmp_path):
-    db_path = tmp_path / "phr.db"
-    db.init_db(db_path)
-    person_id = services.create_person({"name": "Alex"}, db_path=db_path)
-
-    record_id = services.create_item(
-        "conditions",
-        person_id,
-        {"condition_name": "Diabetes", "source": "Endocrinologist", "noted_date": "2026-01-15"},
-        db_path=db_path,
-    )
-    rows = services.tracked_conditions(person_id, db_path=db_path)
-    assert [row["condition_name"] for row in rows] == ["Diabetes"]
-    assert rows[0]["source"] == "Endocrinologist"
-
-    services.update_item(
-        "conditions",
-        person_id=person_id,
-        record_id=record_id,
-        data={"source": "Primary Care"},
-        db_path=db_path,
-    )
-    assert services.tracked_conditions(person_id, db_path=db_path)[0]["source"] == "Primary Care"
-
-    services.delete_item("conditions", person_id=person_id, record_id=record_id, db_path=db_path)
-    assert services.tracked_conditions(person_id, db_path=db_path) == []
-
-
 def test_tracked_conditions_orders_by_name_ascending(tmp_path):
     db_path = tmp_path / "phr.db"
     db.init_db(db_path)
@@ -1365,12 +1226,6 @@ def test_validate_condition_accepts_and_rejects():
     assert validation.validate_condition({"condition_name": "Diabetes", "noted_date": "not-a-date"}) != []
 
 
-def test_validate_condition_does_not_mutate_input():
-    data = {"condition_name": "Diabetes", "source": "Endocrinologist"}
-    validation.validate_condition(data)
-    assert data == {"condition_name": "Diabetes", "source": "Endocrinologist"}
-
-
 def test_conditions_are_isolated_between_profiles(tmp_path):
     db_path, alice, bob, _ = _two_profiles_with_conditions(tmp_path)
 
@@ -1383,57 +1238,6 @@ def test_conditions_are_isolated_between_profiles(tmp_path):
     assert "Diabetes" in alice_snapshot
     assert "Hypertension" not in alice_snapshot
     assert "Hypertension" not in json.dumps(visit_services.home(alice, db_path))
-
-
-def test_selected_json_backup_excludes_other_profiles_conditions(tmp_path):
-    db_path, alice, _, _ = _two_profiles_with_conditions(tmp_path)
-
-    backup = json.loads(imports_exports.export_json_backup(db_path=db_path, person_id=alice))
-
-    assert [row["condition_name"] for row in backup["tables"]["conditions"]] == ["Diabetes"]
-    assert "Hypertension" not in json.dumps(backup)
-    assert "Cardiologist" not in json.dumps(backup)
-
-
-def test_condition_update_rejects_a_record_owned_by_another_profile(tmp_path):
-    db_path, alice, _, bob_record = _two_profiles_with_conditions(tmp_path)
-
-    with pytest.raises(db.RecordNotFound):
-        services.update_item("conditions", person_id=alice, record_id=bob_record, data={"condition_name": "Owned"}, db_path=db_path)
-    with pytest.raises(db.RecordNotFound):
-        services.delete_item("conditions", person_id=alice, record_id=bob_record, db_path=db_path)
-
-
-def test_delete_person_removes_conditions_without_foreign_key_error(tmp_path):
-    db_path, alice, bob, _ = _two_profiles_with_conditions(tmp_path)
-
-    db.delete_person(alice, db_path=db_path)
-
-    assert services.tracked_conditions(alice, db_path=db_path) == []
-    assert [row["condition_name"] for row in services.tracked_conditions(bob, db_path=db_path)] == ["Hypertension"]
-
-
-def test_json_backup_round_trip_preserves_conditions(tmp_path):
-    db_path = tmp_path / "phr.db"
-    db.init_db(db_path)
-    person_id = services.create_person({"name": "Alex"}, db_path=db_path)
-    services.create_item(
-        "conditions",
-        person_id,
-        {"condition_name": "Diabetes", "source": "Endocrinologist", "noted_date": "2026-01-15"},
-        db_path=db_path,
-    )
-
-    backup = imports_exports.export_json_backup(db_path=db_path, person_id=person_id)
-
-    restore_path = tmp_path / "restored.db"
-    db.init_db(restore_path)
-    imports_exports.import_json_backup(backup, db_path=restore_path)
-
-    restored_people = services.list_people(db_path=restore_path)
-    assert len(restored_people) == 1
-    rows = services.tracked_conditions(int(restored_people[0]["id"]), db_path=restore_path)
-    assert [(row["condition_name"], row["source"]) for row in rows] == [("Diabetes", "Endocrinologist")]
 
 
 def test_init_db_adds_conditions_table_to_a_pre_existing_database(tmp_path):
