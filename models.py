@@ -75,6 +75,9 @@ CONDITION_SOURCES = [
 WEARABLE_METRIC_TYPES = [
     "Steps",
     "Heart Rate",
+    "Resting Heart Rate",
+    "Heart Rate Variability",
+    "Active Minutes",
     "Sleep",
     "Weight",
     "Blood Pressure Systolic",

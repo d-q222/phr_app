@@ -45,6 +45,7 @@ Keep responsibilities separated:
 - `models.py`: shared controlled option lists and simple domain constants.
 - `security.py`: profile-password hashing.
 - `imports_exports.py`: CSV and JSON backup import/export orchestration.
+- `apple_health.py`: readings and hospital records from an Apple Health export, for one open profile.
 - `fhir.py`: local-record/FHIR conversion and validation boundaries.
 - `insights.py`: the rule-based report.
 - `ai_chat.py`: turns one profile's records into facts, asks the model, and writes the answer itself when needed.

@@ -7,6 +7,7 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel
 
+import apple_health
 import fhir
 import imports_exports
 from backend.access import DbPath, OpenPerson, open_everyone
@@ -37,14 +38,26 @@ class Imported(BaseModel):
     skipped: list[str]
 
 
+class AppleHealthImported(Imported):
+    added: int
+    updated: int
+    already_there: int
+    first_day: str | None
+    last_day: str | None
+
+
 def _run(importer: Callable[[], dict | None]) -> Imported:
+    return Imported(**_result(importer))
+
+
+def _result(importer: Callable[[], dict | None]) -> dict:
     try:
         result = importer() or {}
     except IMPORT_FAILURES as error:
         raise HTTPException(422, f"Nothing was imported. {error}") from error
     imported = result.get("imported")
     counts = {"records": imported} if isinstance(imported, int) else imported
-    return Imported(counts=counts, skipped=[_describe(item) for item in result.get("skipped", [])])
+    return result | {"counts": counts, "skipped": [_describe(item) for item in result.get("skipped", [])]}
 
 
 def _describe(skipped: object) -> str:
@@ -83,6 +96,11 @@ def export_fhir(db_path: DbPath, version: FhirVersion = "R4") -> Response:
 def sample_csv(kind: Literal["labs", "wearables"]) -> Response:
     content = imports_exports.sample_labs_csv() if kind == "labs" else imports_exports.sample_wearables_csv()
     return _file(content, f"sample_{kind}.csv", "text/csv")
+
+
+@router.post("/people/{person_id}/import/apple-health", openapi_extra=FILE_BODY)
+def import_apple_health(file: UploadedFile, person: OpenPerson, db_path: DbPath) -> AppleHealthImported:
+    return AppleHealthImported(**_result(lambda: apple_health.import_export(BytesIO(file), person["id"], db_path=db_path)))
 
 
 @router.post("/people/{person_id}/import/{kind}", openapi_extra=FILE_BODY)

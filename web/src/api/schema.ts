@@ -401,6 +401,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/people/{person_id}/import/apple-health": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Import Apple Health */
+        post: operations["import_apple_health_api_people__person_id__import_apple_health_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/people/{person_id}/import/{kind}": {
         parameters: {
             query?: never;
@@ -552,6 +569,25 @@ export interface components {
             privacy_notice: string;
             /** Example Questions */
             example_questions: string[];
+        };
+        /** AppleHealthImported */
+        AppleHealthImported: {
+            /** Counts */
+            counts: {
+                [key: string]: number;
+            } | null;
+            /** Skipped */
+            skipped: string[];
+            /** Added */
+            added: number;
+            /** Updated */
+            updated: number;
+            /** Already There */
+            already_there: number;
+            /** First Day */
+            first_day: string | null;
+            /** Last Day */
+            last_day: string | null;
         };
         /** BodyArea */
         BodyArea: {
@@ -1911,6 +1947,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    import_apple_health_api_people__person_id__import_apple_health_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                person_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/octet-stream": string;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AppleHealthImported"];
                 };
             };
             /** @description Validation Error */

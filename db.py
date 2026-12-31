@@ -289,15 +289,23 @@ def update_record(
     db_path: Path | str | None = None,
     *,
     person_id: int | None = None,
+    connection: Connection | None = None,
 ) -> None:
     where = _mutation_scope(table, record_id, person_id)
     if "person_id" in data:
         raise ValueError("person_id cannot be changed by an ordinary update")
     stamp = {"updated_at": now_iso()} if "updated_at" in TABLE_COLUMNS[table] else {}
     values, set_aside = _storable(table, {key: value for key, value in data.items() if key != "id"} | stamp)
-    with _write_connection(db_path) as connection:
-        if not _update(connection, table, where, values, set_aside):
+    with nullcontext(connection) if connection is not None else _write_connection(db_path) as writer:
+        if not _update(writer, table, where, values, set_aside):
             raise RecordNotFound(f"No {table} record {record_id} for the requested scope")
+
+
+def hold_person(person_id: int, connection: Connection) -> None:
+    _require_access(person_id)
+    people = _TABLE["people"]
+    if connection.execute(select(people.c.id).where(people.c.id == person_id).with_for_update()).first() is None:
+        raise RecordNotFound(f"No profile {person_id}")
 
 
 def delete_record(
