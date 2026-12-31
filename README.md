@@ -79,6 +79,8 @@ Run every check that CI runs, side by side:
 
 Give it test names for a quick run: `./scripts/verify.sh tests/test_access.py`. The PostgreSQL run needs Docker
 and is skipped without it. `./scripts/check_start.sh` starts the app as a person would and checks who can open it.
+`npm run --prefix web walkthrough` then uses it in Chrome with the fictional family: every page, a new record, a
+backup and restore, a password and a restart. It keeps a picture of each page and never touches your own records.
 Packages are pinned: change them in `pyproject.toml`, then run `./scripts/lock.sh`.
 
 [docs/current_system.md](docs/current_system.md) explains how the pieces fit together.

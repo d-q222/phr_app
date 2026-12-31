@@ -17,6 +17,8 @@ The app is finished as a local, free prototype and the demo is live. Next is a b
 - Write no comments or docstrings: the build fails on them.
 - After an API change: `npm run --prefix web api:types`. After a package change: `./scripts/lock.sh`.
 - Do not run `./scripts/check_start.sh` and the web tests at once. Both use `web/node_modules`.
+- `npm run --prefix web walkthrough` uses the real app in Chrome on a temporary database, in about 15 seconds, and saves a
+  picture of every page. An interface change that renames a button or heading must update its steps in `web/walkthrough.mjs`.
 - Routes take `OpenPerson`. A new route without it fails a test unless it is listed there.
 - `RECORD_TYPES` in `backend/records.py` drives every record page. A new field needs no new page code.
 - `.vercelignore` is an allowlist. A new module the API imports must be added, and a test says so.
