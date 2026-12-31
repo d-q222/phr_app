@@ -38,6 +38,9 @@ ignore = [
 ]
 unfixable = ["T201"]
 
+[tool.ruff.lint.pep8-naming]
+extend-ignore-names = ["do_*"]
+
 [tool.ruff.lint.mccabe]
 max-complexity = 12
 

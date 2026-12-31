@@ -12,7 +12,7 @@ It runs three ways:
 
 | Way | What runs | Data |
 |---|---|---|
-| Desktop app | Electron window plus a local API server | A real file |
+| On your computer | `start.command`: one local server, opened in the browser | A real file |
 | Development | `uvicorn backend.asgi:app` plus the Vite dev server | A real file |
 | Hosted demo (Vercel) | Static web client plus the API | Fictional records, read-only |
 
@@ -20,14 +20,14 @@ It runs three ways:
 
 | Layer | Files | Owns |
 |---|---|---|
-| Window | `desktop/main.js` | Starting the server, the launch token, keeping the window on one address |
+| Start | `start.command`, `backend/local.py` | Installing, building, the one-time address, opening the browser |
 | Web client | `web/src` (React, TypeScript, Vite) | Pages, forms, charts (`web/src/charts`) |
 | Routes | `backend/main.py`, `records.py`, `reports.py`, `transfer.py` | HTTP shape, status codes |
 | Access | `backend/access.py` | Sessions, locks, which profile a request may touch |
 | Services | `services.py`, `body_map_*.py`, `condition_*.py` | Profile-scoped queries and summaries |
 | Rules | `validation.py`, `models.py` | Validation messages, controlled vocabularies |
 | Interchange | `imports_exports.py`, `fhir.py` | CSV, JSON backup, FHIR R4 and R5 |
-| AI | `insights.py`, `ai_chat.py`, `ai_config.py`, `ai_safety.py` | Context, provider calls, the output check |
+| AI | `ai_chat.py`, `ai_safety.py`, `ai_notices.py`, `ai_config.py`, `insights.py` | Answers, the output check, urgent questions, the local model, the rule-based report |
 | Storage | `db.py`, `backend/models.py` | Connections, allowlisted reads and writes, the schema |
 | Upgrades | `backend/upgrade.py`, `backend/migrations/` | Bringing an old file to the current schema |
 
@@ -39,10 +39,10 @@ Request bodies for records are dicts too, checked against the field list and `va
 The client calls the API with types generated from the OpenAPI schema (`web/src/api/schema.ts`).
 The `guard` middleware in `backend/main.py` runs first:
 
-1. If there is a launch token and the `x-phr-launch` header does not match, answer 403.
+1. If the app was opened by `start.command` and the browser lacks its cookie, answer 403.
 2. For a write: refuse it in the demo, and refuse it when `Origin` names another host.
 3. Set `db.limit_access(())`, so the request may touch nobody's records.
-4. Mark the response `Cache-Control: no-store`.
+4. Mark every response `Cache-Control: no-store` and add `SECURITY_HEADERS`. `vercel.json` sends the same ones.
 
 Outside the demo, only the hosts `127.0.0.1` and `localhost` are accepted.
 
@@ -65,11 +65,10 @@ existing" with FHIR is refused when the bundle cannot restore what would be dele
 both number them from 1. A FHIR record that names someone the bundle does not hold is skipped. The
 lock is checked after the file has arrived.
 
-**AI question.** `POST .../chat` needs `consent: true`. `ai_chat.answer_question` builds a packet
-from that profile only, trims it to a byte budget, adds at most seven earlier turns, and calls Zhipu.
-The reply goes through `ai_safety.review_reply` before it is returned. `POST .../insights` returns
-the rule-based report unless `use_ai` and `consent` are both true. The AI report takes the same
-check, and falls back to the rule-based one.
+**AI question.** `POST .../chat` calls `ai_chat.ask`. It lists that profile's records, asks the local model, and
+gives the reply to `ai_safety.Gate`, which keeps only sentences it can prove. With no model, or nothing kept, the
+app writes the answer from the same records. `POST .../insights` returns the rule-based report, and with `use_ai`
+a report made the same way as an answer.
 
 ## 4. Access rules
 
@@ -129,20 +128,14 @@ newer app is refused. A new revision carries its own frozen copy of the schema i
   minute that it is in use, and once after 15 quiet minutes. Changing person remounts the page.
 - Chat history lives in the Chat page's memory. Leaving the page drops it.
 
-## 7. Desktop app
+## 7. Starting it
 
-`desktop/main.js` makes a random token, starts `python -m backend.desktop` (or the bundled
-`phr-server`), and writes the token to its standard input. `backend/desktop.py` refuses to start
-without one, listens on a free port on `127.0.0.1`, prints the port, serves `web/dist` and the API,
-and exits when standard input closes.
+`start.command` makes `.venv`, installs the pinned packages and builds the pages, each only when something changed.
+It then runs `backend/local.py`, which listens on a free port on `127.0.0.1` and opens an address holding a random
+token. That address works once: it gives the browser an `HttpOnly`, `SameSite=Strict` cookie and forgets the token.
+Every other program and browser gets 403.
 
-The window adds the token to its own requests only, so the page never sees it and other programs on
-the computer get 403. It opens no other windows, loads no other address, refuses permissions, clears
-storage at each launch (so profiles start locked), and allows one copy at a time.
-
-`desktop/package.sh` builds a Mac app with its own Python. It is not signed. The built app keeps
-`phr.db` in its application support folder. A run from the repository uses `data/phr.db`.
-`PHR_DB_PATH` overrides both.
+`data/` is made readable by this user only, and so are the record file and its backups.
 
 ## 8. Hosted demo
 
@@ -151,24 +144,30 @@ storage at each launch (so profiles start locked), and allows one copy at a time
 resolved. Every write answers 403 except insights and chat, which store nothing. Chat takes only the
 example questions. Its answers are recorded in `demo_data/recorded_ai.json`, one set per person, and no
 provider is called. `backend/demo.py` moves every date in both files to today when the server starts,
-so the next appointment is always days away. `tests/test_demo.py` puts each answer through
-`ai_safety.review_reply` against that person's records.
+so the next appointment is always days away. The raw replies are
+stored, and the check runs again each time one is shown.
 
 `vercel.json` defines the two services. `.vercelignore` is an allowlist of what may be uploaded. A
 test fails when the API imports a module that is not on it.
 
-## 9. AI provider
+## 9. AI
 
-One provider, Zhipu. The key comes from `ZAI_API_KEY`, `ZHIPU_API_KEY` or the macOS Keychain.
-`AI_PROVIDER=none` turns AI insights off; it does not affect chat.
+`ai_config.complete` asks Ollama on this computer. It refuses any other address, ignores proxies, follows no
+redirects and skips Ollama's cloud models. `scripts/check_project.py` fails the build if an online provider or a key
+appears in the code, and a lint rule stops any other file from opening a connection. See ADR-0005.
 
-`ai_config` builds both requests and `insights.parse_http_error` reads both kinds of error. The two
-retry policies differ on purpose. A rate limit moves to the next model. A transport timeout does not.
-On account error `1113`, chat tries the next model and insights stops.
+`ai_chat.records_of` turns each row into a `Record`: a name, its facts, its date, and a warning for anything a reader
+must not miss, such as a source flag or a stopped medicine. The model sees those records and nothing else.
 
-`ai_safety` shows a sentence only when its words and figures can be matched to the profile's records
-or a small reviewed vocabulary, then rejects unsafe claims. It is a filter, not a guarantee.
-The disclaimer is added after the check, never as a reason to pass.
+`ai_safety.Gate` works on one sentence at a time:
+
+1. Names, values, dates, flags and other facts are found and replaced by slots.
+2. What is left must fit one of the shapes in `_grammar_of`. A word that is not in them refuses the sentence.
+3. Every slot must belong to the same record. Without a date, the newest result is meant.
+4. Lists and counts must be complete, comparisons must be right, and a shared date or dose must fit every record named.
+5. A missing warning is added in brackets.
+
+`scripts/record_demo_answers.py` records replies for the demo and shows how many sentences were left out.
 
 ## 10. Failure modes
 
@@ -181,23 +180,36 @@ The disclaimer is added after the check, never as a reason to pass.
 | Database refuses a record (422) | "The database refused this record" |
 | Database busy (503) | "The database is busy. Try again." |
 | Bad import file (422) | "Nothing was imported", with the reason; the file stays chosen |
-| Chat provider fails (502) | The reason; the question stays in the box |
-| Insight provider fails or reply is withheld | The rule-based report, with a warning |
+| No local model, or it fails | An answer the app wrote from the records, and what to do about the model |
+| Nothing the model wrote can be proved | The same |
 | Unexpected server error, including `AccessDenied` | "Something went wrong. Nothing was changed." |
-| Upgrade fails, or the server stops | Desktop error box; the file is unchanged by a failed upgrade |
+| Upgrade fails | The app does not start and says why; the file is unchanged |
 
 ## 11. Checks
 
 ```bash
-./scripts/verify.sh                        # ruff, compile, pytest, web checks, PostgreSQL if Docker runs
-./scripts/verify.sh tests/test_access.py   # ruff and the named tests
-npm test --prefix desktop                  # the real window; needs web/dist built
+./scripts/verify.sh                        # everything below, side by side
+./scripts/verify.sh tests/test_access.py   # the linters and the named tests
+./scripts/check_start.sh                   # start the app as a person would
 npm run --prefix web api:types             # after an API change
+./scripts/lock.sh                          # after a package change; --upgrade for newer versions
 ```
 
-The web checks are `tsc`, a Vite build, Vitest, and `scripts/export_openapi.py --check`. CI
-(`.github/workflows/verify.yml`) also runs the desktop test. Tests use temporary databases; a guard in
-`conftest.py` fails any test that opens the real one.
+| Check | Stops |
+|---|---|
+| Ruff, every rule but a short list, and its formatter | Most Python mistakes, outside connections |
+| ty, vulture | Wrong types, unused code |
+| `scripts/check_project.py` | Comments, "later" notes, secrets, private paths, online AI, unknown hosts, unclosed databases, committed records, docs that name missing files |
+| ShellCheck, actionlint | Mistakes in scripts and workflows |
+| `scripts/lock.sh --check`, pip-audit, npm audit | Unpinned or vulnerable packages |
+| tsc, Oxlint, Knip | Wrong types, hook and accessibility mistakes, unused exports |
+| pytest on SQLite and PostgreSQL, Python 3.12 and 3.14, any warning is a failure | Broken behavior |
+| Vitest, a Vite build, `scripts/export_openapi.py --check` | Broken pages, a stale API description |
+| `scripts/check_demo.py` | A broken or unprotected live demo |
+
+A mistake that got through becomes a check here. Tests use temporary databases; a guard in `conftest.py` fails any
+test that opens the real one. `scripts/deploy_demo.sh` deploys only what is on main, to the right project, and then
+checks it.
 
 ## 12. Changing it
 
@@ -207,14 +219,14 @@ The web checks are `tsc`, a Vite build, Vitest, and `scripts/export_openapi.py -
   about FHIR.
 - `validation.py` is the one rule layer. It returns messages and never raises, so imports can report
   rows and routes can answer 422.
-- A new AI output path must go through `ai_safety.review_reply` and have a safe fallback.
+- New AI text must go through `ai_safety.Gate`, with an answer the app writes as the fallback.
 - Test any profile-scoped change with two profiles (`tests/AGENTS.md`).
 
 ## 13. Known limits
 
-- No accounts, no encryption at rest, no audit log, no stored consent record, no sync.
+- No accounts, no encryption at rest, no audit log, no sync.
 - Database files, backups and exports are plain files.
 - The development server has no launch token, so other programs on the computer can call it.
 - Sessions live in one server process.
 - PostgreSQL is for proving portability. Only SQLite files are upgraded.
-- `ai_safety` reads free text, which can always be reworded. See `Open P1` in `AGENTS.md`.
+- `ai_safety` covers English only and reads language, so it lowers risk and is not a guarantee.

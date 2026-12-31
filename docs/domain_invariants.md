@@ -57,7 +57,7 @@ This maps onto a single 404 in the HTTP API — never a 403.
 - `tests/test_basic.py::test_person_scoped_write_guard_covers_every_child_table` — all eight person-scoped tables
 - `tests/test_basic.py::test_person_and_record_ids_are_keyword_only_on_scoped_writes` — pins the API shape
 - `tests/test_basic.py::test_selected_json_backup_excludes_other_profiles`
-- `tests/test_basic.py::test_ai_chat_context_is_scoped_to_selected_person`
+- `tests/test_records_api.py::test_ai_answers_are_checked_and_see_one_profile`
 - `tests/test_api.py::test_demo_serves_the_fictional_family`
 - `tests/test_api.py::test_demo_database_file_is_opened_read_only`
 - `tests/test_access.py::test_unlocking_opens_one_profile_in_one_browser`
@@ -163,74 +163,55 @@ Prefer cautious phrasing: "source-flagged," "may be worth discussing," "records 
 
 ### Enforced today
 
-- `insights.AI_SAFETY_INSTRUCTIONS`, `DISCLAIMER`, `URGENT_WARNING`, and `RED_FLAG_TERMS` gate the AI path.
-- `insights.detect_possible_urgent_flags` runs before AI involvement.
-- **Any new AI output path must have a rule-based or safe failure mode** and enforce the same
-  constraints as `insights.py` and `ai_chat.py`.
+- `ai_safety.Gate` has no shape for a diagnosis, advice, a cause, a prediction or reassurance.
+- `ai_notices` puts the emergency line, or a line saying only a clinician can answer, above the reply.
+- **New AI text must pass the same check** and have an answer written by the app as its fallback.
 
 ### Proven by
 
-- `tests/test_basic.py::test_ai_insight_prompt_requires_safe_unobtrusive_suggestions`
+- `tests/test_ai_safety.py`
 - `tests/test_body_map_summary.py::test_summary_language_is_non_diagnostic`
 
 ---
 
 ## 5. Privacy and external processing
 
-**Never send health data to an external model automatically.** Show the data scope, remove unnecessary
-identifiers, send the minimum necessary context, and never silently fall back from local to external
-processing. Clearly distinguish local *storage* from local *inference* — "local-first" must not be
-allowed to read as "never leaves the device."
+**Health data never leaves this computer.** The AI model runs here, and there is no online provider to fall back to.
 
 ### Enforced today
 
-- No automatic external send; explicit user acknowledgement precedes any AI call.
-- Context is minimized and byte-budgeted before transmission: `insights.compact_context_for_ai`,
-  `ai_chat._fit_packet_to_budget`, with per-section row caps and field allowlists
-  (`insights.AI_CONTEXT_LIMITS` / `AI_CONTEXT_FIELDS`).
-- Chat history is not persisted to disk.
-- Secrets are never read from or written to source control; the optional Zhipu key lives in an env var or
-  the macOS Keychain (`ai_config.get_zhipu_api_key` precedence order).
-- Tests never make real provider calls — the `urllib` boundary is mocked.
+- `ai_config` refuses any address that is not loopback, ignores proxies, follows no redirects, and skips Ollama's
+  cloud models.
+- A lint rule bans network modules everywhere else in the app, and `scripts/check_project.py` rejects online
+  providers, keys and unknown hosts.
+- Every response carries a content policy that lets the page load nothing from elsewhere.
+- Only the selected profile's records are given to the model, with a limit for each kind.
+- Chat history is not saved.
 
 ### Proven by
 
-- `tests/test_basic.py::test_ai_chat_context_is_scoped_to_selected_person`
-- `tests/test_basic.py::test_ai_chat_context_is_byte_limited`
-- `tests/test_basic.py::test_a_blank_env_key_falls_through_to_the_remaining_tiers`
-- `tests/test_basic.py::test_ai_chat_api_key_has_no_precedence_of_its_own`
+- `tests/test_ai_config.py`
+- `tests/test_access.py::test_every_answer_tells_the_browser_to_load_nothing_from_elsewhere`
 
 ---
 
-## 6. Deterministic fallback
+## 6. Answers come from the records
 
-**Rule-based behavior must continue when AI is unavailable.** The app is never dependent on an external
-model to show a user their own records.
+**Every AI sentence shown is proved against the selected profile's records, and every question gets an answer.** The
+app is never dependent on a model to show a person their own records.
 
 ### Enforced today
 
-`insights.generate_rule_based_insights` performs no network I/O. Provider failures are typed
-(`ZhipuAPIError`, `ZhipuRetryableError`, `AIChatError` and subclasses) and degrade to rule-based output
-or a clear message rather than an empty screen.
-
-Fallback is **capacity-shaped, not blanket retry**. A 429 is a property of the model, so the next
-candidate is tried. A missing resource package (`1113`) is a property of the *account*: chat still
-tries the next candidate, `insights` stops immediately. A transport timeout is a property of the request, so it
-is *not* retried across models — retrying would multiply the user's wait by the candidate count while
-the original cause persists. Total AI latency is bounded regardless of how many fallback models are
-configured.
+`ai_safety.Gate` shows a sentence only when its whole shape and every fact in it can be checked.
+`ai_chat.check_reply` writes the answer from the records when there is no model or nothing can be proved.
+`insights.generate_rule_based_insights` uses no model.
 
 ### Proven by
 
-- `tests/test_basic.py::test_ai_insight_retries_next_model_on_429`
-- `tests/test_basic.py::test_ai_insight_transport_timeout_does_not_try_fallback_models`
-- `tests/test_basic.py::test_ai_insight_account_error_does_not_retry_or_fallback`
-- `tests/test_basic.py::test_ai_chat_timeout_is_model_independent_and_not_retried`
-- `tests/test_basic.py::test_ai_chat_fallbacks_share_one_monotonic_deadline`
-- `tests/test_basic.py::test_ai_chat_handles_rate_limit`
-- `tests/test_basic.py::test_ai_chat_maps_auth_and_invalid_responses`
-- `tests/test_basic.py::test_ai_chat_falls_back_when_primary_model_has_no_resource_package`
-- `tests/test_body_map_services.py::test_database_error_is_not_reported_as_no_data` — a failure must not be rendered as "no data," which would read as clinically meaningful
+- `tests/test_ai_safety.py`
+- `tests/test_demo.py`
+- `tests/test_body_map_services.py::test_database_error_is_not_reported_as_no_data`: a failure must not be shown as
+  "no data," which would read as clinically meaningful
 
 ---
 

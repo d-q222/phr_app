@@ -33,6 +33,18 @@ KNOWN_HOSTS = {
     "phr-app.local",
     "phr-demo-alpha.vercel.app",
 }
+MADE_LATER = {".vercel/project.json"}
+LIVE_DOCS = {
+    "README.md",
+    "AGENTS.md",
+    "HANDOFF.md",
+    "backend/README.md",
+    "tests/AGENTS.md",
+    "docs/current_system.md",
+    "docs/api-spec-v1.md",
+    "docs/domain_invariants.md",
+    "docs/target_architecture.md",
+}
 MOST_BYTES = 1_000_000
 
 Span = tuple[int, int]
@@ -112,6 +124,17 @@ LEFT_OPEN = by_pattern(r"with sqlite3\.connect\(", "this saves but never closes 
 FORBIDDEN_FILES = re.compile(r"\.(?:db|sqlite3?|pem|key|p12)$|(?:^|/)\.env|(?:^|/)secrets\.|^data/|(?:^|/)node_modules/|(?:^|/)dist/")
 
 
+def missing_references(_name: str, text: str) -> Iterator[Problem]:
+    names = [*tracked(), *GENERATED]
+    for match in re.finditer(r"`(?:\./)?([\w./-]+\.(?:py|tsx?|sh|command|md|json|toml|yml))(?:::(\w+))?`", text):
+        path, test = match.groups()
+        places = [ROOT / name for name in names if name == path or name.endswith(f"/{path}")]
+        if not places and path not in MADE_LATER:
+            yield text.count("\n", 0, match.start()) + 1, f"names a file that is not here: {path}"
+        elif test and not any(f"def {test}(" in place.read_text(encoding="utf-8") for place in places):
+            yield text.count("\n", 0, match.start()) + 1, f"names a test that is not here: {test}"
+
+
 def problems() -> Iterator[str]:
     for name in tracked():
         path = ROOT / name
@@ -130,6 +153,8 @@ def problems() -> Iterator[str]:
         checks = [SECRET, PRIVATE, *([comments, LATER, LEFT_OPEN] if is_code else []), *([PAID_AI, hosts] if is_app else [])]
         if name == "scripts/check_project.py":
             checks = [comments]
+        if name in LIVE_DOCS:
+            checks.append(missing_references)
         for check in checks:
             yield from (f"{name}:{line}: {reason}" for line, reason in check(name, text))
 

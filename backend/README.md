@@ -1,6 +1,6 @@
 # Backend
 
-The FastAPI server behind the web client, the desktop app and the hosted demo.
+The FastAPI server behind the web client, on your own computer and in the hosted demo.
 `docs/current_system.md` explains how it fits together.
 
 | File | Holds |
@@ -15,7 +15,7 @@ The FastAPI server behind the web client, the desktop app and the hosted demo.
 | `typed_values.py` | Keeping values a typed column cannot hold |
 | `upgrade.py`, `migrations/` | Upgrading an existing file |
 | `config.py`, `demo.py` | Settings and the demo database |
-| `asgi.py`, `desktop.py` | Entry points |
+| `asgi.py`, `local.py` | Entry points: development and the demo, and `start.command` |
 
 Run it from the repository root:
 
