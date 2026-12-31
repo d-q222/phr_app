@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { ApiError, UNEXPLAINED, type HealthRecord, type Value } from "./api/client";
-import { formatDate, isFlagged } from "./format";
+import { Flag } from "./flags";
+import { formatDate } from "./format";
 
 export type Loaded<T> = { data: T | null; error: string | null; reload: () => void };
 
@@ -84,11 +85,6 @@ export function PageTitle({ title, children }: { title: string; children?: React
       {children && <p>{children}</p>}
     </header>
   );
-}
-
-function Flag({ flag }: { flag: Value | undefined }) {
-  if (!flag) return null;
-  return <span className={isFlagged(flag) ? "flag flag-raised" : "flag"}>{flag}</span>;
 }
 
 export type Column = { name: string; label: string; kind?: string };

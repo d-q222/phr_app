@@ -1,5 +1,5 @@
 import type { HealthRecord, Value } from "../api/client";
-import { clockOf, dayNumber, dayOf, formatDate } from "../format";
+import { clockOf, dayInWords, dayNumber, dayOf, formatDate } from "../format";
 
 export type Records = Record<string, HealthRecord[]>;
 
@@ -277,4 +277,99 @@ export function headlinePoints(condition: { headline_table?: string | null; head
 
 export function timeDomain(times: number[]): [number, number] | undefined {
   return times.length ? [times.reduce((a, b) => Math.min(a, b)), times.reduce((a, b) => Math.max(a, b))] : undefined;
+}
+
+export type Reading = Point & { text: string; note: string; lower: number | null };
+export type Test = { name: string; table: "lab_results" | "wearable_records"; unit: string; flag: string; latest: HealthRecord; latestText: string; latestDate: Value; readings: Reading[]; others: number; rows: HealthRecord[] };
+
+const SYSTOLIC = "Blood Pressure Systolic";
+const DIASTOLIC = "Blood Pressure Diastolic";
+const PRESSURE = "Blood pressure";
+
+function joinPressure(rows: HealthRecord[]): HealthRecord[] {
+  const lower = new Map(rows.filter((row) => row.metric_type === DIASTOLIC).map((row) => [row.timestamp, row]));
+  const upper = new Set(rows.filter((row) => row.metric_type === SYSTOLIC).map((row) => row.timestamp));
+  return rows.flatMap((row): HealthRecord[] => {
+    if (row.metric_type === DIASTOLIC && upper.has(row.timestamp)) return [];
+    const pair = row.metric_type === SYSTOLIC && lower.get(row.timestamp);
+    return pair ? [{ ...row, metric_type: PRESSURE, lower: pair.value ?? null, result_value: `${row.value}/${pair.value}` }] : [row];
+  });
+}
+
+function testOf(table: Test["table"], rows: HealthRecord[]): Test | null {
+  const dateField = DATE_FIELDS[table] ?? "";
+  const ordered = rows.toSorted((a, b) => (timeOf(a[dateField]) ?? -Infinity) - (timeOf(b[dateField]) ?? -Infinity) || Number(a.id) - Number(b.id));
+  const latest = ordered.at(-1);
+  if (!latest) return null;
+  const textOf = (row: HealthRecord) => text(row.result_value) || text(row.numeric_value ?? row.value);
+  const unit = text(latest.unit);
+  const byId = new Map(ordered.map((row) => [row.id, row]));
+  const points = trendPoints({ [table]: ordered });
+  const readings = points.flatMap((point) => {
+    const row = byId.get(point.id) ?? {};
+    return point.unit === unit ? [{ ...point, text: textOf(row), note: text(row.notes), lower: numberOf(row.lower) }] : [];
+  });
+  return {
+    name: text(latest[NAME_FIELDS[table] ?? ""]),
+    table,
+    unit,
+    flag: table === "lab_results" ? text(latest.flag) : "",
+    latest,
+    latestText: textOf(latest),
+    latestDate: latest[dateField] ?? null,
+    readings,
+    others: ordered.length - readings.length,
+    rows: ordered.toReversed(),
+  };
+}
+
+export function testsOf(labs: HealthRecord[], wearables: HealthRecord[]): Test[] {
+  return ([["lab_results", labs], ["wearable_records", joinPressure(wearables)]] as const).flatMap(([table, rows]) => {
+    const groups = new Map<string, HealthRecord[]>();
+    for (const row of rows) {
+      const name = text(row[NAME_FIELDS[table] ?? ""]).toLowerCase();
+      groups.set(name, [...(groups.get(name) ?? []), row]);
+    }
+    return [...groups.values()].flatMap((group) => testOf(table, group) ?? []).toSorted((a, b) => a.name.localeCompare(b.name));
+  });
+}
+
+function comparedWith(now: Reading, then: Reading): string {
+  if (numberOf(now.text) !== now.value || numberOf(then.text) !== then.value) return `It was ${then.text} on ${dayInWords(then.date)}`;
+  const change = roundLike(now.value - then.value, [now.value, then.value]);
+  const by = change === 0 ? "The same as" : `${Math.abs(change).toLocaleString("en-US")} ${change < 0 ? "lower" : "higher"} than`;
+  return `${by} on ${dayInWords(then.date)}`;
+}
+
+export function changeWords(readings: Reading[], index: number): string {
+  const now = readings[index];
+  const first = readings[0];
+  const before = readings[index - 1];
+  if (!now || !first) return "";
+  if (!before) return readings.length > 1 ? "The first result in the record." : "The only result in the record.";
+  const parts = [comparedWith(now, before), ...(index > 1 ? [comparedWith(now, first)] : [])];
+  return parts.map((part) => `${part}.`).join(" ");
+}
+
+export function readingAt(readings: Reading[], time: number): number {
+  return Math.max(0, readings.findLastIndex((reading) => dayNumber(reading.date) <= time));
+}
+
+export type Happening = { time: number; date: string; text: string };
+const NEAR = 14 * 86_400_000;
+
+export function happeningsNear(medicines: HealthRecord[], entries: HealthRecord[], time: number): Happening[] {
+  const all = [
+    ...medicines.flatMap((row) => [
+      { date: row.start_date, text: `Started ${text(row.name)}` },
+      { date: row.end_date, text: `Last day of ${text(row.name)}` },
+    ]),
+    ...entries.map((row) => ({ date: row.entry_date, text: text(row.title) })),
+  ];
+  return all
+    .flatMap(({ date, text: what }) => {
+      const day = dayOf(date);
+      return day && Math.abs(dayNumber(day) - time) <= NEAR ? [{ time: dayNumber(day), date: day, text: what }] : [];
+    })
+    .toSorted((a, b) => a.time - b.time || a.text.localeCompare(b.text));
 }

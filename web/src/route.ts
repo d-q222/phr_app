@@ -1,9 +1,17 @@
 import { useSyncExternalStore } from "react";
 
-export type Route = { personId: number | null; page: string };
+export type Route = { personId: number | null; page: string; detail: string };
 
 function read(): string {
   return globalThis.location.hash;
+}
+
+function decode(text: string): string {
+  try {
+    return decodeURIComponent(text);
+  } catch {
+    return "";
+  }
 }
 
 function subscribe(listener: () => void) {
@@ -12,14 +20,15 @@ function subscribe(listener: () => void) {
 }
 
 export function useRoute(): Route {
-  const [first = "", second = ""] = useSyncExternalStore(subscribe, read).replace(/^#\/?/, "").split("/");
-  return /^\d+$/.test(first) ? { personId: Number(first), page: second || "dashboard" } : { personId: null, page: first };
+  const [first = "", second = "", third = ""] = useSyncExternalStore(subscribe, read).replace(/^#\/?/, "").split("/");
+  return /^\d+$/.test(first) ? { personId: Number(first), page: second || "dashboard", detail: decode(third) } : { personId: null, page: first, detail: "" };
 }
 
-export function hrefFor(personId: number | null, page: string): string {
-  return personId === null ? `#/${page}` : `#/${personId}/${page}`;
+export function hrefFor(personId: number | null, page: string, detail: string | number = ""): string {
+  if (personId === null) return `#/${page}`;
+  return `#/${personId}/${page}${detail === "" ? "" : `/${encodeURIComponent(detail)}`}`;
 }
 
-export function goTo(personId: number | null, page: string) {
-  globalThis.location.hash = hrefFor(personId, page);
+export function goTo(personId: number | null, page: string, detail: string | number = "") {
+  globalThis.location.hash = hrefFor(personId, page, detail);
 }

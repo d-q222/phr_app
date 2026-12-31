@@ -20,6 +20,7 @@ import services
 import validation
 import visit_services
 from backend.transfer import IMPORT_FAILURES
+from models import MEDICATION_STATUSES
 
 ANSWERED_FAILURES = (*IMPORT_FAILURES, db.RecordRejected, db.DatabaseBusyError)
 
@@ -694,6 +695,23 @@ def test_fhir_r4_and_r5_export_and_import_round_trip(tmp_path):
     assert services.list_items("appointments", int(imported_person["id"]), db_path=target_db_path)[0]["title"] == "Primary care follow-up"
     assert services.list_items("reminders", int(imported_person["id"]), db_path=target_db_path)[0]["title"] == "Repeat LDL"
     assert services.list_items("wearable_records", int(imported_person["id"]), db_path=target_db_path)[0]["metric_type"] == "Steps"
+
+
+@pytest.mark.parametrize("version", ["R4", "R5"])
+def test_fhir_keeps_every_medication_status_and_sex(tmp_path, version):
+    source, target = tmp_path / "source.db", tmp_path / "target.db"
+    for path in (source, target):
+        db.init_db(path)
+    person_id = services.create_person({"name": "Fictional Person", "sex": "F"}, db_path=source)
+    for status in MEDICATION_STATUSES:
+        services.create_item("medications", person_id, {"name": f"Med {status}", "status": status}, db_path=source)
+
+    fhir.import_bundle(fhir.export_bundle(version, db_path=source), db_path=target)
+
+    [person] = services.list_people(db_path=target)
+    kept = services.list_items("medications", int(person["id"]), db_path=target)
+    assert person["sex"] == "Female"
+    assert {row["name"]: row["status"] for row in kept} == {f"Med {status}": status for status in MEDICATION_STATUSES}
 
 
 def test_fhir_import_skips_bad_patient_references_and_missing_required_fields(tmp_path):

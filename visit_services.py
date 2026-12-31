@@ -325,7 +325,9 @@ def changes(person_id: int, db_path: Database = None) -> Rows:
     series = [points for points in labs.values() if len({point[4] for point in points}) == 1 and all(point[3] is not None for point in points)]
     readings = paired_readings(services.list_items("wearable_records", person_id, db_path=db_path))
     metrics = [metric for metric, _ in readings]
-    series += [[(metric, *item, unit, None) for item in items] for (metric, unit), items in readings.items() if metrics.count(metric) == 1]
+    series += [
+        [(metric, *item, unit, None) for item in items] for (metric, unit), items in readings.items() if metrics.count(metric) == 1 and metric != "Other"
+    ]
     found = []
     for points in series:
         (name, first_day, first_text, first, unit, _), (_, last_day, last_text, last, _, flag) = points[0], points[-1]
@@ -342,10 +344,11 @@ def changes(person_id: int, db_path: Database = None) -> Rows:
                 "difference": None if name == PRESSURE else round(last - first, 4),
                 "count": len(points),
                 "flag": _text(flag) or None,
+                "rank": 0 if is_source_flagged(flag) else 1 if _text(name).casefold() in labs else 2,
                 "size": abs(last - first) / (abs(first) or 1),
             }
         )
-    return sorted(found, key=lambda item: (-item.pop("size"), item["name"]))
+    return sorted(found, key=lambda item: (item.pop("rank"), -item.pop("size"), item["name"]))
 
 
 def recorded_days(person_id: int, db_path: Database = None) -> Rows:

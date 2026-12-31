@@ -337,6 +337,7 @@ def _medication_statement_resource(medication: dict, version: str) -> dict:
         "extension": extensions,
     }
     if version == "R5":
+        resource["adherence"] = _adherence(medication.get("status"))
         resource["medication"] = {"concept": _codeable_text(medication.get("name"))}
         if medication.get("reason"):
             resource["reason"] = [{"concept": _codeable_text(medication["reason"])}]
@@ -472,7 +473,7 @@ def _gender_to_fhir(value: str | None) -> str | None:
     normalized = value.strip().lower()
     if normalized in {"male", "female", "other", "unknown"}:
         return normalized
-    return "unknown"
+    return {"f": "female", "m": "male"}.get(normalized, "unknown")
 
 
 def _gender_from_fhir(value: str | None) -> str | None:
@@ -488,6 +489,34 @@ def _severity_to_fhir(value: str | None) -> str | None:
     if normalized in {"mild", "moderate", "severe"}:
         return normalized
     return None
+
+
+_ADHERENCE = {"Active": "taking", "Paused": "on-hold", "Completed": "stopped", "Stopped": "stopped", "Unknown": "unknown"}
+_STATUS_OF_ADHERENCE = {
+    "taking": "Active",
+    "taking-as-directed": "Active",
+    "taking-not-as-directed": "Active",
+    "on-hold": "Paused",
+    "on-hold-as-directed": "Paused",
+    "stopped": "Stopped",
+    "stopped-as-directed": "Stopped",
+    "stopped-not-as-directed": "Stopped",
+    "not-taking": "Stopped",
+    "unknown": "Unknown",
+}
+
+
+def _adherence(status: str | None) -> dict:
+    written = status if status in _ADHERENCE else "Active" if not status else "Unknown"
+    return {"code": _codeable_text(written, _coding("http://hl7.org/fhir/CodeSystem/medication-statement-adherence", _ADHERENCE[written]))}
+
+
+def _status_from_adherence(adherence: dict | None) -> str | None:
+    concept = (adherence or {}).get("code") or {}
+    if concept.get("text") in _ADHERENCE:
+        return concept["text"]
+    codes = [coding.get("code") for coding in concept.get("coding") or []]
+    return next((_STATUS_OF_ADHERENCE[code] for code in codes if code in _STATUS_OF_ADHERENCE), None)
 
 
 def _medication_status_to_fhir(value: str | None, version: str) -> str:
@@ -770,7 +799,7 @@ def _medication_from_resource(resource: dict) -> dict:
         "frequency": frequency,
         "start_date": effective.get("start"),
         "end_date": effective.get("end"),
-        "status": _medication_status_from_fhir(resource.get("status"), effective),
+        "status": _status_from_adherence(resource.get("adherence")) or _medication_status_from_fhir(resource.get("status"), effective),
         "reason": reason,
         "notes": _append_note(_notes_text(resource.get("note")), _discarded_code(medication)),
     }

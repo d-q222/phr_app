@@ -1,0 +1,158 @@
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, expect, test, vi } from "vitest";
+import { ALEX, fakeApi, openApp, refusal, type Sent } from "../test-app";
+
+afterEach(() => vi.unstubAllGlobals());
+
+const HOME = "GET /api/people/1/home";
+const EMPTY = { folder: null, later_visits: [], left_questions: [], to_do: [], flags: [], changes: [], days: [] };
+const FOLDER = {
+  visit: { id: 5, title: "Cardiology consult", provider: "Dr. Patel", appointment_date: "2027-03-01", status: "Scheduled", notes: "Bring the log" },
+  days_away: 40,
+  since: "2026-09-01",
+  since_last_visit: false,
+  sheets: [
+    { id: "medicines", title: "Medicines and allergies", summary: "1 medicine taken now", packed: false, groups: [{ heading: "Taking now", lines: [{ name: "Metformin", detail: "500 mg", date: null, flag: null, note: null }] }] },
+    { id: "results", title: "Lab results", summary: "1 result", packed: false, groups: [{ heading: "Newest", lines: [{ name: "LDL", detail: "106 mg/dL", date: "2026-12-01", flag: "High", note: null }] }] },
+  ],
+  questions: [],
+  suggestions: ["Does my LDL need checking again?"],
+};
+const PACK = "PUT /api/people/1/visits/5/sheets/medicines";
+const TABLES = ["lab_results", "wearable_records", "medications", "health_entries"];
+const records = (rows: Record<string, unknown[]>) => Object.fromEntries(TABLES.map((table) => [`GET /api/people/1/records/${table}`, rows[table] ?? []]));
+const lab = (id: number, lab_date: string, numeric_value: number, flag = "High") => ({ id, test_name: "LDL", lab_date, numeric_value, result_value: null, unit: "mg/dL", flag, reference_low: null, reference_high: null, notes: null });
+
+test("home puts the visit first, then what is due and what the lab flagged", async () => {
+  fakeApi({
+    [HOME]: {
+      ...EMPTY,
+      folder: FOLDER,
+      to_do: [{ id: 2, title: "Flu shot", due_date: "2026-01-01", status: "Upcoming", when: "overdue" }],
+      flags: [
+        { test: "LDL", current: true, flagged: lab(1, "2026-12-01", 106), latest: lab(1, "2026-12-01", 106) },
+        { test: "Potassium", current: false, flagged: lab(2, "2026-10-01", 6.2, "Critical"), latest: lab(3, "2026-11-01", 4.7, "Normal") },
+      ],
+    },
+  });
+  openApp("#/1/dashboard");
+  expect(await screen.findByRole("heading", { level: 1 })).toHaveTextContent(/You see Dr\.\sPatel on March 1/);
+  expect(screen.getByText(/Overdue since/)).toHaveClass("is-late");
+  const flagged = within(screen.getByRole("region", { name: "Flagged by the lab" }));
+  expect(flagged.getByText("High")).toHaveClass("flag-raised");
+  expect(flagged.getByText("Critical")).toBeInTheDocument();
+  expect(flagged.getByText(/Newest: 4.7 mg\/dL, .*, Normal/)).toBeInTheDocument();
+  expect(flagged.getByRole("link", { name: "LDL" })).toHaveAttribute("href", "#/1/results/LDL");
+});
+
+test("a new record starts with what to add, and a record with no visit still shows the rest", async () => {
+  let home: object = EMPTY;
+  fakeApi({ [HOME]: () => home });
+  const { unmount } = openApp("#/1/dashboard");
+  expect(await screen.findByRole("heading", { name: "Start Alex Rivera's record" })).toBeInTheDocument();
+  unmount();
+  home = { ...EMPTY, days: [{ date: "2026-12-01", items: [{ kind: "result", text: "LDL 106 mg/dL", flag: "High" }] }] };
+  openApp("#/1/dashboard");
+  expect(await screen.findByText(/No visit is booked/)).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: /1 recorded, one flagged High/ })).toBeInTheDocument();
+});
+
+test("a sheet goes into the folder, and comes back out when saving fails", async () => {
+  let works = true;
+  const packed = { ...FOLDER, sheets: FOLDER.sheets.map((sheet, index) => ({ ...sheet, packed: index === 0 })) };
+  const sent = fakeApi({ [HOME]: { ...EMPTY, folder: FOLDER }, [PACK]: () => (works ? packed : refusal(503, "The database is busy.")) });
+  openApp("#/1/dashboard");
+  const medicines = await screen.findByRole("checkbox", { name: /Medicines and allergies/ });
+  await userEvent.click(medicines);
+  expect(await screen.findByText("1 of 3 in the folder")).toBeInTheDocument();
+  expect(sent.at(-1)?.body).toEqual({ packed: true });
+  works = false;
+  await userEvent.click(medicines);
+  expect(await screen.findByRole("alert")).toHaveTextContent("The folder was not changed. The database is busy.");
+  expect(medicines).toBeChecked();
+});
+
+test("the demo keeps its folder on this page and asks the server to save nothing", async () => {
+  const sent = fakeApi({ "GET /api/health": { status: "ok", demo: true }, [HOME]: { ...EMPTY, folder: FOLDER } });
+  openApp("#/1/dashboard");
+  await userEvent.click(await screen.findByRole("checkbox", { name: /Lab results/ }));
+  expect(screen.getByText("1 of 3 in the folder")).toBeInTheDocument();
+  expect(sent.every((call) => call.method === "GET")).toBe(true);
+});
+
+test("only what is in the folder will be printed, with the lab's flag", async () => {
+  let folder = FOLDER;
+  fakeApi({
+    "GET /api/people/1/records/appointments": [{ ...FOLDER.visit, appointment_date: "2099-03-01" }],
+    "GET /api/people/1/visits/5": () => folder,
+    "PUT /api/people/1/visits/5/sheets/results": () => (folder = { ...folder, sheets: folder.sheets.map((sheet) => ({ ...sheet, packed: sheet.id === "results" })) }),
+    "POST /api/people/1/visits/5/questions": ({ body }: Sent) => ({ ...folder, questions: [{ id: 9, text: (body as { text: string }).text }] }),
+  });
+  openApp("#/1/visits");
+  await userEvent.click(await screen.findByRole("checkbox", { name: /Lab results/ }));
+  const paper = within(screen.getByRole("region", { name: "What will be printed" }));
+  expect(await paper.findByText("High")).toBeInTheDocument();
+  expect(paper.queryByText("Metformin")).toBeNull();
+  await userEvent.click(screen.getByRole("button", { name: "Does my LDL need checking again?" }));
+  expect(await paper.findByText("Does my LDL need checking again?")).toBeInTheDocument();
+});
+
+test("the slider moves through time and says what was known then", async () => {
+  const labs = [lab(1, "2026-01-01", 146), lab(2, "2026-03-01", 132), lab(3, "2026-05-01", 118), lab(4, "2026-07-01", 106)];
+  fakeApi({
+    [HOME]: EMPTY,
+    ...records({ lab_results: labs, medications: [{ id: 1, name: "Atorvastatin", start_date: "2026-03-05", end_date: null }], health_entries: [{ id: 1, title: "Far away", entry_date: "2026-05-01" }] }),
+  });
+  openApp("#/1/results/LDL");
+  const slider = await screen.findByRole("slider", { name: "Date" });
+  expect(screen.getByText(/12 lower than on May 1/)).toHaveTextContent("40 lower than on January 1");
+  fireEvent.keyDown(slider, { key: "ArrowLeft" });
+  fireEvent.keyDown(slider, { key: "ArrowLeft" });
+  expect(await screen.findByText(/14 lower than on January 1/)).toBeInTheDocument();
+  expect(screen.getByText("Started Atorvastatin")).toBeInTheDocument();
+  expect(screen.queryByText("Far away")).toBeNull();
+  fireEvent.change(slider, { target: { value: String(Date.UTC(2026, 3, 10)) } });
+  expect(await screen.findByText(/The newest result then was from March 1/)).toBeInTheDocument();
+});
+
+test("results that are not plain numbers are shown as written, never compared", async () => {
+  fakeApi({ [HOME]: EMPTY, ...records({ lab_results: [lab(1, "2026-01-01", 0.02), { ...lab(2, "2026-03-01", 0.01), result_value: "<0.01" }] }) });
+  openApp("#/1/results/LDL");
+  expect(await screen.findByText(/It was 0.02 on January 1/)).toBeInTheDocument();
+  expect(screen.queryByText(/lower|higher/)).toBeNull();
+});
+
+test("a medicine that was stopped is not among those taken", async () => {
+  fakeApi({
+    ...records({ medications: [{ id: 1, name: "Metformin", status: "Active" }, { id: 2, name: "Ibuprofen", status: "Stopped" }, { id: 3, name: "Magnesium", status: "Unknown" }] }),
+    "GET /api/people/1/records/allergies": [{ id: 1, allergen: "Penicillin", reaction: "Rash" }],
+  });
+  openApp("#/1/medicines");
+  expect(await screen.findByRole("heading", { level: 1 })).toHaveTextContent("You take 1 medicine");
+  expect(within(screen.getByRole("heading", { name: "Paused or stopped" }).parentElement!).getByText("Ibuprofen")).toBeInTheDocument();
+  expect(within(screen.getByRole("heading", { name: "Not clear if still taken" }).parentElement!).getByText("Magnesium")).toBeInTheDocument();
+  expect(screen.getByText("Penicillin")).toBeInTheDocument();
+});
+
+test("the emergency card opens from any page and leads with calling for help", async () => {
+  fakeApi({ "GET /api/people/1/records/medications": [], "GET /api/people/1/emergency-snapshot": () => new Response("# Emergency Snapshot\n\nPenicillin") });
+  openApp("#/1/medications");
+  await userEvent.click(await screen.findByRole("button", { name: "Emergency card" }));
+  const card = within(document.querySelector("dialog")!);
+  expect(card.getByText(/call your local emergency number now/)).toBeInTheDocument();
+  expect(await card.findByText("Penicillin")).toBeInTheDocument();
+});
+
+test("a to-do that cannot be saved is not shown as done", async () => {
+  fakeApi({
+    "GET /api/people": [ALEX],
+    [HOME]: { ...EMPTY, to_do: [{ id: 2, title: "Flu shot", due_date: "2026-01-01", status: "Upcoming", when: "overdue" }] },
+    "PATCH /api/people/1/records/reminders/2": refusal(503, "The database is busy."),
+  });
+  openApp("#/1/dashboard");
+  const box = await screen.findByRole("checkbox", { name: /Flu shot/ });
+  await userEvent.click(box);
+  expect(await screen.findByRole("alert")).toHaveTextContent("Flu shot was not changed");
+  await waitFor(() => expect(box).not.toBeChecked());
+});

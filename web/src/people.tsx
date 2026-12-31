@@ -20,6 +20,14 @@ export function useApp(): AppData {
   return data;
 }
 
+export function voiceOf(person: Person) {
+  const isSelf = ["", "self"].includes((person.relationship ?? "").trim().toLowerCase());
+  const name = person.name.split(" ")[0] ?? person.name;
+  return isSelf
+    ? { You: "You", your: "your", Your: "Your", see: "see", take: "take" }
+    : { You: name, your: `${name}'s`, Your: `${name}'s`, see: "sees", take: "takes" };
+}
+
 const COLORS = 6;
 
 export function colorOf(people: Person[], personId: number): string {
