@@ -3245,9 +3245,9 @@
             "type": "integer",
             "title": "Count"
           },
-          "other_units": {
+          "left_out": {
             "type": "integer",
-            "title": "Other Units"
+            "title": "Left Out"
           }
         },
         "type": "object",
@@ -3260,7 +3260,7 @@
           "minimum",
           "maximum",
           "count",
-          "other_units"
+          "left_out"
         ],
         "title": "ReadingSummary"
       },

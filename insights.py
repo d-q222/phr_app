@@ -71,22 +71,27 @@ def detect_possible_urgent_flags(context: dict) -> list[str]:
     return [term for term in RED_FLAG_TERMS if term in haystack]
 
 
-def _readings(context: dict, metric_type: str) -> list[dict]:
-    return services.in_latest_unit([row for row in context.get("wearables", []) if row.get("metric_type") == metric_type])
-
-
 def _amount(number: float, row: dict) -> str:
     return f"{round(number, 2):.12g} {row.get('unit') or ''}".strip()
 
 
+def _of(context: dict, metric_type: str) -> tuple[list[dict], list[dict]]:
+    rows = [row for row in context.get("wearables", []) if row.get("metric_type") == metric_type]
+    return services.in_latest_unit(rows), rows
+
+
 def _average_metric(context: dict, metric_type: str) -> str | None:
-    rows = _readings(context, metric_type)
-    return _amount(sum(float(row["value"]) for row in rows) / len(rows), rows[0]) if rows else None
+    used, rows = _of(context, metric_type)
+    return f"{_amount(sum(float(row['value']) for row in used) / len(used), used[0])} {services.over_readings(used, rows)}" if used else None
 
 
 def _weight_change(context: dict) -> str | None:
-    rows = _readings(context, "Weight")
-    return _amount(float(rows[0]["value"]) - float(rows[-1]["value"]), rows[0]) if len(rows) > 1 else None
+    used, rows = _of(context, "Weight")
+    dated = [(moment[0], row) for row in used if (moment := services.moment_of(row.get("timestamp")))]
+    if len(dated) < 2:
+        return None
+    (last_day, last), (first_day, first) = dated[0], dated[-1]
+    return f"{_amount(float(last['value']) - float(first['value']), last)} from {first_day} to {last_day}, {services.over_readings(used, rows)}"
 
 
 def _trends(context: dict, body_counts: Counter, abnormal_count: int) -> list[str]:
@@ -102,7 +107,7 @@ def _trends(context: dict, body_counts: Counter, abnormal_count: int) -> list[st
     if avg_sleep is not None:
         trends.append(f"Average recorded sleep: {avg_sleep}.")
     if weight_delta is not None:
-        trends.append(f"Weight changed by {weight_delta} over the selected records.")
+        trends.append(f"Weight changed by {weight_delta}.")
     if abnormal_count:
         trends.append(f"{abnormal_count} lab result(s) are marked high, low, abnormal, or critical.")
     return trends

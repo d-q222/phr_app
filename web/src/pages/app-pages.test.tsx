@@ -167,6 +167,61 @@ test("a conversation waits for its person, and is gone once the profile locks", 
   expect(screen.getByRole("log")).toBeEmptyDOMElement();
 });
 
+test("an answer from before a lock stays gone, and does not take the place of a newer one", async () => {
+  const answers: ((answer: typeof ANSWER) => void)[] = [];
+  let isLocked = false;
+  fakeApi({
+    "GET /api/people": () => [{ ...ALEX, has_password: true, ...(isLocked && { name: "Protected profile", locked: true }) }],
+    [CHAT]: () => new Promise((resolve) => answers.push(resolve)),
+    "POST /api/people/1/lock": () => void (isLocked = true),
+    "POST /api/people/1/unlock": () => void (isLocked = false),
+  });
+  openApp("#/1/chat");
+  await userEvent.type(await screen.findByLabelText("Your question"), "Before the lock");
+  await click("Send question");
+  globalThis.location.hash = "#/family";
+  await userEvent.click(await screen.findByRole("button", { name: "Lock now" }));
+  await screen.findByRole("listitem", { name: "Locked profile 1" });
+  globalThis.location.hash = "#/1/chat";
+  await userEvent.type(await screen.findByLabelText("Password"), "correct horse{Enter}");
+  await userEvent.type(await screen.findByLabelText("Your question"), "After the lock");
+  await click("Send question");
+  await act(async () => answers[0]?.({ ...ANSWER, text: "The old answer." }));
+  expect(screen.queryByText("The old answer.")).toBeNull();
+  expect(screen.getByLabelText("Your question")).toHaveValue("After the lock");
+  await act(async () => answers[1]?.({ ...ANSWER, text: "The new answer." }));
+  expect(await screen.findByText("The new answer.")).toBeInTheDocument();
+  expect(screen.queryByText("Before the lock")).toBeNull();
+});
+
+test("a restore clears every conversation", async () => {
+  fakeApi({ [CHAT]: ANSWER });
+  openApp("#/1/chat");
+  await screen.findByLabelText("Your question");
+  await click("What are my allergies?");
+  await screen.findByText(ANSWER.text);
+  const other = new BroadcastChannel("people-changed");
+  other.postMessage("replaced");
+  await screen.findByText(/Everything was replaced from a backup in another window/);
+  expect(await screen.findByRole("log")).toBeEmptyDOMElement();
+  other.close();
+});
+
+test.each([
+  ["Dose", ["10 mg", ".5 mg", "2 mg"], [".5 mg", "2 mg", "10 mg"]],
+  ["Dose", ["10", "7,1", "6.2", "1,200", "5,6"], ["5,6", "6.2", "7,1", "10", "1,200"]],
+  ["Dose", [">90", "91", "90", "<90", "89", "≤ 5"], ["≤ 5", "89", "<90", "90", ">90", "91"]],
+  ["Dose", ["+2", "0", "−5", "-3"], ["−5", "-3", "0", "+2"]],
+  ["Start date", ["Last spring", "2026-12-01 8:00 pm", "2026-12-01 9:00 am", "2026-12-01 10:00 am", "2025-01-01"], ["2025-01-01", "2026-12-01 9:00 am", "2026-12-01 10:00 am", "2026-12-01 8:00 pm", "Last spring"]],
+])("%s sorts by what it means: %j", async (label, given, wanted) => {
+  const type = { ...MEDICATIONS, fields: [...MEDICATIONS.fields, { name: "dose", label: "Dose", kind: "text", options: [], required: false, starts_today: false }] };
+  const field = label === "Dose" ? "dose" : "start_date";
+  fakeApi({ "GET /api/record-types": [type], "GET /api/people/1/records/medications": given.map((value, index) => ({ id: index + 1, name: value, [field]: value })) });
+  openApp("#/1/medications");
+  await userEvent.click(await screen.findByText(label, { selector: "button" }));
+  expect([...document.querySelectorAll("tbody td:first-child")].map((cell) => cell.textContent)).toEqual(wanted);
+});
+
 test("a new profile can be locked from the start, and mismatched passwords are caught first", async () => {
   const sent = fakeApi({ "GET /api/people": [], "POST /api/people": LOCKED });
   openApp("");

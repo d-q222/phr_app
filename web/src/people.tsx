@@ -29,9 +29,9 @@ export function voiceOf(person: Person) {
 }
 
 type Turn = { question: string; answer: Schemas["AiAnswer"] };
-type Talk = { turns: Turn[]; question: string; busy: boolean; error: string | null };
+type Talk = { turns: Turn[]; question: string; waitingFor: symbol | null; error: string | null };
 type ChangeTalk = (personId: number, change: (talk: Talk) => Talk) => void;
-const NEW_TALK: Talk = { turns: [], question: "", busy: false, error: null };
+const NEW_TALK: Talk = { turns: [], question: "", waitingFor: null, error: null };
 const TalksContext = createContext<{ talks: Record<number, Talk>; change: ChangeTalk } | null>(null);
 
 export function KeepTalks({ children }: { children: ReactNode }) {

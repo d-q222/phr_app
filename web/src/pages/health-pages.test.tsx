@@ -33,6 +33,15 @@ test("labs chart the numbers, keep the source's flag and mention what is not cha
   expect(screen.getByText(/Not charted: 1 lab record has no Numeric value/)).toBeInTheDocument();
 });
 
+test("averages follow the readings, and say what they leave out", async () => {
+  const weight = { metric_type: "Weight", latest: 79, unit: "kg", latest_timestamp: "2026-03-01", average: 79.5, minimum: 79, maximum: 80, count: 2, left_out: 1 };
+  fakeApi({ ...START, "GET /api/people/1/records/wearable_records": [], "GET /api/people/1/reading-summary": [weight] });
+  openApp("#/1/wearable_records");
+  await userEvent.click(await screen.findByText("Average and range of each reading"));
+  expect(screen.getAllByRole("cell").map((cell) => cell.textContent)).toEqual(["Weight", "79 kg", "Mar 1, 2026", "79.5", "79 to 80", "2"]);
+  expect(screen.getByText("Weight: 1 reading with a different or missing unit is left out.")).toBeInTheDocument();
+});
+
 test("wearables with nothing to chart show no chart", async () => {
   fakeApi({ ...START, "GET /api/people/1/records/wearable_records": [{ id: 1, metric_type: "Steps", value: null, timestamp: "2026-01-01" }] });
   openApp("#/1/wearable_records");

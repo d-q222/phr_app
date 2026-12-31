@@ -64,12 +64,12 @@ class ReadingSummary(BaseModel):
     minimum: float
     maximum: float
     count: int
-    other_units: int
+    left_out: int
 
 
 @router.get(ONE + "/reading-summary")
 def reading_summary(person: OpenPerson, db_path: DbPath) -> list[ReadingSummary]:
-    return [ReadingSummary(**row) for row in services.wearable_summary(person["id"], db_path=db_path)]
+    return [ReadingSummary.model_validate(row) for row in services.wearable_summary(person["id"], db_path=db_path)]
 
 
 class ConditionRecords(BaseModel):

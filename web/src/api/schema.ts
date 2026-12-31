@@ -968,8 +968,8 @@ export interface components {
             maximum: number;
             /** Count */
             count: number;
-            /** Other Units */
-            other_units: number;
+            /** Left Out */
+            left_out: number;
         };
         /** RecordType */
         RecordType: {

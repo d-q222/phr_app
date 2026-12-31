@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { ApiError, UNEXPLAINED, type HealthRecord, type Value } from "./api/client";
 import { Flag } from "./flags";
-import { compareValues, formatDate } from "./format";
+import { compareValues, formatDate, timeOf } from "./format";
 
 export type Loaded<T> = { data: T | null; error: string | null; reload: () => void };
 
@@ -108,8 +108,10 @@ function useCardsWhenTight() {
     const element = box.current;
     if (!element) return;
     const fit = () => {
+      Object.assign(element.style, { minHeight: `${element.offsetHeight}px`, overflow: "hidden" });
       element.classList.remove("cards");
       element.classList.toggle("cards", element.scrollWidth > element.clientWidth + 1);
+      Object.assign(element.style, { minHeight: "", overflow: "" });
     };
     fit();
     if (typeof ResizeObserver === "undefined") return;
@@ -127,10 +129,14 @@ const isBlank = (value: Value | undefined) => value === null || value === undefi
 
 function sorted(rows: HealthRecord[], column: Column | undefined, isReversed: boolean): HealthRecord[] {
   if (!column) return rows;
+  const direction = isReversed ? -1 : 1;
+  const placeLast = (value: Value | undefined) => (isBlank(value) ? 2 : isDate(column) && timeOf(value) === null ? 1 : 0);
   return rows.toSorted((a, b) => {
     const [left, right] = [a[column.name], b[column.name]];
-    if (isBlank(left) || isBlank(right)) return Number(isBlank(left)) - Number(isBlank(right));
-    return compareValues(left as string | number, right as string | number, isDate(column)) * (isReversed ? -1 : 1);
+    const last = placeLast(left);
+    if (last || placeLast(right)) return last - placeLast(right);
+    if (isDate(column)) return ((timeOf(left) ?? 0) - (timeOf(right) ?? 0)) * direction;
+    return compareValues(left as string | number, right as string | number) * direction;
   });
 }
 

@@ -51,10 +51,10 @@ export function Wearables({ person }: { person: Person }) {
                   }))}
               />
               {kinds
-                .filter((kind) => kind.other_units > 0)
+                .filter((kind) => kind.left_out > 0)
                 .map((kind) => (
                   <p key={kind.metric_type} className="quiet">
-                    {kind.metric_type} leaves out {countOf(kind.other_units, "reading")} in another unit.
+                    {kind.metric_type}: {countOf(kind.left_out, "reading with a different or missing unit is", "readings with a different or missing unit are")} left out.
                   </p>
                 ))}
             </details>

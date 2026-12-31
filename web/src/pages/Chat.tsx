@@ -9,12 +9,14 @@ const TURNS_SENT = 3;
 
 export function Chat({ person }: { person: Person }) {
   const { ai, demo } = useApp();
-  const [{ turns, question, busy, error }, change] = useTalk(person.id);
+  const [{ turns, question, waitingFor, error }, change] = useTalk(person.id);
+  const busy = waitingFor !== null;
   const canSend = !busy && question.trim() !== "";
 
   async function ask(asked: string) {
     if (busy || asked.trim() === "") return;
-    change((talk) => ({ ...talk, question: asked, busy: true, error: null }));
+    const ticket = Symbol(asked);
+    change((talk) => ({ ...talk, question: asked, waitingFor: ticket, error: null }));
     try {
       const history = turns.slice(-TURNS_SENT).flatMap((turn) => [
         { role: "user" as const, content: turn.question },
@@ -26,9 +28,9 @@ export function Chat({ person }: { person: Person }) {
           body: { question: asked, history },
         }),
       );
-      change((talk) => (talk.busy ? { turns: [...talk.turns, { question: asked, answer }], question: "", busy: false, error: null } : talk));
+      change((talk) => (talk.waitingFor === ticket ? { turns: [...talk.turns, { question: asked, answer }], question: "", waitingFor: null, error: null } : talk));
     } catch (failure) {
-      change((talk) => (talk.busy ? { ...talk, busy: false, error: messageOf(failure) } : talk));
+      change((talk) => (talk.waitingFor === ticket ? { ...talk, waitingFor: null, error: messageOf(failure) } : talk));
     }
   }
 
