@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import sys
+import time
 import urllib.error
 import urllib.request
 
@@ -45,7 +46,10 @@ def problems() -> list[str]:
 
 
 def main() -> int:
-    found = problems()
+    for wait in (5, 10, 20, 0):
+        if not (found := problems()):
+            break
+        time.sleep(wait)
     print("\n".join(found) if found else f"{DEMO} works")
     return bool(found)
 

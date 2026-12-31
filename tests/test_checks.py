@@ -32,7 +32,7 @@ def project(tmp_path, monkeypatch):
 
 
 def test_a_clean_project_passes(project):
-    assert project.exists()
+    (project / "page.html").write_text('<style>a { src: url("data:font/woff2;base64,ab//cd/*ef") }</style>')
     assert list(check_project.problems()) == []
 
 

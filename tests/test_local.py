@@ -23,7 +23,6 @@ def address(tmp_path):
     with subprocess.Popen([sys.executable, "-c", code], cwd=ROOT, env=env, stdout=subprocess.PIPE, text=True) as process:
         try:
             assert select.select([process.stdout], [], [], 20)[0], "the app did not say it was open"
-            process.stdout.readline()
             yield re.search(r"http://\S+", process.stdout.readline())[0]
             process.send_signal(signal.SIGINT)
             process.wait(timeout=20)

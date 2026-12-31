@@ -1,30 +1,31 @@
 # Handoff
 
-The move from Streamlit to React, FastAPI and Electron is finished and on main. Updated 2026-12-30.
+The app is finished as a local, free prototype and the demo is live. Next is a brighter interface. Updated 2026-12-30.
 
 ## Done
-All merged:
-- PRs 27 (web client on Vercel), 28 (AI text checked against the records) and 29 (typed schema, a
-  one-transaction upgrade of the original file with an automatic backup, SQLite and PostgreSQL tests).
-- PR 30, `feat/retire-streamlit`: the API with profile locks (`backend/access.py`, `db.limit_access`),
-  every page in React, the Electron app (`desktop/`), the demo with recorded AI answers, and no Streamlit.
-- Independent reviews of storage, the API and the web client. Every finding has a test, mostly in
-  `tests/test_api_review.py`, `tests/test_storage.py` and `web/src/review.test.tsx`.
-  Restores are also tested with random installs whose ids and times collide.
+- React client, FastAPI, SQLite, profile locks, typed schema with safe upgrades (PRs 27 to 31).
+- The AI runs in Ollama on this computer. `ai_safety.py` shows a sentence only when the records prove it, and the app
+  writes the answer itself when nothing can be shown (ADR-0005, PR 32).
+- `start.command` opens the app in a browser. There is no Mac app, online provider or key.
+- Every mistake met so far is a check in `scripts/verify.sh` or CI. `docs/current_system.md` §11 lists them.
+
+## Next
+- Choose a direction from `docs/design/README.md` and build it in the order given there. A, the folder, is recommended.
 
 ## Know before you start
-- `./scripts/verify.sh` runs everything side by side and prints one line per check. Give it test names for a quick run.
-  The window tests are separate: `npm test --prefix desktop`.
-- After an API change: `PHR_VERIFY_PYTHON_BIN=<python> npm run --prefix web api:types`.
-- Routes take `OpenPerson`, never a bare `person_id`.
+- `./scripts/verify.sh` runs everything side by side, one line per check. `./scripts/verify.sh --lint` takes two seconds.
+- Write no comments or docstrings: the build fails on them.
+- After an API change: `npm run --prefix web api:types`. After a package change: `./scripts/lock.sh`.
+- Do not run `./scripts/check_start.sh` and the web tests at once. Both use `web/node_modules`.
+- Routes take `OpenPerson`. A new route without it fails a test unless it is listed there.
 - `RECORD_TYPES` in `backend/records.py` drives every record page. A new field needs no new page code.
-- `.vercelignore` is an allowlist; a new module the API imports must be added, and a test says so.
-- Deploys are manual: `vercel deploy --prod --yes`, with `VERCEL_ORG_ID` and `VERCEL_PROJECT_ID` set from
-  `.vercel/project.json`. Without them, a deploy from a git worktree links the main checkout instead and
-  creates a second project. A hosted copy is always the read-only demo.
-- Starting the merged app upgrades a real `data/phr.db`, after copying it to `data/backups/`.
-- An AI key kept only in the old Streamlit secrets file is not read any more. Save it once in AI settings.
+- `.vercelignore` is an allowlist. A new module the API imports must be added, and a test says so.
+- Deploy with `./scripts/deploy_demo.sh`, from a clean checkout equal to main. It checks the live demo afterwards.
+- To let the model say something new, add its shape to `_grammar_of` with a test for what it could wrongly allow, then
+  record the demo again with `python -m scripts.record_demo_answers demo_data/recorded_ai.json`.
 
-## Waiting on a decision
-- Whether the AI provider should return structured choices instead of prose. Until then `ai_safety.py`
-  lowers risk but is not a guarantee.
+## Not done
+- An adversarial security review of the server. Tests cover locks, profile isolation, other sites, headers and file
+  permissions, but nobody has attacked it on purpose.
+- No try-out with a real patient, a screen reader, Safari or Firefox.
+- An unused second Vercel project, `phr_app`, holds an old copy of the fictional demo.
