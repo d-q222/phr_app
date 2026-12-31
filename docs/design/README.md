@@ -44,8 +44,8 @@ There is no table for it. What is packed and asked is a reminder due on the day 
 - A sheet in the folder: type "Appointment prep", title "In the folder: ...", status Completed.
 - A question: type "Question for a visit", status Upcoming until it is answered.
 
-If a visit moves or is canceled, its questions go to the next visit. Two visits on one day share their preparation until a
-reminder can point to a visit, which needs a new column.
+If a visit moves, its folder moves with it. If it is canceled, its questions go to the next visit. Two visits on one day
+share their preparation until a reminder can point to a visit, which needs a new column.
 
 No real patient, screen reader, Safari or Firefox has tried any of this. The order on Home is the same for everyone;
 changing it for each person is a possible next step.

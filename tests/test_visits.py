@@ -259,3 +259,99 @@ def test_changes_lead_with_what_the_lab_flagged_and_skip_unnamed_readings(home):
         for offset, value in ((-20, 1), (-2, 9000)):
             client.post(url(alice, "wearable_records"), json={"metric_type": metric, "value": value, "unit": "steps", "timestamp": day(offset)})
     assert [change["name"] for change in home_of(client, alice)["changes"]] == ["LDL", "Vitamin D", "Steps"]
+
+
+def sheet_of(folder, sheet_id):
+    return next((sheet for sheet in folder["sheets"] if sheet["id"] == sheet_id), None)
+
+
+def lines_under(sheet, heading):
+    return next((group["lines"] for group in sheet["groups"] if group["heading"] == heading), [])
+
+
+def pressure(client, person, upper, lower, when):
+    for metric, value in (("Systolic", upper), ("Diastolic", lower)):
+        add(client, person, "wearable_records", metric_type=f"Blood Pressure {metric}", value=value, unit="mmHg", timestamp=when)
+
+
+def test_two_pressures_written_for_one_day_are_never_mixed(home):
+    client, alice, _, _ = home
+    visit = book(client, alice, 5)
+    pressure(client, alice, 150, 95, day(-2))
+    pressure(client, alice, 118, 76, day(-2))
+    pressure(client, alice, 131, 84, day(-1))
+    sheet = sheet_of(client.get(visit_url(alice, visit)).json(), "readings")
+    shown = {group["heading"]: sorted(line["detail"] for line in group["lines"]) for group in sheet["groups"]}
+    assert shown == {
+        "Blood pressure (mmHg)": ["131/84"],
+        "Blood Pressure Systolic (mmHg)": ["118", "150"],
+        "Blood Pressure Diastolic (mmHg)": ["76", "95"],
+    }
+
+
+@pytest.mark.parametrize("status", ["Canceled", "Missed", "Scheduled"])
+def test_another_doctors_visit_that_day_does_not_shorten_the_folder(home, status):
+    client, alice, _, _ = home
+    book(client, alice, -3, provider="Dr. Kim", status="Completed")
+    book(client, alice, -3, status=status)
+    add(client, alice, "health_entries", entry_date=day(-20), title="Chest tightness", severity=8)
+    folder = client.get(visit_url(alice, book(client, alice, 5))).json()
+    assert (folder["since_last_visit"], folder["since"]) == (False, day(-182))
+    assert sheet_of(folder, "notes")["groups"][0]["lines"][0]["name"] == "Chest tightness"
+
+
+def test_a_record_with_only_an_allergy_is_not_called_empty(home):
+    client, *_ = home
+    new, other = (client.post("/api/people", json={"name": name}).json()["id"] for name in ("New", "Other"))
+    assert home_of(client, new)["has_records"] is False
+    add(client, new, "allergies", allergen="Penicillin", severity="Severe")
+    assert (home_of(client, new)["has_records"], home_of(client, other)["has_records"]) == (True, False)
+
+
+def test_the_medicines_sheet_shows_a_passed_end_date_and_every_paused_medicine(home):
+    client, alice, _, _ = home
+    visit = book(client, alice, 5)
+    add(client, alice, "medications", name="Amoxicillin", status="Active", start_date="2020-01-02", end_date="2020-01-12")
+    add(client, alice, "medications", name="Methotrexate", status="Paused", end_date="2020-03-04")
+    add(client, alice, "medications", name="Old one", status="Stopped", end_date="2020-03-04")
+    sheet = sheet_of(client.get(visit_url(alice, visit)).json(), "medicines")
+    assert [line["detail"] for line in lines_under(sheet, "Taking now")] == ["since January 2, 2020, until January 12, 2020"]
+    assert [line["name"] for line in lines_under(sheet, "Paused or stopped")] == ["Methotrexate"]
+
+
+def move(client, person, visit, **data):
+    assert client.patch(url(person, "appointments") + f"/{visit}", json=data).status_code == 200
+
+
+def test_a_moved_visit_takes_its_own_folder_with_it(home):
+    client, alice, bob, _ = home
+    patel, kim = book(client, alice, 5), book(client, alice, 3, provider="Dr. Kim")
+    other = book(client, bob, 3)
+    lab(client, alice, "LDL", "106", -3)
+    ask(client, alice, kim)
+    ask(client, bob, other)
+    client.put(visit_url(alice, kim, "/sheets/results"), json={"packed": True})
+    move(client, alice, kim, appointment_date=day(9))
+    moved = client.get(visit_url(alice, kim)).json()
+    assert (asked(moved), sheet_of(moved, "results")["packed"]) == ([QUESTION], True)
+    left = client.get(visit_url(alice, patel)).json()
+    assert (asked(left), sheet_of(left, "results")["packed"]) == ([], False)
+    assert asked(client.get(visit_url(bob, other)).json()) == [QUESTION]
+    move(client, alice, kim, appointment_date=day(-1), status="Completed")
+    waiting = home_of(client, alice)["left_questions"]
+    assert [(item["visit"]["id"], [question["text"] for question in item["questions"]]) for item in waiting] == [(kim, [QUESTION])]
+
+
+def test_two_visits_on_one_day_keep_what_they_share_when_one_moves(home):
+    client, alice, _, _ = home
+    stays, goes = book(client, alice, 5), book(client, alice, 5, provider="Dr. Kim")
+    ask(client, alice, stays)
+    move(client, alice, goes, appointment_date=day(9))
+    assert asked(client.get(visit_url(alice, stays)).json()) == [QUESTION]
+
+
+def test_an_earlier_critical_result_shows_beside_a_flag_that_is_current(home):
+    client, alice, _, _ = home
+    lab(client, alice, "Potassium", "6.4", -30, flag="Critical")
+    lab(client, alice, "Potassium", "5.3", -2, flag="High")
+    assert [(item["current"], item["flagged"]["flag"]) for item in home_of(client, alice)["flags"]] == [(True, "High"), (False, "Critical")]

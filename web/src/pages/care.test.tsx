@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, test, vi } from "vitest";
 import { ALEX, fakeApi, openApp, refusal, type Sent } from "../test-app";
@@ -6,7 +6,7 @@ import { ALEX, fakeApi, openApp, refusal, type Sent } from "../test-app";
 afterEach(() => vi.unstubAllGlobals());
 
 const HOME = "GET /api/people/1/home";
-const EMPTY = { folder: null, later_visits: [], left_questions: [], to_do: [], flags: [], changes: [], days: [] };
+const EMPTY = { has_records: true, folder: null, later_visits: [], left_questions: [], to_do: [], flags: [], changes: [], days: [] };
 const FOLDER = {
   visit: { id: 5, title: "Cardiology consult", provider: "Dr. Patel", appointment_date: "2027-03-01", status: "Scheduled", notes: "Bring the log" },
   days_away: 40,
@@ -47,11 +47,15 @@ test("home puts the visit first, then what is due and what the lab flagged", asy
 });
 
 test("a new record starts with what to add, and a record with no visit still shows the rest", async () => {
-  let home: object = EMPTY;
+  let home: object = { ...EMPTY, has_records: false };
   fakeApi({ [HOME]: () => home });
   const { unmount } = openApp("#/1/dashboard");
   expect(await screen.findByRole("heading", { name: "Start Alex Rivera's record" })).toBeInTheDocument();
   unmount();
+  home = EMPTY;
+  const allergyOnly = openApp("#/1/dashboard");
+  expect(await screen.findByText(/No visit is booked/)).toBeInTheDocument();
+  allergyOnly.unmount();
   home = { ...EMPTY, days: [{ date: "2026-12-01", items: [{ kind: "result", text: "LDL 106 mg/dL", flag: "High" }] }] };
   openApp("#/1/dashboard");
   expect(await screen.findByText(/No visit is booked/)).toBeInTheDocument();
@@ -155,4 +159,37 @@ test("a to-do that cannot be saved is not shown as done", async () => {
   await userEvent.click(box);
   expect(await screen.findByRole("alert")).toHaveTextContent("Flu shot was not changed");
   await waitFor(() => expect(box).not.toBeChecked());
+});
+
+const packedOnly = (...ids: string[]) => ({ ...FOLDER, sheets: FOLDER.sheets.map((sheet) => ({ ...sheet, packed: ids.includes(sheet.id) })) });
+
+test.each([
+  ["both are saved", () => Response.json(packedOnly("medicines")), true],
+  ["the first is refused", () => refusal(503, "The database is busy."), false],
+])("two quick ticks show what was kept when %s", async (_name, firstAnswer, isFirstKept) => {
+  let answerFirst: (response: Response) => void = () => undefined;
+  const sent = fakeApi({
+    [HOME]: { ...EMPTY, folder: FOLDER },
+    [PACK]: () => new Promise<Response>((resolve) => (answerFirst = resolve)),
+    "PUT /api/people/1/visits/5/sheets/results": () => packedOnly(...(isFirstKept ? ["medicines"] : []), "results"),
+  });
+  openApp("#/1/dashboard");
+  const medicines = await screen.findByRole("checkbox", { name: /Medicines and allergies/ });
+  const results = screen.getByRole("checkbox", { name: /Lab results/ });
+  await userEvent.click(medicines);
+  await userEvent.click(results);
+  expect(medicines).toBeChecked();
+  expect(results).toBeChecked();
+  await act(async () => answerFirst(firstAnswer()));
+  await waitFor(() => expect(sent.filter((call: Sent) => call.method === "PUT")).toHaveLength(2));
+  await waitFor(() => expect((medicines as HTMLInputElement).checked).toBe(isFirstKept));
+  expect(results).toBeChecked();
+});
+
+test("a canceled visit says so instead of saying who is seen", async () => {
+  const visit = { ...FOLDER.visit, status: "Canceled" };
+  fakeApi({ "GET /api/people/1/records/appointments": [visit], "GET /api/people/1/visits/5": { ...FOLDER, visit } });
+  openApp("#/1/visits/5");
+  expect(await screen.findByRole("heading", { level: 1 })).toHaveTextContent(/The visit with Dr\.\sPatel on March 1.* was canceled/);
+  expect(screen.queryByText(/You see/)).not.toBeInTheDocument();
 });

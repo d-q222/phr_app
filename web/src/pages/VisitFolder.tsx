@@ -8,11 +8,14 @@ import { Notice } from "../ui";
 import type { Folder, FolderState } from "./folder";
 import "./care.css";
 
+const isOff = (visit: Folder["visit"]) => visit.status === "Canceled" || visit.status === "Missed";
+
 function visitTitle(person: Person, { visit, days_away }: Pick<Folder, "visit" | "days_away">): string {
   const { You, see } = voiceOf(person);
   const day = String(visit.appointment_date);
   const isPast = days_away < 0;
   const provider = String(visit.provider ?? "").replace(/^(Dr\.?|Doctor) /, "$1\u00A0");
+  if (isOff(visit)) return `${provider ? `The visit with ${provider}` : visit.title} ${whenIs(day, days_away)} was ${String(visit.status).toLowerCase()}`;
   if (!provider) return `${visit.title} ${whenIs(day, days_away)}`;
   return isPast ? `${You} saw ${provider} on ${dayInWords(day)}` : `${You} ${see} ${provider} ${whenIs(day, days_away)}`;
 }
@@ -41,7 +44,7 @@ export function VisitFolder({ person, state, children }: { person: Person; state
           <h1>{visitTitle(person, folder)}</h1>
           <p>
             {place && `${place}. `}
-            {days_away > 1 && `That is ${daysFromNow(days_away)}.`}
+            {days_away > 1 && !isOff(visit) && `That is ${daysFromNow(days_away)}.`}
           </p>
           {visit.notes && (
             <p className="folder-note">

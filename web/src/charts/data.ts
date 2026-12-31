@@ -287,11 +287,16 @@ const DIASTOLIC = "Blood Pressure Diastolic";
 const PRESSURE = "Blood pressure";
 
 function joinPressure(rows: HealthRecord[]): HealthRecord[] {
-  const lower = new Map(rows.filter((row) => row.metric_type === DIASTOLIC).map((row) => [row.timestamp, row]));
-  const upper = new Set(rows.filter((row) => row.metric_type === SYSTOLIC).map((row) => row.timestamp));
+  const measured = rows.filter((row) => numberOf(row.value) !== null);
+  const pairs = [...Map.groupBy(measured, (row) => `${text(row.timestamp)} ${text(row.unit)}`).values()].flatMap((taken) => {
+    const [upper, lower] = [SYSTOLIC, DIASTOLIC].map((metric) => taken.filter((row) => row.metric_type === metric));
+    return upper?.length === 1 && lower?.length === 1 ? [[upper[0], lower[0]] as const] : [];
+  });
+  const lowerOf = new Map(pairs);
+  const paired = new Set(lowerOf.values());
   return rows.flatMap((row): HealthRecord[] => {
-    if (row.metric_type === DIASTOLIC && upper.has(row.timestamp)) return [];
-    const pair = row.metric_type === SYSTOLIC && lower.get(row.timestamp);
+    if (paired.has(row)) return [];
+    const pair = lowerOf.get(row);
     return pair ? [{ ...row, metric_type: PRESSURE, lower: pair.value ?? null, result_value: `${row.value}/${pair.value}` }] : [row];
   });
 }

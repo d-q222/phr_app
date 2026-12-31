@@ -36,8 +36,7 @@ export function Home({ person }: { person: Person }) {
 
 function Overview({ person, data, editor, reload }: { person: Person; data: HomeData; editor: ReturnType<typeof useEditor>; reload: () => void }) {
   const { folder, days, to_do, flags, changes, left_questions } = data;
-  const isNew = !folder && !days.length && !to_do.length && !flags.length;
-  if (isNew) return <Start person={person} open={editor.open} />;
+  if (!data.has_records) return <Start person={person} open={editor.open} />;
   return (
     <>
       {folder ? <NextVisit key={`${folder.visit.id} ${folder.visit.appointment_date}`} person={person} folder={folder} /> : <NoVisit person={person} open={editor.open} />}

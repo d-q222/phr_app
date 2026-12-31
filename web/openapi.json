@@ -2470,6 +2470,10 @@
       },
       "Home": {
         "properties": {
+          "has_records": {
+            "type": "boolean",
+            "title": "Has Records"
+          },
           "folder": {
             "anyOf": [
               {
@@ -2557,6 +2561,7 @@
         },
         "type": "object",
         "required": [
+          "has_records",
           "folder",
           "later_visits",
           "left_questions",

@@ -1786,3 +1786,28 @@ def test_two_threads_importing_get_a_retryable_failure_not_a_traceback(tmp_path)
         assert str(database) not in str(exc)
     with db.write_transaction(database), pytest.raises(RuntimeError, match="already open"), db.write_transaction(database):
         pass
+
+
+@pytest.mark.parametrize(
+    ("more", "status", "active"),
+    [
+        ({"status": "entered-in-error"}, "Unknown", False),
+        ({"status": "recorded", "effectivePeriod": {"end": "2020-01-15"}}, "Completed", False),
+        ({"status": "recorded", "effectivePeriod": {"end": "2999-01-15"}}, "Active", True),
+        ({"status": "recorded"}, "Active", True),
+    ],
+)
+def test_fhir_adherence_never_revives_an_ended_or_withdrawn_medicine(more, status, active):
+    adherence = {"code": {"coding": [{"code": "taking"}]}}
+    found = fhir._medication_from_resource(
+        {"resourceType": "MedicationStatement", "medication": {"concept": {"text": "Warfarin"}}, "adherence": adherence, **more}
+    )
+    assert (found["status"], services.is_active(found)) == (status, active)
+
+
+@pytest.mark.parametrize(("end_date", "active"), [("2020-01-15", False), ("2999-01-15", True), (None, True)])
+def test_fhir_r5_keeps_what_a_blank_status_means(end_date, active):
+    medicine = {"id": 1, "person_id": 1, "name": "Prednisone", "status": None, "start_date": "2020-01-01", "end_date": end_date}
+    resource = fhir._medication_statement_resource(medicine, "R5")
+    assert "adherence" not in resource
+    assert services.is_active(fhir._medication_from_resource(resource)) is active is services.is_active(medicine)

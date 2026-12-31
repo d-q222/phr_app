@@ -87,6 +87,7 @@ class RecordedDay(BaseModel):
 
 
 class Home(BaseModel):
+    has_records: bool
     folder: Folder | None
     later_visits: list[Record]
     left_questions: list[LeftQuestions]

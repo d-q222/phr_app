@@ -719,6 +719,8 @@ export interface components {
         };
         /** Home */
         Home: {
+            /** Has Records */
+            has_records: boolean;
             folder: components["schemas"]["Folder"] | null;
             /** Later Visits */
             later_visits: {

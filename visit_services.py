@@ -12,6 +12,7 @@ QUESTION = "Question for a visit"
 PREPARED = "Appointment prep"
 OVER = {"Completed", "Canceled", "Missed"}
 CLOSED = {"Completed", "Dismissed"}
+RECORDS = ("medications", "allergies", "conditions", "lab_results", "wearable_records", "health_entries", "appointments", "reminders")
 LOOK_BACK = timedelta(days=182)
 MOST_READINGS = 30
 MOST_DAYS = 28
@@ -96,8 +97,8 @@ def _since(person_id: int, visit: dict, db_path: Database) -> tuple[date, bool]:
     today = date.today()
     provider = _text(visit.get("provider")).casefold()
     rows = services.list_items("appointments", person_id, db_path=db_path)
-    seen = [day for day, row in _dated(rows, "appointment_date") if row.get("status") == "Completed" and day <= today and row["id"] != visit["id"]]
-    same = [day for day, row in _dated(rows, "appointment_date") if day in seen and provider and _text(row.get("provider")).casefold() == provider]
+    seen = [(day, row) for day, row in _dated(rows, "appointment_date") if row.get("status") == "Completed" and day <= today and row["id"] != visit["id"]]
+    same = [day for day, row in seen if provider and _text(row.get("provider")).casefold() == provider]
     return (same[-1], True) if same else (today - LOOK_BACK, False)
 
 
@@ -121,7 +122,9 @@ def _medicines(person_id: int, since: date, db_path: Database) -> dict:
     rows = services.list_items("medications", person_id, order_by="name", descending=False, db_path=db_path)
     taking = [row for row in rows if services.is_active(row)]
     unclear = [row for row in rows if row not in taking and _text(row.get("status")) in {"", "Unknown"}]
-    ended = [row for row in rows if row not in taking and row not in unclear and (day_of(row.get("end_date")) or since) >= since]
+    ended = [
+        row for row in rows if row not in taking and row not in unclear and (row.get("status") == "Paused" or (day_of(row.get("end_date")) or since) >= since)
+    ]
     allergies = services.list_items("allergies", person_id, order_by="allergen", descending=False, db_path=db_path)
 
     def known_parts(row: dict, *fields: str) -> str:
@@ -133,7 +136,12 @@ def _medicines(person_id: int, since: date, db_path: Database) -> dict:
 
     def lines(group: Rows) -> Rows:
         return [
-            _line(row["name"], _joined(known_parts(row, "dose", "frequency"), dated("since", row.get("start_date"))), note=row.get("notes")) for row in group
+            _line(
+                row["name"],
+                _joined(known_parts(row, "dose", "frequency"), dated("since", row.get("start_date")), dated("until", row.get("end_date"))),
+                note=row.get("notes"),
+            )
+            for row in group
         ]
 
     stopped = [_line(row["name"], _joined(known_parts(row, "status", "dose"), dated("until", row.get("end_date"))), note=row.get("notes")) for row in ended]
@@ -164,19 +172,27 @@ def _results(person_id: int, _since: date, db_path: Database) -> dict:
     }
 
 
+def _pressure_pairs(rows: Rows) -> dict[int, dict]:
+    taken = defaultdict(lambda: defaultdict(list))
+    for row in rows:
+        if services.as_number(row.get("value")) is not None:
+            taken[_text(row["timestamp"]), _text(row.get("unit"))][row["metric_type"]].append(row)
+    return {kinds[SYSTOLIC][0]["id"]: kinds[DIASTOLIC][0] for kinds in taken.values() if len(kinds[SYSTOLIC]) == len(kinds[DIASTOLIC]) == 1}
+
+
 def paired_readings(rows: Rows) -> dict[tuple[str, str], list[tuple[str, str, float]]]:
-    lower = {_text(row["timestamp"]): row for row in rows if row["metric_type"] == DIASTOLIC}
-    upper = {_text(row["timestamp"]) for row in rows if row["metric_type"] == SYSTOLIC}
+    lower = _pressure_pairs(rows)
+    paired = {row["id"] for row in lower.values()}
     found = defaultdict(list)
     for _, row in _dated(rows, "timestamp"):
         moment, metric, value = _text(row["timestamp"]), row["metric_type"], services.as_number(row.get("value"))
         if value is None:
             continue
         text = _number(value)
-        if metric == DIASTOLIC and moment in upper:
+        if row["id"] in paired:
             continue
-        if metric == SYSTOLIC and moment in lower:
-            metric, text = PRESSURE, f"{text}/{_text(lower[moment]['value']).removesuffix('.0')}"
+        if row["id"] in lower:
+            metric, text = PRESSURE, f"{text}/{_number(services.as_number(lower[row['id']]['value']) or 0)}"
         found[metric, _text(row.get("unit"))].append((moment, text, value))
     return dict(found)
 
@@ -295,6 +311,16 @@ def pack(person_id: int, visit: dict, sheet: str, *, packed: bool, db_path: Data
         services.delete_item("reminders", person_id=person_id, record_id=row["id"], db_path=db_path)
 
 
+def move_folder(person_id: int, old_day: str, new_day: str, db_path: Database = None) -> None:
+    if old_day == new_day or old_day in _visit_days(person_id, db_path):
+        return
+    for row in _reminders(person_id, db_path):
+        is_open_question = row.get("reminder_type") == QUESTION and row.get("status") not in CLOSED
+        is_sheet = row.get("reminder_type") == PREPARED and _text(row["title"]) in {_sheet_title(sheet) for sheet in SHEETS}
+        if row["due_date"] == old_day and (is_open_question or is_sheet):
+            services.update_item("reminders", person_id=person_id, record_id=row["id"], data={"due_date": new_day}, db_path=db_path)
+
+
 def add_question(person_id: int, visit: dict, text: str, db_path: Database = None) -> None:
     if any(_text(row["title"]) == text for row in questions_for(person_id, visit, db_path)):
         return
@@ -315,10 +341,12 @@ def flags(person_id: int, db_path: Database = None) -> Rows:
     for latest in services.latest_labs(person_id, db_path=db_path):
         name = _text(latest["test_name"]).casefold()
         same = [row for row in rows if _text(row["test_name"]).casefold() == name and is_source_flagged(row.get("flag")) and row["id"] != latest["id"]]
-        if is_source_flagged(latest.get("flag")):
+        critical = next((row for row in same if row["flag"] == "Critical"), None)
+        is_current = is_source_flagged(latest.get("flag"))
+        if is_current:
             found.append({"test": latest["test_name"], "current": True, "flagged": latest, "latest": latest})
-        elif same and day_of(latest.get("lab_date")):
-            worst = next((row for row in same if row["flag"] == "Critical"), same[0])
+        worst = critical or (None if is_current else next(iter(same), None))
+        if worst and latest.get("flag") != "Critical" and day_of(latest.get("lab_date")):
             found.append({"test": latest["test_name"], "current": False, "flagged": worst, "latest": latest})
     return sorted(found, key=lambda item: (not item["current"], item["flagged"]["flag"] != "Critical"))
 
@@ -390,6 +418,7 @@ def recorded_days(person_id: int, db_path: Database = None) -> Rows:
 def home(person_id: int, db_path: Database = None) -> dict:
     coming = upcoming(person_id, db_path)
     return {
+        "has_records": any(services.list_items(table, person_id, limit=1, db_path=db_path) for table in RECORDS),
         "folder": folder(person_id, coming[0], db_path) if coming else None,
         "later_visits": coming[1:],
         "left_questions": left_from_earlier(person_id, db_path),
