@@ -68,8 +68,6 @@ max-statements = 60
 "backend/migrations/versions/*" = ["S608"]
 
 [tool.vulture]
-paths = ["."]
-exclude = [".venv", "node_modules", ".claude", "backend/migrations"]
 min_confidence = 60
 ignore_decorators = ["@router.*", "@app.*", "@pytest.fixture*", "@event.*", "@field_validator*", "@model_validator*", "@declared_attr*"]
 ignore_names = ["redirect_request", "text_factory", "do_*", "log_message", "model_config", "type_annotation_map", "__table_args__"]
