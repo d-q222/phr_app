@@ -19,7 +19,6 @@ env:
 
 jobs:
   python:
-    name: verify (${{ matrix.python }})
     runs-on: ubuntu-latest
     strategy:
       matrix:
@@ -80,3 +79,11 @@ jobs:
       - run: ./scripts/lock.sh --check
       - run: uvx pip-audit --disable-pip -r requirements-dev.txt
       - run: npm audit --prefix web
+
+  verify:
+    if: always()
+    needs: [python, postgres, web, start, dependencies]
+    runs-on: ubuntu-latest
+    steps:
+      - run: '[[ "$RESULTS" =~ ^(success ?)+$ ]]'
+        env: { RESULTS: "${{ join(needs.*.result, ' ') }}" }
