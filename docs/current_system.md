@@ -191,6 +191,7 @@ must not miss, such as a source flag or a stopped medicine. The model sees those
 ./scripts/verify.sh                        # everything below, side by side
 ./scripts/verify.sh tests/test_access.py   # the linters and the named tests
 ./scripts/check_start.sh                   # start the app as a person would
+npm run --prefix web walkthrough           # use the real app in Chrome; add -- FOLDER to choose where pictures go
 npm run --prefix web api:types             # after an API change
 ./scripts/lock.sh                          # after a package change; --upgrade for newer versions
 ```
@@ -206,6 +207,7 @@ npm run --prefix web api:types             # after an API change
 | pytest on SQLite and PostgreSQL, Python 3.12 and 3.14, any warning is a failure | Broken behavior |
 | Vitest, a Vite build, `scripts/export_openapi.py --check` | Broken pages, a stale API description |
 | `scripts/check_demo.py` | A broken or unprotected live demo |
+| `web/walkthrough.mjs` | A page that crashes, overflows a phone, shows someone else's records or a locked profile, a lossy backup, any request to another computer |
 
 A mistake that got through becomes a check here. Tests use temporary databases; a guard in `conftest.py` fails any
 test that opens the real one. `scripts/deploy_demo.sh` deploys only what is on main, to the right project, and then

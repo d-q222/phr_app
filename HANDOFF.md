@@ -14,7 +14,7 @@ All merged:
 
 ## Know before you start
 - `./scripts/verify.sh` runs everything side by side and prints one line per check. Give it test names for a quick run.
-  The window tests are separate: `npm test --prefix desktop`.
+  The browser walkthrough is separate: `npm run --prefix web walkthrough`. It drives the real app in Chrome on a temporary database.
 - After an API change: `PHR_VERIFY_PYTHON_BIN=<python> npm run --prefix web api:types`.
 - Routes take `OpenPerson`, never a bare `person_id`.
 - `RECORD_TYPES` in `backend/records.py` drives every record page. A new field needs no new page code.

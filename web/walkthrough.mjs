@@ -1,0 +1,263 @@
+import { spawn } from "node:child_process";
+import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { chromium } from "playwright-core";
+
+const ROOT = path.resolve(import.meta.dirname, "..");
+const SAMPLE = path.join(ROOT, "sample_test_data.json");
+const NO_MODEL = "http://127.0.0.1:9";
+const START_SECONDS = 240;
+const ADDED = "Walkthrough vitamin";
+const NO_MODEL_NOTICE = "Until then the app writes each answer itself";
+const PASSWORD = "walkthrough-only";
+const PHONE = { width: 390, height: 844 };
+const WINDOW = { width: 1280, height: 900 };
+
+const pictures = path.resolve(process.argv[2] ?? (await mkdtemp(path.join(tmpdir(), "phr-walkthrough-"))));
+const folder = await mkdtemp(path.join(tmpdir(), "phr-records-"));
+await mkdir(pictures, { recursive: true });
+
+const say = (line) => process.stdout.write(`${line}\n`);
+const check = (isTrue, problem) => {
+  if (!isTrue) throw new Error(problem);
+};
+
+let app;
+async function startApp() {
+  const child = spawn(path.join(ROOT, "start.command"), {
+    env: { ...process.env, PHR_DB_PATH: path.join(folder, "phr.db"), PHR_OPEN_BROWSER: "0", PHR_OLLAMA_URL: NO_MODEL, PHR_DEMO: "" },
+  });
+  app = child;
+  let output = "";
+  return new Promise((resolve, reject) => {
+    const failed = () => reject(new Error(`The app did not start:\n${output.slice(-2000)}`));
+    const timer = setTimeout(failed, START_SECONDS * 1000);
+    child.once("exit", failed);
+    const read = (chunk) => {
+      output += chunk;
+      const address = /http:\/\/\S+\/api\/open\S+/.exec(output)?.[0];
+      if (!address) return;
+      clearTimeout(timer);
+      child.off("exit", failed);
+      resolve(address);
+    };
+    child.stdout.on("data", read);
+    child.stderr.on("data", read);
+  });
+}
+
+async function stopApp() {
+  if (!app || app.exitCode !== null) return;
+  const gone = new Promise((resolve) => app.once("exit", resolve));
+  app.kill();
+  await gone;
+}
+
+let browser;
+let page;
+let problems = [];
+let origin;
+
+async function openApp(address) {
+  origin = new URL(address).origin;
+  const context = await browser.newContext({ viewport: WINDOW, acceptDownloads: true });
+  page = await context.newPage();
+  page.setDefaultTimeout(10_000);
+  page.on("pageerror", (error) => problems.push(`script error: ${error.message}`));
+  page.on("console", (message) => message.type() === "error" && problems.push(`console: ${message.text()}`));
+  page.on("request", (request) => {
+    const url = new URL(request.url());
+    if (url.protocol.startsWith("http") && url.origin !== origin) problems.push(`asked another computer: ${url.origin}`);
+  });
+  page.on("response", (response) => response.status() >= 400 && problems.push(`${response.status()} from ${new URL(response.url()).pathname}`));
+  await page.goto(address);
+}
+
+const button = (name, scope = page) => scope.getByRole("button", { name, exact: true });
+const dialog = (name) => page.getByRole("dialog", { name });
+const picture = (name) => page.screenshot({ path: path.join(pictures, `${name}.png`), fullPage: true });
+
+async function settled() {
+  await page.locator("#content h1").first().waitFor();
+  await page.waitForFunction(() => ![...document.querySelectorAll("#content p, main p")].some((item) => item.textContent === "Loading"));
+}
+
+async function visit(personId, id) {
+  await page.evaluate((hash) => (globalThis.location.hash = hash), personId ? `#/${personId}/${id}` : `#/${id}`);
+  await page.locator(`nav.pages a[href="#/${personId ? `${personId}/` : ""}${id}"][aria-current="page"]`).waitFor({ state: "attached" });
+  await settled();
+}
+
+async function fits(where) {
+  const extra = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  check(extra <= 1, `${where} is ${extra}px wider than the screen`);
+}
+
+async function backup() {
+  await visit(1, "files");
+  const [file] = await Promise.all([page.waitForEvent("download"), page.getByRole("link", { name: "Export JSON backup for everyone" }).click()]);
+  const saved = path.join(folder, `backup-${Date.now()}.json`);
+  await file.saveAs(saved);
+  return saved;
+}
+
+async function restore(file) {
+  const importer = page.getByRole("group", { name: "JSON backup" });
+  await importer.getByLabel("Choose a file").setInputFiles(file);
+  await importer.getByLabel("Replace everything already here").check();
+  await button("Restore backup", importer).click();
+  await button("Delete everything and import", dialog("Replace everything already here?")).click();
+  await page.getByText("Backup restored.").waitFor();
+  await button("Close this message").click();
+}
+
+const tablesOf = async (file) => JSON.parse(await readFile(file, "utf8")).tables;
+const sample = await tablesOf(SAMPLE);
+const [alex, maya] = sample.people;
+const NAMED_BY = { medications: "name", allergies: "allergen", lab_results: "test_name", health_entries: "title", appointments: "provider" };
+const recordsOf = (person) => Object.entries(NAMED_BY).flatMap(([table, field]) => sample[table].filter((row) => row.person_id === person.id && row[field]).map((row) => row[field]));
+const everythingOf = (person) => JSON.stringify([person, ...Object.values(sample).flatMap((rows) => rows.filter((row) => row.person_id === person.id))]);
+const onlyIn = (person, other) => recordsOf(person).filter((words) => !everythingOf(other).includes(words));
+const pageIds = async (personId) =>
+  page.locator("nav.pages a").evaluateAll((links, id) => links.map((link) => link.getAttribute("href").slice(2)).filter((href) => href.startsWith(`${id}/`)).map((href) => href.split("/")[1]), personId);
+
+let saved;
+const steps = {
+  "a new install starts by adding a profile": async () => {
+    await page.getByRole("heading", { name: "Welcome" }).waitFor();
+    await page.getByLabel("Name").fill("First Person");
+    await button("Add profile").click();
+    await page.getByRole("link", { name: "First Person" }).waitFor();
+  },
+  "a backup replaces everything": async () => {
+    await visit(1, "files");
+    await restore(SAMPLE);
+    await page.getByRole("link", { name: maya.name }).waitFor();
+    check((await page.getByRole("link", { name: "First Person" }).count()) === 0, "the earlier profile is still there");
+  },
+  "every page opens for everyone and shows only their records": async () => {
+    for (const [person, other] of [[alex, maya], [maya, alex]]) {
+      await visit(person.id, "dashboard");
+      const ids = await pageIds(person.id);
+      check(ids.length >= 15, `only ${ids.length} pages are in the menu`);
+      for (const id of ids) {
+        await visit(person.id, id);
+        check((await page.locator("#content .notice-problem").filter({ hasNotText: NO_MODEL_NOTICE }).count()) === 0, `${id} shows a problem for ${person.name}`);
+        const text = await page.locator("#content").innerText();
+        check(text.length > 40, `${id} is empty for ${person.name}`);
+        const leaked = onlyIn(other, person).find((words) => text.includes(words));
+        check(!leaked, `${id} for ${person.name} shows "${leaked}", which belongs to ${other.name}`);
+        await fits(`${id} for ${person.name}`);
+        await picture(`${person.name.split(" ")[0].toLowerCase()}-${id}`);
+      }
+    }
+    await visit(null, "family");
+    await picture("profiles");
+  },
+  "every page fits a phone": async () => {
+    await page.setViewportSize(PHONE);
+    for (const id of await pageIds(maya.id)) {
+      await visit(alex.id, id);
+      await fits(`${id} on a phone`);
+      if (id === "dashboard" || id === "lab_results") await picture(`phone-${id}`);
+    }
+    await page.setViewportSize(WINDOW);
+  },
+  "a new medication is kept, for one person only": async () => {
+    await visit(alex.id, "medications");
+    await button("Add medication").click();
+    const form = dialog("Add medication");
+    await form.getByLabel("Medication name").fill(ADDED);
+    await form.getByLabel("Dose").fill("5 mg");
+    await button("Add medication", form).click();
+    await page.getByRole("cell", { name: ADDED, exact: true }).waitFor();
+    await picture("added-medication");
+    await visit(maya.id, "medications");
+    check((await page.getByText(ADDED).count()) === 0, `${maya.name} was given it too`);
+  },
+  "without a model, a question is answered from the records": async () => {
+    await visit(alex.id, "chat");
+    await page.getByLabel("Your question").fill("What medications am I currently taking?");
+    await button("Send question").click();
+    await page.getByRole("log").getByText(ADDED).first().waitFor();
+    await picture("answer");
+  },
+  "a backup holds everything and restores to the same records": async () => {
+    saved = await backup();
+    const before = await tablesOf(saved);
+    for (const [table, rows] of Object.entries(sample)) {
+      const expected = rows.length + (table === "medications" ? 1 : 0);
+      check(before[table].length === expected, `the backup has ${before[table].length} ${table}, not ${expected}`);
+    }
+    await restore(saved);
+    const after = await tablesOf(await backup());
+    check(JSON.stringify(after) === JSON.stringify(before), "records changed on the way out and back");
+  },
+  "a password hides a profile on every page": async () => {
+    await visit(null, "family");
+    const ids = await pageIds(alex.id);
+    await button("Set password", page.getByRole("listitem", { name: maya.name })).click();
+    const form = dialog(`Password for ${maya.name}`);
+    await form.getByLabel("New password", { exact: true }).fill(PASSWORD);
+    await form.getByLabel("New password again").fill(PASSWORD);
+    await button("Save password and lock", form).click();
+    await page.getByRole("listitem", { name: `Locked profile ${maya.id}` }).waitFor();
+    const secrets = [maya.name, ...onlyIn(maya, alex)];
+    for (const id of ids) {
+      await visit(maya.id, id);
+      const text = await page.locator("body").innerText();
+      check(text.includes("This profile is locked"), `${id} is not locked`);
+      for (const secret of secrets) check(!text.includes(secret), `${id} shows "${secret}" while locked`);
+    }
+    await picture("locked");
+  },
+  "a restart keeps the records and the lock": async () => {
+    await page.context().close();
+    await stopApp();
+    await openApp(await startApp());
+    await visit(alex.id, "medications");
+    await page.getByRole("cell", { name: ADDED, exact: true }).waitFor();
+    await visit(maya.id, "medications");
+    await page.getByRole("heading", { name: "This profile is locked" }).waitFor();
+  },
+  "only the right password opens it": async () => {
+    check(problems.length === 0, problems.join("; "));
+    await page.getByLabel("Password").fill("wrong");
+    await button("Unlock profile").click();
+    await page.getByRole("alert").waitFor();
+    const refused = problems.splice(0);
+    check(refused.some((problem) => /^4\d\d from .*\/unlock$/.test(problem)), "the server did not refuse a wrong password");
+    await page.getByLabel("Password").fill(PASSWORD);
+    await button("Unlock profile").click();
+    await page.getByRole("heading", { name: "Medications" }).waitFor();
+  },
+};
+
+let failed = 0;
+try {
+  browser = await chromium.launch({ channel: "chrome" });
+  await openApp(await startApp());
+  for (const [name, step] of Object.entries(steps)) {
+    const began = Date.now();
+    try {
+      await step();
+      check(problems.length === 0, [...new Set(problems)].join("; "));
+      say(`ok    ${name}  ${((Date.now() - began) / 1000).toFixed(1)}s`);
+    } catch (error) {
+      failed = 1;
+      await picture("FAILED").catch(() => {});
+      say(`FAIL  ${name}\n      ${[...new Set([...problems, error.message])].join("\n      ")}`);
+      break;
+    }
+  }
+} catch (error) {
+  failed = 1;
+  say(`FAIL  ${error.message}`);
+} finally {
+  await browser?.close();
+  await stopApp();
+  await rm(folder, { recursive: true, force: true });
+}
+say(`Pictures: ${pictures}`);
+process.exitCode = failed;
