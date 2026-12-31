@@ -31,10 +31,13 @@ MARKS_OF = {
 }
 HAPPENED = {"entry", "appointment", "reminder"}
 SERIES = {"lab", "reading"}
-ONLY = {"lab": r"\b(?:lab|test)s?\b", "reading": r"\breadings?\b"}
+PAIRS = (
+    {"lab": r"\b(?:lab|test)s?\b", "reading": r"\breadings?\b"},
+    {"appointment": r"\b(?:appointment|visit)s?\b", "reminder": r"\b(?:reminders?|due|overdue)\b"},
+)
 SHARED = {"D", "V", "A", "R", "S", "W", "B", "E", "X", "Y", "P", "L", "T", "O", "G", "F", "Q"}
 NOTHING = re.compile(r"(?:no|none|nil|nkda|nka|denies|unknown|not|n/a)\b")
-SYNONYMS = {"hemoglobin a1c": ("a1c", "hba1c"), "ldl cholesterol": ("ldl",), "hdl cholesterol": ("hdl",)}
+SAME_TEST = (("hemoglobin a1c", "a1c", "hba1c", "hgb a1c"), ("ldl cholesterol", "ldl", "ldl-c"), ("hdl cholesterol", "hdl", "hdl-c"))
 MEDICINE_FORM = re.compile(r" (?:inhaler|tablets?|capsules?|auto-injector|injection|er|xr|sr|cream|spray|drops|syrup)$")
 MAX_REPLY_CHARS = 12_000
 MAX_SENTENCES = 40
@@ -63,13 +66,13 @@ LETTERS = {
     "source": "O",
     "part": "G",
 }
-JOINING = "was were is are has had have with and a an the of which its it also currently still"
+JOINING = "was were is are has had have with and a an the of which its it also"
 LINKS = {
     "V": "value result reading measured recorded at as shows showed",
     "D": "on from dated date recorded noted logged entered reported measured taken for scheduled due",
     "A": "dose at taken",
     "R": "frequency taken",
-    "S": "status recorded listed marked as",
+    "S": "status recorded listed marked as currently",
     "W": "for reason",
     "B": "",
     "E": "",
@@ -106,7 +109,7 @@ COMPARISONS = {
     "compared with": "beside",
     "compared to": "beside",
     "then": "later",
-    "finally": "later",
+    "finally": "last",
     "to": "to",
 }
 BACKWARD = {"above", "below", "beside"}
@@ -212,11 +215,16 @@ def _whole(phrase: str) -> re.Pattern[str]:
     return re.compile(rf"(?<![\w-]){re.escape(phrase)}(?![\w-])")
 
 
+def same_name(name: str) -> str:
+    said = normalize(name).lower().rstrip(".")
+    return next((names[0] for names in SAME_TEST if said in names), said)
+
+
 def _aliases(kind: str, name: str) -> set[str]:
-    found = {name}
+    found = {name, *(alias for names in SAME_TEST if name in names for alias in names)}
     if kind == "medication":
         found |= {MEDICINE_FORM.sub("", alias) for alias in found}
-    return (found | set(SYNONYMS.get(name, ()))) - {""}
+    return found - {""}
 
 
 def _forms(record: Record) -> Iterable[tuple[str, str]]:
@@ -290,8 +298,10 @@ class Gate:
         named = {kind: {alias for alias in aliases if alias in text and _whole(alias).search(text)} for kind, aliases in self.names.items()}
         for kind, aliases in named.items():
             if aliases:
-                if kind in SERIES and named["lab"] & named["reading"] and [k for k, words in ONLY.items() if re.search(words, text)] != [kind]:
-                    raise _Refused("does not say whether it means a lab result or a home reading")
+                for pair in PAIRS:
+                    is_shared = kind in pair and set.intersection(*(named[one] for one in pair))
+                    if is_shared and [one for one, words in pair.items() if re.search(words, text)] != [kind]:
+                        raise _Refused(f"does not say which it means: {' or '.join(pair)}")
                 try:
                     return _Sentence(self, kind, text).checked(shown)
                 except _Refused as found:
@@ -330,9 +340,11 @@ class Gate:
             wanted = next(name for name, words in MARKS.items() if re.fullmatch(words, mark))
             if wanted not in MARKS_OF.get(kind, set()) or wanted == "latest":
                 raise _Refused(f"calls a {kind} {mark}, which the records cannot say")
+            if any("undated" in record.marks for record in records):
+                raise _Refused("counts by date when a date cannot be read")
             records = [record for record in records if wanted in record.marks]
         if flag:
-            if kind != "lab" or any(record.warning and not record.value_of("flag") for record in records):
+            if kind != "lab" or any(not record.value_of("flag") and (record.warning or record.number is None) for record in records):
                 raise _Refused("counts flags it cannot read")
             records = [r for r in records if r.warning] if flag == "abnormal" else [r for r in records if r.value_of("flag") == flag]
         return records
@@ -349,6 +361,7 @@ class _Clause:
     is_due: bool = False
     is_past: bool = False
     is_done: bool = False
+    is_over: bool = False
 
 
 class _Sentence:
@@ -444,7 +457,8 @@ class _Sentence:
             raise _Refused("quotes a note without saying it is one")
         said = self.shape[start : self.at]
         clause.is_due = bool(re.search(r"\b(?:due|scheduled|taken)\b", said))
-        clause.is_past = bool(match["had"] and not re.search(r"\b(?:have|has)\b", match["had"])) or bool(re.search(r"\b(?:was|were|had)\b", said))
+        clause.is_over = bool(match["had"] and not re.search(r"\b(?:have|has)\b", match["had"]))
+        clause.is_past = clause.is_over or bool(re.search(r"\b(?:was|were|had)\b", said))
         clause.is_done = bool(re.search(r"\b(?:had|taken|logged|entered|measured|reported|noted|recorded)\b", f"{match['had'] or ''} {said}"))
         return clause
 
@@ -480,9 +494,11 @@ class _Sentence:
         for (one, two), way in zip(pairwise(groups), clause.ways[1:], strict=True):
             if way:
                 _compare(one, two, way)
+            if way == "last" and not all("latest" in record.marks for record in two):
+                raise _Refused("calls a result the last one when there is a later one")
             if way in BACKWARD:
                 _compare(groups[0], two, way)
-        warnings = []
+        warnings = self._left_unsaid(groups, clause)
         for group, seen in zip(groups, clause.seen, strict=True):
             if len({record.warning for record in group}) > 1 and "F" not in seen:
                 raise _Refused("could be about more than one record")
@@ -490,10 +506,27 @@ class _Sentence:
                 warnings.extend(self._warnings(clause, record, seen))
         return frozenset(record.id for group in groups for record in group), warnings
 
+    def _left_unsaid(self, groups: Sequence[Sequence[Record]], clause: _Clause) -> list[str]:
+        said = {record.id for group in groups for record in group}
+        others = [record for record in self.gate.of(self.kind) if record.id in clause.name.ids and record.id not in said]
+        found = []
+        if self.kind == "medication" and not any("active" in record.marks for group in groups for record in group):
+            found += [f"{record.name}: another record of it is active" for record in others if "active" in record.marks]
+        if self.kind in SERIES:
+            days = sorted(record.day for group in groups for record in group if record.day)
+            for record in others:
+                is_same_day = record.day in days and record.day
+                if is_same_day or (record.warning and days and days[0] < record.day < days[-1]):
+                    value = max((value for kind, value in record.facts if kind == "value"), key=len, default="no value")
+                    found.append(f"{record.name}, {record.day}, was also {value}{f', and {record.warning}' if record.warning else ''}")
+        return found
+
     def _warnings(self, clause: _Clause, record: Record, seen: dict[str, Slot]) -> Iterable[str]:
         said = {self.text[seen[letter].start : seen[letter].end] for letter in {"F", "S"} & set(seen)}
         is_dated = "D" in seen
-        if self.kind in HAPPENED and clause.is_past and "upcoming" in record.marks:
+        if self.kind == "medication" and clause.is_over and "active" in record.marks:
+            raise _Refused("tells of an active medicine as if it were over")
+        if self.kind in HAPPENED and clause.is_past and record.marks & {"upcoming", "undated"}:
             raise _Refused("tells of something to come as if it had happened")
         if self.kind == "reminder" and is_dated and (clause.is_past or clause.is_done) and not re.search(r"\bdue\b", self.shape):
             raise _Refused("tells of a reminder as if it had been done")
@@ -519,6 +552,8 @@ class _Sentence:
         if relies_on_newest and self.kind in SERIES:
             newest = max(record.day for record in records)
             group = [record for record in group if record.day == newest]
+            if newest and not all(record.day for record in records):
+                raise _Refused("says which result is newest when a date cannot be read")
             if len({(record.number, record.value_of("value"), record.warning) for record in records if record.day == newest}) > 1:
                 raise _Refused("does not say which of two results from one day is meant")
         if clause.is_unflagged and self.kind != "lab":
@@ -539,6 +574,8 @@ class _Sentence:
 
     def _is_complete(self, marks: Sequence[str], ids: Sequence[str], *, is_whole: bool) -> None:
         records = self.gate.of(self.kind)
+        if marks and any("undated" in record.marks for record in records):
+            raise _Refused("lists by date when a date cannot be read")
         choices = [{record.id for record in records if all(mark in record.marks for mark in marks)}]
         if marks == ["latest"]:
             newest = max(record.day for record in records)
