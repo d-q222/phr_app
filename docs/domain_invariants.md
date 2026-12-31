@@ -52,10 +52,7 @@ This maps onto a single 404 in the HTTP API — never a 403.
 
 ### Proven by
 
-- `tests/test_basic.py::test_update_item_rejects_a_record_owned_by_another_profile`
-- `tests/test_basic.py::test_delete_item_rejects_a_record_owned_by_another_profile`
-- `tests/test_basic.py::test_person_scoped_write_guard_covers_every_child_table` — all eight person-scoped tables
-- `tests/test_basic.py::test_person_and_record_ids_are_keyword_only_on_scoped_writes` — pins the API shape
+- `tests/test_basic.py::test_person_scoped_write_guard_covers_every_child_table` — edits and deletes, all eight person-scoped tables
 - `tests/test_basic.py::test_selected_json_backup_excludes_other_profiles`
 - `tests/test_records_api.py::test_ai_answers_are_checked_and_see_one_profile`
 - `tests/test_api.py::test_demo_serves_the_fictional_family`
@@ -63,8 +60,7 @@ This maps onto a single 404 in the HTTP API — never a 403.
 - `tests/test_access.py::test_unlocking_opens_one_profile_in_one_browser`
 - `tests/test_access.py::test_a_locked_profile_is_masked_and_every_route_refuses_it`
 - `tests/test_access.py::test_a_forgotten_check_fails_closed_in_every_helper`
-- `tests/test_body_map_services.py::test_retrieval_returns_only_selected_person_records`
-- `tests/test_body_map_services.py::test_every_record_adapter_applies_person_filter`
+- `tests/test_body_map_services.py::test_each_record_type_is_found_for_its_own_person_only`
 - `web/src/App.test.tsx`: "switching person never shows one person's records under another's name"
 - `web/src/pages/health-pages.test.tsx`: "a body area that fails to load never reads as none"
 
@@ -117,7 +113,6 @@ also what makes an eventual provider-facing export defensible.
 - `tests/test_storage.py::test_every_value_in_an_old_file_reads_the_same_after_the_upgrade`
 - `tests/test_basic.py::test_fhir_import_skips_bad_patient_references_and_missing_required_fields`
 - `tests/test_body_map_services.py::test_stored_mapping_takes_precedence_without_mutating_source`
-- `tests/test_body_map_summary.py::test_summary_does_not_mutate_input`
 
 ---
 

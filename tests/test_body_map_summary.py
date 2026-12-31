@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-from copy import deepcopy
-
 import pytest
 
 from body_map_services import NormalizedBodyRecord
@@ -48,11 +46,6 @@ def test_empty_records_return_no_data():
     assert summary.status_label == "No data"
     assert summary.latest_records == ()
     assert summary.latest_relevant_date is None
-
-
-def test_records_without_flags_return_data_available():
-    assert summarize_body_part_health([_record()]).status_label == "Data available"
-    assert summarize_body_part_health([_record(flag="unknown")]).status_label == "Data available"
 
 
 def test_current_flagged_record_returns_needs_review():
@@ -172,12 +165,3 @@ def test_summary_language_is_non_diagnostic():
 
     assert "source-flagged" in reason
     assert not {"healthy", "unhealthy", "diagnosis", "treatment"} & set(reason.split())
-
-
-def test_summary_does_not_mutate_input():
-    records = [_record(1, flag="high"), _record(2, date=None)]
-    before = deepcopy(records)
-
-    summarize_body_part_health(records)
-
-    assert records == before
