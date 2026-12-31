@@ -11,11 +11,15 @@ prototypes stay here as the ideas it came from, not as its look, with the fictio
 
 ## How it looks, and why
 
-- One color per person, and it is the only large color: their folder, their tab, the thing they chose. Everything else is
-  ink on white, so rust and red are left for flags. Nobody opens the wrong record without noticing.
+- The app is the person's folder. Their color is the frame around every page, and the page is a white sheet inside it.
+  Nobody opens the wrong record without noticing. The same color, pale, holds what matters on the sheet. Rust and red are
+  left for flags.
 - One main thing per page, and one filled button. Home leads with the visit, then what is due, then flags, then changes.
+- Each kind of record has its own drawn icon, on its folder in All records and beside its page's title.
 - A current flag is bold. An earlier one is still there, quieter, with the newest result beside it.
-- Colors, sizes and spacing are the variables at the top of `web/src/styles.css`. Dark colors follow the system.
+- Bright whatever the computer is set to. Dark is a choice at the foot of every page, and the browser remembers it.
+- Colors, sizes and spacing are the variables at the top of `web/src/styles.css`. The walkthrough measures the contrast of
+  the text on every page, in all six person colors, bright and dark.
 
 ## Rules any version keeps
 

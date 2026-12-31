@@ -59,6 +59,7 @@ export function Chat({ person }: { person: Person }) {
       )}
       {!demo && (
         <form
+          className="ask"
           onSubmit={(event) => {
             event.preventDefault();
             void ask(question);

@@ -70,19 +70,32 @@ function VisitList({ title, person, rows, none, open }: { title: string; person:
       {rows.length === 0 && <p className="quiet">{none}</p>}
       <ul className="rows">
         {rows.map((row) => (
-          <li key={String(row.id)}>
-            <h3>{isAhead(row) ? <a href={hrefFor(person.id, "visits", Number(row.id))}>{row.title}</a> : row.title}</h3>
-            <p>{[dayInWords(row.appointment_date), row.provider, OVER.slice(1).includes(String(row.status)) && row.status].filter(Boolean).join(", ")}</p>
-            {row.notes && <p className="quiet small">{row.notes}</p>}
-            {!isAhead(row) && open && (
-              <button className="link quiet small" aria-label={`Edit ${row.title}, ${dayInWords(row.appointment_date)}`} onClick={() => open("appointments", row)}>
-                Edit
-              </button>
-            )}
+          <li key={String(row.id)} className="dated">
+            <Leaf day={dayOf(row.appointment_date)} />
+            <div>
+              <h3>{isAhead(row) ? <a href={hrefFor(person.id, "visits", Number(row.id))}>{row.title}</a> : row.title}</h3>
+              <p>{[dayInWords(row.appointment_date), row.provider, OVER.slice(1).includes(String(row.status)) && row.status].filter(Boolean).join(", ")}</p>
+              {row.notes && <p className="quiet small">{row.notes}</p>}
+              {!isAhead(row) && open && (
+                <button className="link quiet small" aria-label={`Edit ${row.title}, ${dayInWords(row.appointment_date)}`} onClick={() => open("appointments", row)}>
+                  Edit
+                </button>
+              )}
+            </div>
           </li>
         ))}
       </ul>
     </section>
+  );
+}
+
+function Leaf({ day }: { day: string | null }) {
+  const [month, date] = day ? formatDate(day).split(/[ ,]/) : ["", "?"];
+  return (
+    <span className="leaf" aria-hidden="true">
+      <small>{month}</small>
+      {date}
+    </span>
   );
 }
 

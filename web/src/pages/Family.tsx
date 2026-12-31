@@ -1,7 +1,7 @@
 import { useState, type FormEvent, type ReactNode } from "react";
 import { api, ApiError, send, type Field, type Person, type Problem } from "../api/client";
 import { formatDate } from "../format";
-import { useApp } from "../people";
+import { colorOf, useApp } from "../people";
 import { hrefFor } from "../route";
 import { Dialog, messageOf, Notice, PageTitle, LateFailure, useIsLate } from "../ui";
 import { FieldInput, unfinishedDates } from "./RecordForm";
@@ -253,7 +253,7 @@ export function Family() {
         {people.map((person) => {
           const name = person.locked ? `Locked profile ${person.id}` : person.name;
           return (
-            <li key={person.id} aria-label={name}>
+            <li key={person.id} aria-label={name} className={colorOf(people, person.id)}>
               <h2>{name}</h2>
               {!person.locked && (
                 <p className="quiet">
@@ -263,7 +263,9 @@ export function Family() {
                 </p>
               )}
               <div className="profile-actions">
-                <a href={hrefFor(person.id, "dashboard")}>Open</a>
+                <a className="button primary" href={hrefFor(person.id, "dashboard")}>
+                  Open
+                </a>
                 {!person.locked && !demo && (
                   <>
                     <button onClick={() => setOpen({ kind: "edit", person })}>Edit</button>

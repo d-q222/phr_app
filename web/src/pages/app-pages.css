@@ -4,14 +4,24 @@
 .spaced { margin-top: 1rem; }
 .narrow { display: grid; gap: 0.75rem; justify-items: start; max-width: 24rem; }
 .narrow .field { width: 100%; }
-.conversation .turn { max-width: 44rem; margin-bottom: 1rem; padding-bottom: 0.75rem; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+.conversation .turn { max-width: 44rem; margin-bottom: 1.25rem; overflow-wrap: anywhere; }
+.turn-user { width: fit-content; padding: 0.75rem 1.25rem; border-radius: 1.25rem 1.25rem 1.25rem 0.25rem; color: var(--on-person); background: var(--person); }
 .turn-user p { white-space: pre-wrap; }
+.ask { padding: 1.5rem; border-radius: var(--panel); background: var(--tint); }
+.ask .dialog-buttons { margin-top: 1rem; }
+.ask .quiet { color: color-mix(in oklab, var(--ink) 80%, var(--tint)); }
 .examples-title { margin-top: 1.5rem; margin-bottom: 0.5rem; }
+.examples button:not(:disabled) { border-color: var(--person); }
+.examples button:hover:not(:disabled) { color: var(--on-person); background: var(--person); }
 .examples { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 2rem; }
-.profiles { padding: 0; list-style: none; }
-.profiles li { padding: 1rem 0; border-bottom: 1px solid var(--line); }
+.profiles { display: grid; gap: 2rem 1.5rem; margin-top: 2.5rem; }
+.profiles li { position: relative; padding: 1.5rem; border-radius: 0 var(--panel) var(--panel) var(--panel); background: var(--tint); }
+.profiles li::before { content: ""; position: absolute; left: 0; bottom: 100%; width: 9rem; height: 0.875rem; border-radius: var(--control) var(--control) 0 0; background: var(--person); }
 .profile-actions { display: flex; flex-wrap: wrap; gap: 0.5rem 0.75rem; align-items: center; margin-top: 0.5rem; }
-.importer { display: grid; gap: 0.5rem; justify-items: start; margin-top: 1rem; }
+.importer { display: grid; gap: 0.75rem; justify-items: start; max-width: 34rem; margin-top: 1rem; padding: 1.25rem 1.5rem 1.5rem; border-radius: var(--panel); background: var(--layer); }
+.importer label:not(.check) { width: 100%; }
+section:has(> .importer) { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr)); gap: 0.5rem 1.25rem; }
+section:has(> .importer) > :not(.importer) { grid-column: 1 / -1; margin: 0; }
 .importer .notice { justify-self: stretch; margin: 0; }
 .downloads { margin-bottom: 1rem; padding: 0; list-style: none; }
 .downloads li { padding: 0.25rem 0; }

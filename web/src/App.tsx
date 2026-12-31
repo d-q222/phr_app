@@ -7,7 +7,7 @@ import { Family } from "./pages/Family";
 import { RecordPage } from "./pages/RecordPage";
 import { AppContext, colorOf, KeepTalks, Unlock, useApp, type AppData } from "./people";
 import { hrefFor, isAddressEmpty, useRoute } from "./route";
-import { messageOf, Notice, placeOf } from "./ui";
+import { messageOf, Notice, PageIcon, placeOf } from "./ui";
 
 const LOCK_AFTER_MS = 15 * 60_000;
 const CHECK_EVERY_MS = 60_000;
@@ -217,10 +217,22 @@ function Shell({ announcement }: { announcement: Announcement | null }) {
         </main>
         <footer>
           <p>This app keeps records. It does not diagnose, and it is not for emergencies. If something feels urgent, call your local emergency number.</p>
+          <Colors />
         </footer>
       </div>
     </div>
   );
+}
+
+function Colors() {
+  const [isDark, setIsDark] = useState(document.documentElement.dataset.colors === "dark");
+  function change() {
+    const colors = isDark ? "bright" : "dark";
+    document.documentElement.dataset.colors = colors;
+    localStorage.setItem("colors", colors);
+    setIsDark(!isDark);
+  }
+  return <button onClick={change}>{isDark ? "Use bright colors" : "Use dark colors"}</button>;
 }
 
 function useKeepFocus() {
@@ -275,7 +287,7 @@ function CurrentPage({ person, page, unknownPerson }: { person?: Person; page: s
   const type = recordTypes.find((item) => item.table === page);
   const Page = known.personComponent;
   return (
-    <>
+    <PageIcon value={isMain ? undefined : known.icon}>
       {!isMain && (
         <a className="back" href={hrefFor(person.id, "all")}>
           <Icon name="back" />
@@ -283,6 +295,6 @@ function CurrentPage({ person, page, unknownPerson }: { person?: Person; page: s
         </a>
       )}
       {Page ? <Page person={person} /> : type && <RecordPage key={page} personId={person.id} type={type} intro={known.intro} />}
-    </>
+    </PageIcon>
   );
 }

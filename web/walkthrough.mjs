@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { chromium } from "playwright-core";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
@@ -15,6 +16,7 @@ const QUESTION = "Is the new vitamin recorded?";
 const ADDED_ROWS = { medications: 1, appointments: 1, reminders: 2 };
 const PASSWORD = "walkthrough-only";
 const PHONE = { width: 390, height: 844 };
+const PERSON_COLORS = 6;
 const WINDOW = { width: 1280, height: 900 };
 
 const pictures = path.resolve(process.argv[2] ?? (await mkdtemp(path.join(tmpdir(), "phr-walkthrough-"))));
@@ -64,8 +66,9 @@ let origin;
 
 async function openApp(address) {
   origin = new URL(address).origin;
-  const context = await browser.newContext({ viewport: WINDOW, acceptDownloads: true });
+  const context = await browser.newContext({ viewport: WINDOW, acceptDownloads: true, colorScheme: "dark" });
   page = await context.newPage();
+  await page.addInitScript({ path: fileURLToPath(import.meta.resolve("./readable.js")) });
   page.setDefaultTimeout(10_000);
   page.on("pageerror", (error) => problems.push(`script error: ${error.message}`));
   page.on("console", (message) => message.type() === "error" && problems.push(`console: ${message.text()}`));
@@ -77,6 +80,7 @@ async function openApp(address) {
   await page.goto(address);
 }
 
+const shade = () => page.evaluate(() => getComputedStyle(document.documentElement).colorScheme);
 const button = (name, scope = page) => scope.getByRole("button", { name, exact: true });
 const dialog = (name) => page.getByRole("dialog", { name });
 const picture = (name) => page.screenshot({ path: path.join(pictures, `${name}.png`), fullPage: true });
@@ -160,6 +164,25 @@ const steps = {
     }
     await visit(null, "family");
     await picture("profiles");
+  },
+  "every page can be read, bright and dark, in every person's color": async () => {
+    check((await shade()) === "light", "a computer set to dark made the app dark");
+    for (const [colors, next] of [["bright", "Use dark colors"], ["dark", "Use bright colors"]]) {
+      for (const id of await pageIds(alex.id)) {
+        await visit(alex.id, id);
+        const found = await page.evaluate((people) => globalThis.hardToRead(people), PERSON_COLORS);
+        check(found.length === 0, `${id} in ${colors} colors is hard to read:\n${found.slice(0, 8).join("\n")}`);
+      }
+      await button(next).click();
+      await page.reload();
+      check((await shade()) === (colors === "bright" ? "dark" : "light"), `"${next}" was not remembered`);
+    }
+  },
+  "wide tables stay tables on a computer": async () => {
+    for (const id of ["medications", "lab_results", "reminders", "health_entries", "appointments", "wearable_records"]) {
+      await visit(alex.id, id);
+      check((await page.locator(".cards").count()) === 0, `${id} no longer fits as a table`);
+    }
   },
   "every page fits a phone": async () => {
     await page.setViewportSize(PHONE);

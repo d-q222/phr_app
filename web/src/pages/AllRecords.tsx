@@ -2,7 +2,7 @@ import type { Person } from "../api/client";
 import { formatDate } from "../format";
 import { useApp } from "../people";
 import { hrefFor } from "../route";
-import { PageTitle } from "../ui";
+import { Mark, PageTitle } from "../ui";
 import { RECORD_GROUPS } from ".";
 import "./app-pages.css";
 import "./care.css";
@@ -17,16 +17,19 @@ export function AllRecords({ person }: { person: Person }) {
   ];
   return (
     <>
-      <PageTitle title="All records" />
+      <PageTitle title="All records">Everything kept for {person.name}.</PageTitle>
       <div className="index">
         {RECORD_GROUPS.map((group) => (
-          <section key={group.title}>
+          <section key={group.title} aria-label={group.title}>
             <h2>{group.title}</h2>
             <ul>
               {group.pages.map((page) => (
                 <li key={page.id}>
-                  <a href={hrefFor(person.id, page.id)}>{page.title}</a>
-                  <span>{page.intro}</span>
+                  <a href={hrefFor(person.id, page.id)}>
+                    <Mark icon={page.icon} />
+                    <strong>{page.title}</strong>
+                    <span>{page.intro}</span>
+                  </a>
                 </li>
               ))}
             </ul>
