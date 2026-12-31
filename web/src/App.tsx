@@ -231,8 +231,8 @@ function useKeepFocus() {
 const nameOf = (person: Person) => (person.locked ? `Locked profile ${person.id}` : person.name);
 
 function PageMenu({ target, isOpen, page }: { target?: Person; isOpen: boolean; page: string }) {
-  const groups = [...new Set(PAGES.map((item) => item.group))];
   const choices = PAGES.filter((item) => !item.aboutPerson || target);
+  const groups = [...new Set(choices.map((item) => item.group))];
   const href = (item: (typeof PAGES)[number]) => hrefFor(item.aboutPerson && target ? target.id : null, item.id);
   return (
     <>
