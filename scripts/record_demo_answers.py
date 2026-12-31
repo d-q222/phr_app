@@ -31,7 +31,7 @@ def main() -> None:
         records = ai_chat.records_of(person_id, database)
         for name in (*ai_chat.EXAMPLE_QUESTIONS, "report"):
             started = time.monotonic()
-            question = ai_chat.report_question("General overview") if name == "report" else name
+            question = ai_chat.report_question("Everything") if name == "report" else name
             reply = ai_config.complete(ai_chat.messages_for(question, records))
             answer = ai_chat.check_reply(ai_chat.gate_for(person, question, records), reply)
             recorded.setdefault(str(person_id), {})[name] = _as_first_written(reply)

@@ -37,6 +37,8 @@ export function today(): string {
   return [now.getFullYear(), now.getMonth() + 1, now.getDate()].map((part) => String(part).padStart(2, "0")).join("-");
 }
 
+export const daysBefore = (count: number) => new Date(dayNumber(today()) - count * 86_400_000).toISOString().slice(0, 10);
+
 export function dayOf(value: Value | undefined): string | null {
   const match = DAY.exec(String(value ?? ""));
   if (!match) return null;

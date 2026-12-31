@@ -70,8 +70,9 @@ lock is checked after the file has arrived.
 
 **AI question.** `POST .../chat` calls `ai_chat.ask`. It lists that profile's records, asks the local model, and
 gives the reply to `ai_safety.Gate`, which keeps only sentences it can prove. With no model, or nothing kept, the
-app writes the answer from the same records. `POST .../insights` returns the rule-based report, and with `use_ai`
-a report made the same way as an answer.
+app writes the answer from the same records. `POST .../insights` takes one `focus` and returns
+the app's own report on it, and with `use_ai` a report made the same way as an answer. `insights.REPORTS` pairs each focus
+with the function that writes it and the kinds of record the model may see.
 
 ## 4. Access rules
 

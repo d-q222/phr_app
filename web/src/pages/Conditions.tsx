@@ -24,7 +24,7 @@ import {
 } from "../charts/data";
 import { formatDate, isFlagged, today } from "../format";
 import { useApp } from "../people";
-import { Load, PageTitle, Notice, Table, useLoad, type Column } from "../ui";
+import { Load, PageTitle, Notice, Pick, Table, useLoad, type Column } from "../ui";
 import { RecordPage } from "./RecordPage";
 
 type Condition = Schemas["ConditionRecords"];
@@ -50,7 +50,7 @@ export function Conditions({ person }: { person: Person }) {
         {(all) => <Overview all={all} />}
       </Load>
       <div className="conditions-records">
-        <RecordPage personId={person.id} type={type} intro="" heading={<h2>Every condition recorded</h2>} onChange={conditions.reload} />
+        <RecordPage personId={person.id} type={type} isPart onChange={conditions.reload} />
       </div>
     </>
   );
@@ -62,13 +62,12 @@ function Overview({ all }: { all: Condition[] }) {
   if (!selected) return null;
   return (
     <>
-      <fieldset className="checks">
+      <fieldset className="picks">
         <legend>Condition</legend>
         {all.map((item) => (
-          <label key={item.name} className="check">
-            <input type="radio" name="condition" checked={item === selected} onChange={() => setChosen(item.name)} />
+          <Pick key={item.name} name="condition" checked={item === selected} onChange={() => setChosen(item.name)}>
             {item.name}
-          </label>
+          </Pick>
         ))}
       </fieldset>
       <Detail key={selected.name} condition={selected} others={all.filter((item) => item !== selected)} />
@@ -162,17 +161,16 @@ function Trends({ points, medications }: { points: Point[]; medications: HealthR
   return (
     <section>
       <h2>Measurement trends</h2>
-      <fieldset className="checks">
-        <legend>Series</legend>
+      <fieldset className="picks">
+        <legend>Show on the chart</legend>
         {names.map((name) => (
-          <label key={name} className="check">
-            <input type="checkbox" checked={chosen.includes(name)} onChange={(event) => setChosen(event.target.checked ? [...chosen, name] : chosen.filter((item) => item !== name))} />
+          <Pick key={name} checked={chosen.includes(name)} onChange={(isOn) => setChosen(isOn ? [...chosen, name] : chosen.filter((item) => item !== name))}>
             {name}
-          </label>
+          </Pick>
         ))}
       </fieldset>
       {shown.length === 0 ? (
-        <p className="quiet">Select at least one series to chart.</p>
+        <p className="quiet">Pick at least one to chart.</p>
       ) : (
         <>
           {bySeries(shown).map((series) => (

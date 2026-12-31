@@ -2648,52 +2648,31 @@
         ],
         "title": "Imported"
       },
-      "Included": {
-        "properties": {
-          "medications": {
-            "type": "boolean",
-            "title": "Medications",
-            "default": true
-          },
-          "allergies": {
-            "type": "boolean",
-            "title": "Allergies",
-            "default": true
-          },
-          "labs": {
-            "type": "boolean",
-            "title": "Labs",
-            "default": true
-          },
-          "health_entries": {
-            "type": "boolean",
-            "title": "Health Entries",
-            "default": true
-          },
-          "appointments": {
-            "type": "boolean",
-            "title": "Appointments",
-            "default": true
-          },
-          "reminders": {
-            "type": "boolean",
-            "title": "Reminders",
-            "default": true
-          },
-          "wearables": {
-            "type": "boolean",
-            "title": "Wearables",
-            "default": true
-          }
-        },
-        "type": "object",
-        "title": "Included"
-      },
       "InsightReport": {
         "properties": {
-          "report": {
+          "groups": {
+            "items": {
+              "$ref": "#/components/schemas/Group"
+            },
+            "type": "array",
+            "title": "Groups",
+            "default": []
+          },
+          "warning": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Warning"
+          },
+          "disclaimer": {
             "type": "string",
-            "title": "Report"
+            "title": "Disclaimer",
+            "default": "This report is for organization and education only. It is not a diagnosis or medical advice. Please discuss important findings, symptoms, medication questions, or abnormal results with a qualified healthcare professional."
           },
           "ai": {
             "anyOf": [
@@ -2707,9 +2686,6 @@
           }
         },
         "type": "object",
-        "required": [
-          "report"
-        ],
         "title": "InsightReport"
       },
       "InsightRequest": {
@@ -2738,32 +2714,20 @@
             ],
             "title": "End"
           },
-          "focus_area": {
+          "focus": {
             "type": "string",
             "enum": [
-              "General overview",
-              "Medication adherence",
-              "Lab trends",
+              "Everything",
+              "Lab results",
+              "Medicines",
               "Activity and sleep",
-              "Weight trend",
-              "Symptoms by body system",
-              "Doctor visit preparation",
-              "Follow-up reminders"
+              "Weight",
+              "Symptoms",
+              "Next visit",
+              "To do"
             ],
-            "title": "Focus Area",
-            "default": "General overview"
-          },
-          "include": {
-            "$ref": "#/components/schemas/Included",
-            "default": {
-              "medications": true,
-              "allergies": true,
-              "labs": true,
-              "health_entries": true,
-              "appointments": true,
-              "reminders": true,
-              "wearables": true
-            }
+            "title": "Focus",
+            "default": "Everything"
           },
           "use_ai": {
             "type": "boolean",

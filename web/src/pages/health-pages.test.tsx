@@ -33,6 +33,14 @@ test("labs chart the numbers, keep the source's flag and mention what is not cha
   expect(screen.getByText(/Not charted: 1 lab record has no Numeric value/)).toBeInTheDocument();
 });
 
+test("a chart opens on a test whose newest result is flagged", async () => {
+  const result = (id: number, test_name: string, lab_date: string, flag: string) => ({ id, test_name, lab_date, flag, numeric_value: 5, result_value: "5" });
+  const labs = [result(1, "Albumin", "2026-03-01", "Normal"), result(2, "Albumin", "2026-01-01", "High"), result(3, "LDL", "2026-02-01", "High")];
+  fakeApi({ ...START, "GET /api/people/1/records/lab_results": labs });
+  openApp("#/1/lab_results");
+  expect(await screen.findByLabelText("Chart")).toHaveValue("LDL");
+});
+
 test("averages follow the readings, and say what they leave out", async () => {
   const weight = { metric_type: "Weight", latest: 79, unit: "kg", latest_timestamp: "2026-03-01", average: 79.5, minimum: 79, maximum: 80, count: 2, left_out: 1 };
   fakeApi({ ...START, "GET /api/people/1/records/wearable_records": [], "GET /api/people/1/reading-summary": [weight] });

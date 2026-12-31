@@ -17,6 +17,7 @@ import validation
 from ai_safety import Record as CheckedRecord
 from backend.access import DbPath, OpenPerson
 from backend.records import Record, refuse
+from backend.visits import Group
 from body_map_config import BODY_PARTS, BODY_SYSTEMS, BodyPartId
 from body_map_services import NormalizedBodyRecord, get_records_for_body_part
 from body_map_summary import summarize_body_part_health
@@ -169,31 +170,8 @@ def body_area(part: BodyPartId, person: OpenPerson, db_path: DbPath) -> BodyArea
     )
 
 
-FocusArea = Literal[
-    "General overview",
-    "Medication adherence",
-    "Lab trends",
-    "Activity and sleep",
-    "Weight trend",
-    "Symptoms by body system",
-    "Doctor visit preparation",
-    "Follow-up reminders",
-]
-
-
-class Included(BaseModel):
-    medications: bool = True
-    allergies: bool = True
-    labs: bool = True
-    health_entries: bool = True
-    appointments: bool = True
-    reminders: bool = True
-    wearables: bool = True
-
-
 class InsightRequest(DateRange):
-    focus_area: FocusArea = "General overview"
-    include: Included = Included()
+    focus: insights.Focus = "Everything"
     use_ai: bool = False
 
 
@@ -212,7 +190,9 @@ class AiAnswer(BaseModel):
 
 
 class InsightReport(BaseModel):
-    report: str
+    groups: list[Group] = []
+    warning: str | None = None
+    disclaimer: str = insights.DISCLAIMER
     ai: AiAnswer | None = None
 
 
@@ -239,16 +219,9 @@ def _recorded(request: Request, person: dict, question: str, records: list[Check
 @router.post(ONE + "/insights")
 def make_insights(body: InsightRequest, request: Request, person: OpenPerson, db_path: DbPath) -> InsightReport:
     start, end = body.as_text()
-    included = body.include.model_dump()
     if not body.use_ai:
-        context = insights.collect_health_context(
-            person["id"],
-            (start, end) if start or end else None,
-            [name for name, wanted in included.items() if wanted],
-            db_path=db_path,
-        )
-        return InsightReport(report=insights.generate_rule_based_insights(context, body.focus_area))
-    kinds = {KIND_OF[name] for name, wanted in included.items() if wanted}
+        return InsightReport.model_validate(insights.report(person["id"], body.focus, (start, end), db_path=db_path))
+    kinds = {KIND_OF[name] for name in insights.REPORTS[body.focus][1]}
     records = [
         record
         for record in ai_chat.records_of(person["id"], db_path)
@@ -257,8 +230,8 @@ def make_insights(body: InsightRequest, request: Request, person: OpenPerson, db
     if request.app.state.settings.demo:
         answer = _recorded(request, person, "report", ai_chat.records_of(person["id"], db_path))
     else:
-        answer = _ai_answer(ai_chat.report(person, body.focus_area, records))
-    return InsightReport(report=f"{answer.text}\n\n{insights.DISCLAIMER}", ai=answer)
+        answer = _ai_answer(ai_chat.report(person, body.focus, records))
+    return InsightReport(ai=answer)
 
 
 class Turn(BaseModel):
