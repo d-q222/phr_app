@@ -1,27 +1,20 @@
-import { useState } from "react";
-import { api, send, type Person, type Schemas } from "../api/client";
+import { api, send, type Person } from "../api/client";
 import { keyed } from "../format";
-import { useApp } from "../people";
+import { useApp, useTalk } from "../people";
 import { messageOf, Notice, PageTitle } from "../ui";
 import { AiAnswer, AiStatus } from "./AiAnswer";
 import "./app-pages.css";
 
-type Turn = { question: string; answer: Schemas["AiAnswer"] };
 const TURNS_SENT = 3;
 
 export function Chat({ person }: { person: Person }) {
   const { ai, demo } = useApp();
-  const [turns, setTurns] = useState<Turn[]>([]);
-  const [question, setQuestion] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [{ turns, question, busy, error }, change] = useTalk(person.id);
   const canSend = !busy && question.trim() !== "";
 
   async function ask(asked: string) {
     if (busy || asked.trim() === "") return;
-    setQuestion(asked);
-    setBusy(true);
-    setError(null);
+    change((talk) => ({ ...talk, question: asked, busy: true, error: null }));
     try {
       const history = turns.slice(-TURNS_SENT).flatMap((turn) => [
         { role: "user" as const, content: turn.question },
@@ -33,17 +26,15 @@ export function Chat({ person }: { person: Person }) {
           body: { question: asked, history },
         }),
       );
-      setTurns([...turns, { question: asked, answer }]);
-      setQuestion("");
+      change((talk) => (talk.busy ? { turns: [...talk.turns, { question: asked, answer }], question: "", busy: false, error: null } : talk));
     } catch (failure) {
-      setError(messageOf(failure));
+      change((talk) => (talk.busy ? { ...talk, busy: false, error: messageOf(failure) } : talk));
     }
-    setBusy(false);
   }
 
   return (
     <>
-      <PageTitle title="Ask the records">Questions about {person.name}'s records. This conversation is not saved.</PageTitle>
+      <PageTitle title="Ask the records">Questions about {person.name}'s records. This conversation stays until you clear it, the profile locks or this window closes.</PageTitle>
       <div role="log" aria-live="polite" aria-label="Conversation" className="conversation">
         {keyed(turns, (turn) => turn.question).map(([key, turn]) => (
           <article key={key}>
@@ -79,7 +70,7 @@ export function Chat({ person }: { person: Person }) {
                 maxLength={4000}
                 value={question}
                 readOnly={busy}
-                onChange={(event) => setQuestion(event.target.value)}
+                onChange={(event) => change((talk) => ({ ...talk, question: event.target.value }))}
                 onKeyDown={(event) => {
                   if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) void ask(question);
                 }}
@@ -94,10 +85,7 @@ export function Chat({ person }: { person: Person }) {
               <button
                 type="button"
                 disabled={busy}
-                onClick={() => {
-                  setTurns([]);
-                  setError(null);
-                }}
+                onClick={() => change((talk) => ({ ...talk, turns: [], error: null }))}
               >
                 Clear chat
               </button>

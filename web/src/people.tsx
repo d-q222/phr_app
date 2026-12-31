@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useState, type FormEvent, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { api, send, type Person, type RecordType, type Schemas } from "./api/client";
 import { messageOf, Notice } from "./ui";
 
@@ -26,6 +26,35 @@ export function voiceOf(person: Person) {
   return isSelf
     ? { You: "You", your: "your", Your: "Your", see: "see", take: "take" }
     : { You: name, your: `${name}'s`, Your: `${name}'s`, see: "sees", take: "takes" };
+}
+
+type Turn = { question: string; answer: Schemas["AiAnswer"] };
+type Talk = { turns: Turn[]; question: string; busy: boolean; error: string | null };
+type ChangeTalk = (personId: number, change: (talk: Talk) => Talk) => void;
+const NEW_TALK: Talk = { turns: [], question: "", busy: false, error: null };
+const TalksContext = createContext<{ talks: Record<number, Talk>; change: ChangeTalk } | null>(null);
+
+export function KeepTalks({ children }: { children: ReactNode }) {
+  const { people } = useApp();
+  const [talks, setTalks] = useState<Record<number, Talk>>({});
+  const open = Object.entries(talks).filter(([id]) => people.some((person) => person.id === Number(id) && !person.locked));
+  if (open.length < Object.keys(talks).length) setTalks(Object.fromEntries(open));
+  const change = useCallback<ChangeTalk>((personId, changeOne) => {
+    setTalks((current) => {
+      const before = current[personId] ?? NEW_TALK;
+      const after = changeOne(before);
+      return after === before ? current : { ...current, [personId]: after };
+    });
+  }, []);
+  const value = useMemo(() => ({ talks, change }), [talks, change]);
+  return <TalksContext value={value}>{children}</TalksContext>;
+}
+
+export function useTalk(personId: number): [Talk, (change: (talk: Talk) => Talk) => void] {
+  const kept = useContext(TalksContext);
+  if (!kept) throw new Error("useTalk needs the app around it");
+  const { talks, change } = kept;
+  return [talks[personId] ?? NEW_TALK, useCallback((changeOne) => change(personId, changeOne), [change, personId])];
 }
 
 const COLORS = 6;

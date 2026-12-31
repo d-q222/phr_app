@@ -165,6 +165,7 @@ def test_reports_carry_only_the_open_profile(home):
         client.post(f"{base}/insights", json={}),
         client.get(f"{base}/export/backup"),
         client.get(f"{base}/export/fhir"),
+        client.get(f"{base}/reading-summary"),
     ]
     for page in pages:
         assert page.status_code == 200, page.text
@@ -172,6 +173,8 @@ def test_reports_carry_only_the_open_profile(home):
     assert "Latex" in pages[1].text and "Latex" in pages[2].text
     assert pages[4].json()[0]["mapped"] is True
     assert client.get(f"/api/people/{bob}/condition-records").json() == []
+    assert [row["count"] for row in pages[-1].json()] == [1]
+    assert client.get(f"/api/people/{bob}/reading-summary").json() == []
 
 
 def test_a_historical_flag_stays_visible_beside_a_newer_normal_result(home):

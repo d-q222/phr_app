@@ -1,7 +1,7 @@
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, test, vi } from "vitest";
-import { AI, ALEX, ANSWER, fakeApi, LOCKED, openApp, refusal, type Sent } from "../test-app";
+import { AI, ALEX, ANSWER, fakeApi, LOCKED, MEDICATIONS, openApp, refusal, type Sent } from "../test-app";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -139,6 +139,66 @@ test("in the demo one click on an example question gets its answer", async () =>
   expect(await screen.findByText("Penicillin is recorded as an allergy.")).toBeInTheDocument();
   expect(posts(sent, "chat")[0]?.body).toMatchObject({ question: "What are my allergies?" });
   expect(screen.queryByLabelText("Your question")).toBeNull();
+});
+
+test("a conversation waits for its person, and is gone once the profile locks", async () => {
+  let answerNow: (answer: typeof ANSWER) => void = () => {};
+  let isLocked = false;
+  const sam = { ...ALEX, id: 3, name: "Sam Rivera" };
+  const everyone = () => [{ ...ALEX, has_password: true, ...(isLocked && { name: "Protected profile", locked: true }) }, sam];
+  fakeApi({ "GET /api/people": everyone, [CHAT]: () => new Promise((resolve) => (answerNow = resolve)), "POST /api/people/1/lock": () => void (isLocked = true), "POST /api/people/1/unlock": () => void (isLocked = false) });
+  openApp("#/1/chat");
+  await screen.findByLabelText("Your question");
+  await click("What are my allergies?");
+  const go = (address: string) => (globalThis.location.hash = address);
+  go("#/3/chat");
+  expect(await screen.findByText(/Sam Rivera's records/)).toBeInTheDocument();
+  await act(async () => answerNow(ANSWER));
+  expect(screen.getByRole("log")).toBeEmptyDOMElement();
+  go("#/1/chat");
+  expect(await screen.findByText(ANSWER.text)).toBeInTheDocument();
+  go("#/family");
+  await screen.findByRole("button", { name: "Lock now" });
+  await click("Lock now");
+  await screen.findByRole("listitem", { name: "Locked profile 1" });
+  go("#/1/chat");
+  await userEvent.type(await screen.findByLabelText("Password"), "correct horse{Enter}");
+  expect(await screen.findByLabelText("Your question")).toBeInTheDocument();
+  expect(screen.getByRole("log")).toBeEmptyDOMElement();
+});
+
+test("a new profile can be locked from the start, and mismatched passwords are caught first", async () => {
+  const sent = fakeApi({ "GET /api/people": [], "POST /api/people": LOCKED });
+  openApp("");
+  await userEvent.type(await screen.findByLabelText(/^Name/), "Carol");
+  await userEvent.click(screen.getByLabelText("Protect this profile with a password"));
+  await userEvent.type(screen.getByLabelText("New password"), "correct horse");
+  await click("Add profile");
+  expect(screen.getByLabelText("New password again")).toHaveAccessibleDescription("The two passwords do not match.");
+  expect(posts(sent, "people")).toHaveLength(0);
+  await userEvent.type(screen.getByLabelText("New password again"), "correct horse");
+  await click("Add profile");
+  await waitFor(() => expect(posts(sent, "people")[0]?.body).toEqual({ name: "Carol", password: { password: "correct horse", hint: null } }));
+});
+
+test("a column sorts every row, not only those shown, with blanks last both ways", async () => {
+  const doses = ["10 mg", null, "9.5 mg", "1,200 mg", ...Array.from({ length: 100 }, () => "50 mg")];
+  const type = { ...MEDICATIONS, fields: [...MEDICATIONS.fields, { name: "dose", label: "Dose", kind: "text", options: [], required: false, starts_today: false }] };
+  const rows = doses.map((dose, index) => ({ id: index + 1, name: `Medicine ${index + 1}`, dose }));
+  fakeApi({ "GET /api/record-types": [type], "GET /api/people/1/records/medications": rows });
+  openApp("#/1/medications");
+  await screen.findByRole("table");
+  const names = () => [...document.querySelectorAll("tbody td:first-child")].map((cell) => cell.textContent);
+  const press = (label: string) => fireEvent.click(screen.getByText(label, { selector: "button" }));
+  press("Dose");
+  expect(names().slice(0, 2)).toEqual(["Medicine 3", "Medicine 1"]);
+  expect(screen.getByText("Dose", { selector: "button" }).closest("th")).toHaveAttribute("aria-sort", "ascending");
+  press("Dose");
+  expect(names()[0]).toBe("Medicine 4");
+  press("Show all 104");
+  expect(names().at(-1)).toBe("Medicine 2");
+  press("Dose");
+  expect(names()[0]).toBe("Medicine 1");
 });
 
 test("with no profiles the first screen adds one, with problems beside their field", async () => {

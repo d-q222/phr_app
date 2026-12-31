@@ -24,6 +24,10 @@ export function useRoute(): Route {
   return /^\d+$/.test(first) ? { personId: Number(first), page: second || "dashboard", detail: decode(third) } : { personId: null, page: first, detail: "" };
 }
 
+export function isAddressEmpty(): boolean {
+  return /^#?\/?$/.test(read());
+}
+
 export function hrefFor(personId: number | null, page: string, detail: string | number = ""): string {
   if (personId === null) return `#/${page}`;
   return `#/${personId}/${page}${detail === "" ? "" : `/${encodeURIComponent(detail)}`}`;

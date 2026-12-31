@@ -26,6 +26,19 @@ test("a page that fails to load says so and can be tried again", async () => {
   expect(await screen.findByText("Metformin")).toBeInTheDocument();
 });
 
+test("a page chosen while the app opens is not replaced by Home", async () => {
+  fakeApi({ [`GET ${RECORDS}`]: [METFORMIN] });
+  const listen = globalThis.addEventListener.bind(globalThis);
+  const spy = vi.spyOn(globalThis, "addEventListener").mockImplementation((type: string, ...rest: [EventListenerOrEventListenerObject, (boolean | AddEventListenerOptions)?]) => {
+    if (type === "hashchange" && !globalThis.location.hash) history.replaceState(null, "", "#/1/medications");
+    listen(type, ...rest);
+  });
+  openApp("");
+  expect(await screen.findByText("Metformin")).toBeInTheDocument();
+  expect(globalThis.location.hash).toBe("#/1/medications");
+  spy.mockRestore();
+});
+
 test("a locked profile shows its password form and asks for no records", async () => {
   let people = [ALEX, LOCKED];
   const sent = fakeApi({

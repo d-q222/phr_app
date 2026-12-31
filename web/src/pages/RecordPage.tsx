@@ -27,14 +27,13 @@ export function applyFilters(type: RecordType, rows: HealthRecord[], { search, c
   });
 }
 
-type Props = { personId: number; type: RecordType; intro: string; heading?: ReactNode; renderExtras?: (rows: HealthRecord[]) => ReactNode; onChange?: () => void };
+type Props = { personId: number; type: RecordType; intro?: string; heading?: ReactNode; renderExtras?: (rows: HealthRecord[]) => ReactNode; onChange?: () => void };
 
 export function RecordPage({ personId, type, intro, heading, renderExtras, onChange }: Props) {
   const { demo, announce } = useApp();
   const isLate = useIsLate();
   const [filters, setFilters] = useState(NO_FILTERS);
   const [editing, setEditing] = useState<{ record: HealthRecord | null } | null>(null);
-  const [showAll, setShowAll] = useState(false);
   const [notice, setNotice] = useState<{ tone: "good" | "problem"; text: string } | null>(null);
   const path = { person_id: personId, table: type.table };
   const load = useCallback(() => send(api.GET("/api/people/{person_id}/records/{table}", { params: { path: { person_id: personId, table: type.table } } })), [personId, type.table]);
@@ -44,7 +43,6 @@ export function RecordPage({ personId, type, intro, heading, renderExtras, onCha
   const date = type.fields.find((field) => field.kind === "date" || field.kind === "timestamp");
   const choice = type.fields.find((field) => field.kind === "choice");
   const rows = useMemo(() => applyFilters(type, records.data ?? [], filters), [type, records.data, filters]);
-  const shown = showAll ? rows : rows.slice(0, ROWS_AT_FIRST);
   const isFiltered = Object.values(filters).some(Boolean);
 
   function finished(text: string, form: typeof editing = null) {
@@ -135,8 +133,7 @@ export function RecordPage({ personId, type, intro, heading, renderExtras, onCha
                   </p>
                 )}
                 {renderExtras?.(rows)}
-                <Table columns={columns} rows={shown} actions={demo ? undefined : actions} />
-                {shown.length < rows.length && <button onClick={() => setShowAll(true)}>Show all {rows.length}</button>}
+                <Table columns={columns} rows={rows} actions={demo ? undefined : actions} atFirst={ROWS_AT_FIRST} />
               </>
             )}
             {rows.length === 0 && (

@@ -86,3 +86,16 @@ export function keyed<T>(items: T[], textOf: (item: T) => string): [string, T][]
 export function isFlagged(flag: Value | undefined): boolean {
   return !UNFLAGGED.has(String(flag ?? "").trim().toLowerCase());
 }
+
+function numberIn(value: string | number): number | null {
+  const found = /^[<>≤≥=~\s]*([+-]?\d[\d,]*(?:\.\d+)?)/.exec(String(value))?.[1];
+  return found === undefined ? null : Number(found.replaceAll(",", ""));
+}
+
+export function compareValues(a: string | number, b: string | number, isDate: boolean): number {
+  if (isDate) return String(a) < String(b) ? -1 : Number(a !== b);
+  const [left, right] = [numberIn(a), numberIn(b)];
+  if (left !== null && right !== null && left !== right) return left - right;
+  if ((left === null) !== (right === null)) return left === null ? 1 : -1;
+  return String(a).localeCompare(String(b), undefined, { sensitivity: "base", numeric: true });
+}
