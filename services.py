@@ -165,32 +165,50 @@ def due_soon_reminders(person_id: int, db_path: Path | str | None = None) -> lis
     return result
 
 
+def _unit_of(reading: dict) -> str:
+    return str(reading.get("unit") or "").strip().casefold()
+
+
+def in_latest_unit(readings: list[dict]) -> list[dict]:
+    dated = sorted(readings, key=lambda row: row.get("timestamp") or "", reverse=True)
+    readable = [row for row in dated if as_number(row.get("value")) is not None]
+    return [row for row in readable if _unit_of(row) == _unit_of(readable[0])]
+
+
 def wearable_summary(person_id: int, db_path: Path | str | None = None) -> list[dict]:
     db_path = db.DB_PATH if db_path is None else db_path
-    records = list_items("wearable_records", person_id, order_by="timestamp", descending=True, db_path=db_path)
     groups: dict[str, list[dict]] = defaultdict(list)
-    for record in records:
+    for record in list_items("wearable_records", person_id, order_by="timestamp", descending=True, db_path=db_path):
         groups[record["metric_type"]].append(record)
 
     summaries = []
-    for metric_type, values in groups.items():
-        numbers = [number for number in (as_number(record.get("value")) for record in values) if number is not None]
-        if not numbers:
+    for metric_type, records in groups.items():
+        used = in_latest_unit(records)
+        if not used:
             continue
-        latest = values[0]
+        numbers = [float(record["value"]) for record in used]
         summaries.append(
             {
                 "metric_type": metric_type,
-                "latest": latest["value"],
-                "unit": latest.get("unit"),
-                "latest_timestamp": latest["timestamp"],
+                "latest": numbers[0],
+                "unit": used[0].get("unit"),
+                "latest_timestamp": used[0]["timestamp"],
                 "average": round(sum(numbers) / len(numbers), 2),
                 "minimum": min(numbers),
                 "maximum": max(numbers),
                 "count": len(numbers),
+                "other_units": sum(as_number(record.get("value")) is not None for record in records) - len(numbers),
             }
         )
     return summaries
+
+
+def _summary_line(summary: dict) -> str:
+    unit = f" {summary['unit']}" if summary["unit"] else ""
+    count, others = summary["count"], summary["other_units"]
+    left_out = f" ({others} in another unit left out)" if others else ""
+    average = f"average {summary['average']:.12g}{unit} over {count} {'reading' if count == 1 else 'readings'}{left_out}"
+    return f"- {summary['metric_type']}: latest {summary['latest']:.12g}{unit}, {average}"
 
 
 def _date_filter(field: str, start_date: str | None, end_date: str | None) -> dict:
@@ -316,7 +334,7 @@ def generate_provider_summary(
     if include_wearables:
         lines += ["", "## Recent Wearable Summary"]
         summaries = _as_markdown(wearable_summary(person_id, db_path=db_path))
-        lines += [f"- {s['metric_type']}: latest {s['latest']} {s.get('unit') or ''}, average {s['average']}".strip() for s in summaries] or ["None recorded."]
+        lines += [_summary_line(summary) for summary in summaries] or ["None recorded."]
     lines += ["", "## Patient Notes", person.get("notes") or "None recorded."]
     return "\n".join(lines)
 

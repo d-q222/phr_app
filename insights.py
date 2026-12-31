@@ -71,16 +71,22 @@ def detect_possible_urgent_flags(context: dict) -> list[str]:
     return [term for term in RED_FLAG_TERMS if term in haystack]
 
 
-def _average_metric(context: dict, metric_type: str) -> float | None:
-    values = [services.as_number(row.get("value")) for row in context.get("wearables", []) if row.get("metric_type") == metric_type]
-    values = [value for value in values if value is not None]
-    return round(sum(values) / len(values), 2) if values else None
+def _readings(context: dict, metric_type: str) -> list[dict]:
+    return services.in_latest_unit([row for row in context.get("wearables", []) if row.get("metric_type") == metric_type])
 
 
-def _weight_change(context: dict) -> float | None:
-    rows = sorted((row for row in context.get("wearables", []) if row.get("metric_type") == "Weight"), key=lambda row: row.get("timestamp") or "")
-    weights = [weight for row in rows if (weight := services.as_number(row.get("value"))) is not None]
-    return round(weights[-1] - weights[0], 2) if len(weights) > 1 else None
+def _amount(number: float, row: dict) -> str:
+    return f"{round(number, 2):.12g} {row.get('unit') or ''}".strip()
+
+
+def _average_metric(context: dict, metric_type: str) -> str | None:
+    rows = _readings(context, metric_type)
+    return _amount(sum(float(row["value"]) for row in rows) / len(rows), rows[0]) if rows else None
+
+
+def _weight_change(context: dict) -> str | None:
+    rows = _readings(context, "Weight")
+    return _amount(float(rows[0]["value"]) - float(rows[-1]["value"]), rows[0]) if len(rows) > 1 else None
 
 
 def _trends(context: dict, body_counts: Counter, abnormal_count: int) -> list[str]:

@@ -1116,6 +1116,31 @@ def test_json_restore_rejects_semantically_invalid_rows(tmp_path):
         imports_exports.import_json_backup(json.dumps(payload), db_path=db_path)
 
 
+def test_readings_in_another_unit_are_never_averaged_or_compared(tmp_path):
+    db_path = tmp_path / "phr.db"
+    db.init_db(db_path)
+    person_id, other = (services.create_person({"name": name}, db_path=db_path) for name in ("A", "B"))
+    readings = [
+        ("Weight", "2026-03-01", 79, "kg"),
+        ("Weight", "2026-02-01", 80, "KG "),
+        ("Weight", "2026-01-01", 176, "lb"),
+        ("Sleep", "2026-02-01", 7, "hours"),
+        ("Sleep", "2026-01-01", 420, "minutes"),
+    ]
+    for metric, day, value, unit in readings:
+        services.create_item("wearable_records", person_id, {"metric_type": metric, "timestamp": day, "value": value, "unit": unit}, db_path=db_path)
+    services.create_item("wearable_records", other, {"metric_type": "Weight", "timestamp": "2026-04-01", "value": 55, "unit": "kg"}, db_path=db_path)
+
+    weight, sleep = services.wearable_summary(person_id, db_path=db_path)
+    assert (weight["latest"], weight["average"], weight["minimum"], weight["maximum"], weight["count"], weight["other_units"]) == (79, 79.5, 79, 80, 2, 1)
+    assert (sleep["latest"], sleep["average"], sleep["other_units"]) == (7, 7, 1)
+    assert "average 79.5 kg over 2 readings (1 in another unit left out)" in services.generate_provider_summary(person_id, db_path=db_path)
+
+    report = insights.generate_rule_based_insights({"wearables": services.list_items("wearable_records", person_id, db_path=db_path)})
+    assert "Weight changed by -1 kg" in report
+    assert "Average recorded sleep: 7 hours." in report
+
+
 def test_malformed_wearable_values_do_not_crash_summaries():
     context = {"wearables": [{"metric_type": "Steps", "value": "bad"}, {"metric_type": "Weight", "value": "bad"}]}
 

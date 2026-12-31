@@ -159,6 +159,29 @@ def test_a_new_password_locks_every_browser(client, app_and_ids):
         assert unlock(client, alice, "changed").status_code == 200
 
 
+def test_a_profile_can_be_locked_from_the_moment_it_is_made(client, app_and_ids):
+    app, *_ = app_and_ids
+    made = client.post("/api/people", json={"name": "Carol", "notes": "private", "password": {"password": PASSWORD, "hint": "a horse"}})
+    assert made.status_code == 201
+    assert "Carol" not in made.text and "private" not in made.text
+    assert made.json() | {"locked": True, "has_password": True, "password_hint": "a horse"} == made.json()
+    carol = made.json()["id"]
+    with TestClient(app, base_url=LOCAL) as other_browser:
+        for browser in (client, other_browser):
+            assert is_locked(browser, carol)
+            assert "Carol" not in browser.get("/api/people").text
+    assert unlock(client, carol, "wrong").status_code == 403
+    assert unlock(client, carol).status_code == 200
+    assert client.get(f"/api/people/{carol}").json()["name"] == "Carol"
+
+
+@pytest.mark.parametrize("body", [{"name": "Dan", "password": {"password": ""}}, {"name": "", "password": {"password": PASSWORD}}])
+def test_a_refused_profile_leaves_nothing_behind(client, body):
+    before = client.get("/api/people").json()
+    assert client.post("/api/people", json=body).status_code == 422
+    assert client.get("/api/people").json() == before
+
+
 def test_removing_the_password_opens_the_profile(client, app_and_ids):
     _, alice, *_ = app_and_ids
     unlock(client, alice)

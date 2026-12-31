@@ -915,6 +915,51 @@
         }
       }
     },
+    "/api/people/{person_id}/reading-summary": {
+      "get": {
+        "summary": "Reading Summary",
+        "operationId": "reading_summary_api_people__person_id__reading_summary_get",
+        "parameters": [
+          {
+            "name": "person_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "maximum": 2147483647,
+              "minimum": 1,
+              "title": "Person Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ReadingSummary"
+                  },
+                  "title": "Response Reading Summary Api People  Person Id  Reading Summary Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/people/{person_id}/condition-records": {
       "get": {
         "summary": "Condition Records",
@@ -3029,6 +3074,16 @@
               }
             ],
             "title": "Notes"
+          },
+          "password": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NewPassword"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",
@@ -3148,6 +3203,66 @@
           "text"
         ],
         "title": "Question"
+      },
+      "ReadingSummary": {
+        "properties": {
+          "metric_type": {
+            "type": "string",
+            "title": "Metric Type"
+          },
+          "latest": {
+            "type": "number",
+            "title": "Latest"
+          },
+          "unit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit"
+          },
+          "latest_timestamp": {
+            "type": "string",
+            "title": "Latest Timestamp"
+          },
+          "average": {
+            "type": "number",
+            "title": "Average"
+          },
+          "minimum": {
+            "type": "number",
+            "title": "Minimum"
+          },
+          "maximum": {
+            "type": "number",
+            "title": "Maximum"
+          },
+          "count": {
+            "type": "integer",
+            "title": "Count"
+          },
+          "other_units": {
+            "type": "integer",
+            "title": "Other Units"
+          }
+        },
+        "type": "object",
+        "required": [
+          "metric_type",
+          "latest",
+          "unit",
+          "latest_timestamp",
+          "average",
+          "minimum",
+          "maximum",
+          "count",
+          "other_units"
+        ],
+        "title": "ReadingSummary"
       },
       "RecordType": {
         "properties": {
