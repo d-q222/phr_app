@@ -85,6 +85,7 @@ def tracked() -> list[str]:
 
 
 def comments(name: str, text: str) -> Iterator[Problem]:
+    text = re.sub(r"data:[\w/;+.-]+,[\w+/=]+", lambda match: "x" * len(match[0]), text)
     for start, end in find(name, text):
         yield text.count("\n", 0, start) + 1, f"comment: {text[start:end].splitlines()[0][:80]}. Make the code say it, or put it in docs/"
 

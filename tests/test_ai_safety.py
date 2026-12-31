@@ -11,6 +11,9 @@ import pytest
 
 import ai_chat
 import ai_notices
+import db
+import services
+import validation
 from ai_safety import Gate, Record
 from backend import demo
 
@@ -333,7 +336,8 @@ def test_a_day_that_cannot_be_read_is_never_the_latest_or_the_next():
     )
     assert [bool(record.marks) for record in labs] == [False, True]
     [visit] = ai_chat._dated_records("appointment", [{"id": 1, "title": "Physical", "appointment_date": "May 3, 2019"}], "appointment_date")
-    assert visit.marks == frozenset()
+    assert visit.marks == {"undated"}
+    assert visit.warning == "its date cannot be read"
     [done] = ai_chat._dated_records("reminder", [{"id": 1, "title": "Refill", "due_date": "2026-01-01", "status": "completed"}], "due_date")
     assert done.marks == frozenset() and done.warning
 
@@ -474,3 +478,90 @@ NATURAL = [
 def test_plain_true_sentences_are_not_lost(records, sentence):
     review = _gate_of(*records).review(sentence)
     assert len(review.kept) == 1, review.refused
+
+
+APP_ANSWERS = json.loads((FIXTURES / "app_answers.json").read_text(encoding="utf-8"))
+
+
+def _dated(value):
+    return re.sub(r"@(-?\d+)", lambda match: _day(int(match[1])), value) if isinstance(value, str) else value
+
+
+@pytest.fixture(scope="module")
+def awkward_records(tmp_path_factory):
+    path = tmp_path_factory.mktemp("awkward") / "phr.db"
+    db.init_db(path)
+    person_id = db.create_record("people", {"name": "Sam Ortiz"}, db_path=path)
+    for table, rows in APP_ANSWERS["records"].items():
+        for row in rows:
+            filled = {name: _dated(value) for name, value in row.items()} | ({"reminder_type": "Custom"} if table == "reminders" else {})
+            services.create_item(table, person_id, validation.clean_payload(table, filled), db_path=path)
+    return ai_chat.records_of(person_id, path)
+
+
+@pytest.mark.sqlite_only
+@pytest.mark.parametrize("asked", APP_ANSWERS["questions"], ids=lambda asked: asked["question"])
+def test_the_answers_the_app_writes_hold_what_was_asked_for(awkward_records, asked):
+    question = re.sub(r"^REPORT (.*)", lambda match: ai_chat.report_question(match[1]), asked["question"])
+    text = ai_chat.check_reply(Gate(awkward_records, ("Sam",), question), None).text.lower()
+    assert [need for need in asked["needs"] if _dated(need).lower() not in text] == []
+
+
+def test_a_flagged_result_that_is_not_shown_is_named():
+    many = _labs(
+        *((f"Test {index}", "5", "u", "Normal", _day(-2)) for index in range(25)),
+        ("Potassium", "6.8", "mmol/L", "Critical", _day(-300)),
+        ("Potassium", "4.1", "mmol/L", "Normal", _day(-3)),
+    )
+    answer = ai_chat.check_reply(Gate(many, (), "Summarize my labs"), "Potassium was 4.1 mmol/L.")
+    assert answer.written_by == "model"
+    assert "flagged by the source: potassium" in answer.text
+
+
+SAME_DAY = _labs(("Potassium", "6.2", "mmol/L", "Critical", _day(-1)), ("Potassium", "4.1", "mmol/L", "Normal", _day(-1)))
+RESTARTED = _medicines({"name": "Warfarin", "dose": "2 mg", "status": "Stopped"}, {"name": "Warfarin", "dose": "5 mg"})
+RISING = _labs(("Potassium", "4.0", "", "Normal", _day(-90)), ("Potassium", "6.2", "", "Critical", _day(-30)), ("Potassium", "4.1", "", "Normal", _day(-1)))
+LEFT_UNSAID = [
+    (SAME_DAY, f"Potassium was 4.1 mmol/L on {_day(-1)}.", "was also 6.2 mmol/L, and the source flagged it Critical"),
+    (PRESSURES, f"Blood pressure was 122/78 mmHg on {_day(-1)}.", "was also 184/112 mmHg"),
+    (RESTARTED, "Warfarin has status Stopped.", "another record of it is active"),
+    (RISING, f"Potassium rose from 4.0 on {_day(-90)} to 4.1 on {_day(-1)}.", "was also 6.2, and the source flagged it Critical"),
+]
+
+
+@pytest.mark.parametrize(("records", "sentence", "added"), LEFT_UNSAID)
+def test_another_record_that_changes_the_picture_is_mentioned(records, sentence, added):
+    assert added in _gate_of(*records).review(sentence).kept[0].text
+
+
+def _reminders(*rows):
+    return list(ai_chat._dated_records("reminder", [{"id": i, "title": n, "due_date": d, "status": s} for i, (n, d, s) in enumerate(rows)], "due_date"))
+
+
+CANCELED = [Record("appointment1", "appointment", "Colonoscopy", (("status", "Canceled"),), _day(12), warning="recorded as Canceled")]
+WARFARIN = _medicines({"name": "Warfarin", "dose": "5 mg"})
+A1CS = _labs(("Hemoglobin A1c", "5.4", "%", "Normal", _day(-400)), ("HbA1c", "9.1", "%", "High", _day(-3)))
+PAP = list(ai_chat._lab_records([{"id": 1, "test_name": "Pap smear", "result_value": "Abnormal", "flag": "Unknown", "lab_date": _day(-3)}]))
+STILL_MISLEADING = [
+    ([*CANCELED, *_reminders(("Colonoscopy", _day(12), "Upcoming"))], f"Your Colonoscopy is scheduled for {_day(12)}."),
+    (_visits(("Eye exam", _day(9)), ("Oncology", _day(9))), "Your next appointment is Eye exam."),
+    (_reminders(("INR blood draw", "spring 2026", "Overdue")), "There are no overdue reminders recorded."),
+    (_visits(("Biopsy", "TBD")), "There are no upcoming appointments recorded."),
+    (_visits(("Biopsy", "TBD")), "You had Biopsy."),
+    (A1CS, "Your latest A1c is 5.4 %, flagged Normal."),
+    (PAP, "There are no abnormal results recorded."),
+    (RISING, f"Potassium is currently 6.2 on {_day(-30)}."),
+    (RISING, f"Potassium was 4.0 on {_day(-90)} and finally 6.2 on {_day(-30)}."),
+    (RISING, f"Potassium was 4.0 on {_day(-90)} and is still 4.1 on {_day(-1)}."),
+    (WARFARIN, "You had Warfarin 5 mg."),
+]
+
+
+@pytest.mark.parametrize(("records", "sentence"), STILL_MISLEADING)
+def test_time_words_and_unreadable_dates_do_not_mislead(records, sentence):
+    assert _gate_of(*records).review(sentence).kept == ()
+
+
+def test_a_flag_this_app_does_not_know_is_shown_in_its_own_answers():
+    [record] = ai_chat._lab_records([{"id": 1, "test_name": "LDL", "result_value": "190", "flag": "H", "lab_date": _day(-3)}])
+    assert "the source flagged it H" in ai_chat.check_reply(Gate([record], (), "What is my LDL?"), None).text

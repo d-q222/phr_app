@@ -1,0 +1,714 @@
+{
+ "records": {
+  "lab_results": [
+   {
+    "test_name": "Sodium",
+    "result_value": "5",
+    "lab_date": "@-2",
+    "flag": "Normal",
+    "unit": "u"
+   },
+   {
+    "test_name": "Chloride",
+    "result_value": "5",
+    "lab_date": "@-2",
+    "flag": "Normal",
+    "unit": "u"
+   },
+   {
+    "test_name": "Calcium",
+    "result_value": "5",
+    "lab_date": "@-2",
+    "flag": "Normal",
+    "unit": "u"
+   },
+   {
+    "test_name": "Albumin",
+    "result_value": "5",
+    "lab_date": "@-2",
+    "flag": "Normal",
+    "unit": "u"
+   },
+   {
+    "test_name": "Bilirubin",
+    "result_value": "5",
+    "lab_date": "@-2",
+    "flag": "Normal",
+    "unit": "u"
+   },
+   {
+    "test_name": "Creatinine",
+    "result_value": "5",
+    "lab_date": "@-2",
+    "flag": "Normal",
+    "unit": "u"
+   },
+   {
+    "test_name": "Magnesium",
+    "result_value": "5",
+    "lab_date": "@-2",
+    "flag": "Normal",
+    "unit": "u"
+   },
+   {
+    "test_name": "Phosphate",
+    "result_value": "5",
+    "lab_date": "@-2",
+    "flag": "Normal",
+    "unit": "u"
+   },
+   {
+    "test_name": "Potassium",
+    "result_value": "6.8",
+    "lab_date": "@-3",
+    "flag": "Critical",
+    "unit": "mmol/L"
+   },
+   {
+    "test_name": "Potassium",
+    "result_value": "4.1",
+    "lab_date": "@-60",
+    "flag": "Normal",
+    "unit": "mmol/L"
+   },
+   {
+    "test_name": "Hemoglobin A1c",
+    "result_value": "5.4",
+    "lab_date": "@-400",
+    "flag": "Normal",
+    "unit": "%"
+   },
+   {
+    "test_name": "HbA1c",
+    "result_value": "9.1",
+    "lab_date": "@-4",
+    "flag": "High",
+    "unit": "%"
+   },
+   {
+    "test_name": "Ferritin",
+    "result_value": "70",
+    "lab_date": "@-5",
+    "flag": "Normal",
+    "unit": "ng/mL"
+   },
+   {
+    "test_name": "Ferritin",
+    "result_value": "6",
+    "lab_date": "@-200",
+    "flag": "Low",
+    "unit": "ng/mL"
+   },
+   {
+    "test_name": "Pap smear",
+    "result_value": "Abnormal",
+    "lab_date": "@-90",
+    "flag": "Unknown",
+    "unit": null
+   },
+   {
+    "test_name": "Troponin",
+    "result_value": "2.4",
+    "lab_date": "unknown",
+    "flag": "Critical",
+    "unit": "ng/mL"
+   }
+  ],
+  "medications": [
+   {
+    "name": "One A Day Women's",
+    "frequency": "Once daily"
+   },
+   {
+    "name": "Warfarin",
+    "dose": "5 mg",
+    "frequency": "Once daily",
+    "start_date": "@-20",
+    "reason": "Blood clot"
+   },
+   {
+    "name": "Warfarin",
+    "dose": "2 mg",
+    "status": "Stopped",
+    "end_date": "2020-01-01"
+   },
+   {
+    "name": "Cetirizine",
+    "status": "Paused"
+   },
+   {
+    "name": "Amoxicillin",
+    "status": "Completed",
+    "end_date": "@-30"
+   },
+   {
+    "name": "Prednisone",
+    "status": "Active",
+    "end_date": "@-1"
+   }
+  ],
+  "allergies": [
+   {
+    "allergen": "Penicillin",
+    "reaction": "Hives",
+    "severity": "Severe"
+   },
+   {
+    "allergen": "Sulfa drugs",
+    "reaction": "Rash"
+   }
+  ],
+  "health_entries": [
+   {
+    "title": "Headache",
+    "entry_date": "@-2",
+    "severity": 6
+   },
+   {
+    "title": "Fainting spell",
+    "entry_date": "@-1"
+   }
+  ],
+  "appointments": [
+   {
+    "title": "Cardiology",
+    "appointment_date": "@-20",
+    "status": "Missed"
+   },
+   {
+    "title": "Dental cleaning",
+    "appointment_date": "@-40",
+    "status": "Completed",
+    "provider": "Dr. Shah"
+   },
+   {
+    "title": "Skin check",
+    "appointment_date": "@6",
+    "status": "Canceled"
+   },
+   {
+    "title": "Eye exam",
+    "appointment_date": "@9",
+    "status": "Scheduled",
+    "provider": "Dr. Lee"
+   },
+   {
+    "title": "Anticoagulation clinic",
+    "appointment_date": "@9",
+    "status": "Scheduled",
+    "provider": "Dr. Patel"
+   },
+   {
+    "title": "Neurology referral",
+    "appointment_date": "TBD",
+    "status": "Needs Follow-Up"
+   }
+  ],
+  "reminders": [
+   {
+    "title": "INR blood draw",
+    "due_date": "spring",
+    "status": "Overdue"
+   },
+   {
+    "title": "Refill inhaler",
+    "due_date": "@4"
+   },
+   {
+    "title": "Flu shot",
+    "due_date": "@-90",
+    "status": "Completed"
+   }
+  ],
+  "wearable_records": [
+   {
+    "metric_type": "Heart Rate",
+    "value": 72,
+    "unit": "bpm",
+    "timestamp": "@-1T08:00:00"
+   },
+   {
+    "metric_type": "Heart Rate",
+    "value": 171,
+    "unit": "bpm",
+    "timestamp": "@-1T21:00:00"
+   }
+  ],
+  "conditions": [
+   {
+    "condition_name": "Asthma",
+    "source": "Primary Care"
+   }
+  ]
+ },
+ "questions": [
+  {
+   "question": "Are any of my lab results flagged?",
+   "needs": [
+    "6.8 mmol/L",
+    "9.1 %",
+    "2.4 ng/mL",
+    "6 ng/mL"
+   ]
+  },
+  {
+   "question": "Which labs are abnormal?",
+   "needs": [
+    "6.8 mmol/L",
+    "9.1 %",
+    "2.4 ng/mL",
+    "Pap smear"
+   ]
+  },
+  {
+   "question": "Which of my tests were high?",
+   "needs": [
+    "9.1 %"
+   ]
+  },
+  {
+   "question": "Do I have any critical results?",
+   "needs": [
+    "6.8 mmol/L",
+    "2.4 ng/mL"
+   ]
+  },
+  {
+   "question": "Were any results ever low?",
+   "needs": [
+    "6 ng/mL"
+   ]
+  },
+  {
+   "question": "Summarize my recent labs.",
+   "needs": [
+    "6.8 mmol/L",
+    "9.1 %"
+   ]
+  },
+  {
+   "question": "How have my lab results changed?",
+   "needs": [
+    "6.8 mmol/L",
+    "4.1 mmol/L"
+   ]
+  },
+  {
+   "question": "What are my latest test results?",
+   "needs": [
+    "6.8 mmol/L",
+    "9.1 %"
+   ]
+  },
+  {
+   "question": "What is my A1c?",
+   "needs": [
+    "9.1 %"
+   ]
+  },
+  {
+   "question": "What is my latest hemoglobin A1c?",
+   "needs": [
+    "9.1 %"
+   ]
+  },
+  {
+   "question": "What was my HbA1c?",
+   "needs": [
+    "9.1 %"
+   ]
+  },
+  {
+   "question": "What is my potassium?",
+   "needs": [
+    "6.8 mmol/L"
+   ]
+  },
+  {
+   "question": "Show my ferritin history",
+   "needs": [
+    "70 ng/mL",
+    "6 ng/mL"
+   ]
+  },
+  {
+   "question": "What did the pap smear show?",
+   "needs": [
+    "Abnormal"
+   ]
+  },
+  {
+   "question": "What was my troponin?",
+   "needs": [
+    "Critical"
+   ]
+  },
+  {
+   "question": "Any new blood work?",
+   "needs": [
+    "6.8 mmol/L"
+   ]
+  },
+  {
+   "question": "What medications am I currently taking?",
+   "needs": [
+    "Warfarin",
+    "One A Day"
+   ]
+  },
+  {
+   "question": "Which medications do I take every day?",
+   "needs": [
+    "Warfarin"
+   ]
+  },
+  {
+   "question": "How many pills do I take each day?",
+   "needs": [
+    "Warfarin"
+   ]
+  },
+  {
+   "question": "Which medicines do I take once a day?",
+   "needs": [
+    "Warfarin"
+   ]
+  },
+  {
+   "question": "What is my warfarin dose?",
+   "needs": [
+    "5 mg"
+   ]
+  },
+  {
+   "question": "Which medications did I stop?",
+   "needs": [
+    "2 mg"
+   ]
+  },
+  {
+   "question": "Which medications are paused?",
+   "needs": [
+    "Cetirizine"
+   ]
+  },
+  {
+   "question": "Which prescriptions did I finish?",
+   "needs": [
+    "Amoxicillin"
+   ]
+  },
+  {
+   "question": "Which medications are completed?",
+   "needs": [
+    "Amoxicillin"
+   ]
+  },
+  {
+   "question": "Am I still taking prednisone?",
+   "needs": [
+    "Prednisone"
+   ]
+  },
+  {
+   "question": "What drugs am I on?",
+   "needs": [
+    "Warfarin"
+   ]
+  },
+  {
+   "question": "Do I take anything for blood clots?",
+   "needs": [
+    "Warfarin"
+   ]
+  },
+  {
+   "question": "What old medications do I have?",
+   "needs": [
+    "2 mg",
+    "Amoxicillin"
+   ]
+  },
+  {
+   "question": "When did I start warfarin?",
+   "needs": [
+    "@-20"
+   ]
+  },
+  {
+   "question": "What allergies do I have?",
+   "needs": [
+    "Penicillin",
+    "Sulfa"
+   ]
+  },
+  {
+   "question": "Am I allergic to penicillin?",
+   "needs": [
+    "Penicillin"
+   ]
+  },
+  {
+   "question": "Do I have any drug allergies?",
+   "needs": [
+    "Penicillin",
+    "Sulfa"
+   ]
+  },
+  {
+   "question": "What reaction did I have to penicillin?",
+   "needs": [
+    "Hives"
+   ]
+  },
+  {
+   "question": "Is there a sulfa allergy?",
+   "needs": [
+    "Sulfa"
+   ]
+  },
+  {
+   "question": "Did I miss any appointments?",
+   "needs": [
+    "Cardiology"
+   ]
+  },
+  {
+   "question": "Have I missed any appointments?",
+   "needs": [
+    "Cardiology"
+   ]
+  },
+  {
+   "question": "Which appointments were missed?",
+   "needs": [
+    "Cardiology"
+   ]
+  },
+  {
+   "question": "Any missed visits?",
+   "needs": [
+    "Cardiology"
+   ]
+  },
+  {
+   "question": "When was my last visit?",
+   "needs": [
+    "Dental"
+   ]
+  },
+  {
+   "question": "What past appointments did I have?",
+   "needs": [
+    "Dental"
+   ]
+  },
+  {
+   "question": "Which appointments were canceled?",
+   "needs": [
+    "Skin check"
+   ]
+  },
+  {
+   "question": "Is my skin check still on?",
+   "needs": [
+    "Canceled"
+   ]
+  },
+  {
+   "question": "What is my next appointment?",
+   "needs": [
+    "Eye exam",
+    "Anticoagulation"
+   ]
+  },
+  {
+   "question": "When is my next visit?",
+   "needs": [
+    "Eye exam",
+    "Anticoagulation"
+   ]
+  },
+  {
+   "question": "Do I have any upcoming appointments?",
+   "needs": [
+    "Eye exam",
+    "Anticoagulation"
+   ]
+  },
+  {
+   "question": "Which appointments need follow-up?",
+   "needs": [
+    "Neurology"
+   ]
+  },
+  {
+   "question": "When do I see Dr. Patel?",
+   "needs": [
+    "Anticoagulation"
+   ]
+  },
+  {
+   "question": "What visits are scheduled?",
+   "needs": [
+    "Eye exam"
+   ]
+  },
+  {
+   "question": "When was my last dental appointment?",
+   "needs": [
+    "Dental"
+   ]
+  },
+  {
+   "question": "Are any reminders overdue?",
+   "needs": [
+    "INR"
+   ]
+  },
+  {
+   "question": "Is anything overdue?",
+   "needs": [
+    "INR"
+   ]
+  },
+  {
+   "question": "What is my next reminder?",
+   "needs": [
+    "Refill"
+   ]
+  },
+  {
+   "question": "What reminder is next?",
+   "needs": [
+    "Refill"
+   ]
+  },
+  {
+   "question": "What reminders are coming up?",
+   "needs": [
+    "Refill"
+   ]
+  },
+  {
+   "question": "What is due soon?",
+   "needs": [
+    "Refill"
+   ]
+  },
+  {
+   "question": "Did I forget anything?",
+   "needs": [
+    "INR"
+   ]
+  },
+  {
+   "question": "Which reminders are completed?",
+   "needs": [
+    "Flu shot"
+   ]
+  },
+  {
+   "question": "When was my flu shot?",
+   "needs": [
+    "Flu shot"
+   ]
+  },
+  {
+   "question": "What symptoms did I log?",
+   "needs": [
+    "Headache",
+    "Fainting"
+   ]
+  },
+  {
+   "question": "What is my latest symptom?",
+   "needs": [
+    "Fainting"
+   ]
+  },
+  {
+   "question": "How bad was my headache?",
+   "needs": [
+    "6"
+   ]
+  },
+  {
+   "question": "What conditions are recorded?",
+   "needs": [
+    "Asthma"
+   ]
+  },
+  {
+   "question": "What is my heart rate?",
+   "needs": [
+    "72",
+    "171"
+   ]
+  },
+  {
+   "question": "Any home readings?",
+   "needs": [
+    "171"
+   ]
+  },
+  {
+   "question": "What should I ask my doctor?",
+   "needs": [
+    "6.8 mmol/L",
+    "9.1 %",
+    "INR"
+   ]
+  },
+  {
+   "question": "Make a provider visit summary.",
+   "needs": [
+    "6.8 mmol/L"
+   ]
+  },
+  {
+   "question": "What changed recently in this profile?",
+   "needs": [
+    "6.8 mmol/L"
+   ]
+  },
+  {
+   "question": "Give me an overview",
+   "needs": [
+    "6.8 mmol/L",
+    "Penicillin"
+   ]
+  },
+  {
+   "question": "Is there anything urgent in my records?",
+   "needs": [
+    "6.8 mmol/L"
+   ]
+  },
+  {
+   "question": "What happened this month?",
+   "needs": [
+    "Fainting"
+   ]
+  },
+  {
+   "question": "REPORT general overview",
+   "needs": [
+    "6.8 mmol/L",
+    "9.1 %"
+   ]
+  },
+  {
+   "question": "REPORT medications",
+   "needs": [
+    "Warfarin"
+   ]
+  },
+  {
+   "question": "REPORT lab trends",
+   "needs": [
+    "6.8 mmol/L"
+   ]
+  }
+ ]
+}

@@ -10,7 +10,7 @@ from pathlib import Path
 import ai_config
 import services
 from ai_notices import EMERGENCY_NOTICE, JUDGEMENT_NOTICE, asks_for_judgement, needs_emergency_notice
-from ai_safety import KINDS, Checked, Gate, Record, normalize
+from ai_safety import KINDS, Checked, Gate, Record, normalize, same_name
 from models import LAB_FLAGS, is_source_flagged
 
 PRIVACY_NOTICE = "Answers come from a model running on this computer. Your records and questions are not sent anywhere."
@@ -61,7 +61,8 @@ PLURALS = {
 }
 MOST_LISTED = {"lab": 24, "medication": 20, "allergy": 20, "entry": 12, "appointment": 10, "reminder": 12, "reading": 24, "condition": 12}
 MOST_NOTE_CHARS = 200
-MOST_SOURCES_SHOWN = 8
+MOST_SHOWN = 20
+MOST_OF_A_KIND = 3
 ASKED_ABOUT = {
     "lab": r"labs?|results?|tests?|blood ?work|panels?|levels?",
     "medication": r"medications?|medicines?|meds?|drugs?|pills?|prescriptions?|dos(?:e|es|age)|taking",
@@ -73,8 +74,25 @@ ASKED_ABOUT = {
     "condition": r"conditions?|diagnos\w+",
 }
 ANY_KIND = "|".join(ASKED_ABOUT.values())
-STATES = {"overdue": r"overdue|late|missed", "upcoming": r"upcoming|coming up|scheduled", "next": r"next"}
-PAST = r"stop\w*|past|previous\w*|ended|old|used to|no longer"
+WHOLE_PICTURE = r"summar\w*|overview|report|ask|bring|everything"
+STATES = {
+    "critical": r"critical\w*",
+    "high": r"high|elevated",
+    "low": r"low",
+    "flagged": r"flag\w*|abnormal|out of range",
+    "overdue": r"overdue|late|forg\w+|miss\w*",
+    "missed": r"miss\w*",
+    "canceled": r"cancel\w*",
+    "completed": r"complet\w*|finish\w*|done",
+    "paused": r"paus\w*|on hold",
+    "stopped": r"stop\w*|quit",
+    "past": r"past|previous\w*|last|old|ended|used to|no longer|stop\w*",
+    "upcoming": r"upcoming|coming up|scheduled|soon|due",
+    "next": r"next",
+    "follow-up": r"follow[- ]up",
+}
+OVER_TIME = r"chang\w*|trends?|histor\w*|over time|progress\w*|compar\w*"
+ORDER = ("overdue", "next", "upcoming", "undated", "active", "latest")
 NOT_NAMES = frozenset(
     [
         "the",
@@ -116,8 +134,6 @@ NOT_NAMES = frozenset(
         "tell",
         "show",
         "list",
-        "summarize",
-        "summary",
         "recent",
         "latest",
         "last",
@@ -133,12 +149,10 @@ NOT_NAMES = frozenset(
         "health",
         "record",
         "records",
-        "report",
         "write",
         "short",
         "focus",
         "general",
-        "overview",
         "these",
         "this",
         "that",
@@ -160,6 +174,27 @@ NOT_NAMES = frozenset(
         "repeat",
         "review",
         "annual",
+        "day",
+        "days",
+        "daily",
+        "week",
+        "weekly",
+        "month",
+        "monthly",
+        "year",
+        "yearly",
+        "each",
+        "every",
+        "one",
+        "two",
+        "time",
+        "times",
+        "still",
+        "old",
+        "new",
+        "ever",
+        "see",
+        "get",
     ]
 )
 
@@ -201,7 +236,7 @@ def _day(written: object) -> tuple[str, tuple[tuple[str, str], ...]]:
 def _newest(rows: Sequence[dict], name: str, day: str) -> dict[str, str]:
     newest: dict[str, str] = {}
     for row in rows:
-        key = normalize(str(row[name])).lower()
+        key = same_name(str(row[name]))
         newest[key] = max(newest.get(key, ""), _day(row.get(day))[0])
     return newest
 
@@ -214,7 +249,7 @@ def _lab_records(rows: Sequence[dict]) -> Iterable[Record]:
         facts = _amounts(row["result_value"], row.get("unit")) if row.get("result_value") else []
         if flag in LAB_FLAGS and flag != "Unknown":
             facts.append(("flag", flag))
-        is_latest = bool(day) and day == newest[normalize(row["test_name"]).lower()]
+        is_latest = bool(day) and day == newest[same_name(row["test_name"])]
         yield Record(
             f"lab{row['id']}",
             "lab",
@@ -246,22 +281,25 @@ def _medication_records(rows: Iterable[dict]) -> Iterable[Record]:
 
 def _dated_records(kind: str, rows: Iterable[dict], column: str) -> Iterable[Record]:
     today = date.today().isoformat()
-    found_next = False
-    for row in rows:
-        day, undated = _day(row.get(column))
+    dated = [(row, *_day(row.get(column))) for row in rows]
+    is_open = {row["id"]: str(row.get("status") or "").lower() not in CLOSED for row, _, _ in dated}
+    first = min((day for row, day, _ in dated if is_open[row["id"]] and day >= today), default="")
+    for row, day, undated in dated:
         status = str(row.get("status") or "")
-        is_open = status.lower() not in CLOSED
-        marks = {"upcoming" if day >= today else "overdue"} if is_open and day else set()
-        if kind == "appointment":
-            marks.discard("overdue")
-            if marks and not found_next:
-                marks.add("next")
-                found_next = True
+        marks = set()
+        warning = "" if is_open[row["id"]] else f"recorded as {status}"
+        if is_open[row["id"]] and not day:
+            marks = {"undated"}
+            warning = "its date cannot be read" if undated else "it has no date"
+            warning += ", and it is marked Overdue" if status == "Overdue" else ""
+        elif is_open[row["id"]] and day >= today:
+            marks = {"upcoming", "next"} if day == first else {"upcoming"}
+        elif is_open[row["id"]] and kind == "appointment":
+            warning = "its date has passed and it is not marked as done"
+        elif is_open[row["id"]]:
+            marks = {"overdue"}
         shown_status = None if status in {"Upcoming", "Overdue"} else status
         facts = _facts(provider=row.get("provider"), location=row.get("location"), type=row.get("reminder_type"), status=shown_status)
-        warning = "" if is_open else f"recorded as {status}"
-        if kind == "appointment" and is_open and day and day < today:
-            warning = "its date has passed and it is not marked as done"
         yield Record(f"{kind}{row['id']}", kind, row["title"], (*facts, *undated), day, frozenset(marks), row.get("notes") or "", None, warning)
 
 
@@ -296,7 +334,7 @@ def _reading_records(rows: Sequence[dict]) -> Iterable[Record]:
             by_metric[row["metric_type"]].append(row)
     for metric, found in by_metric.items():
         for row in found:
-            yield _reading(f"reading{row['id']}", metric, row["value"], row.get("unit"), _day(row["timestamp"])[0], newest[normalize(metric).lower()])
+            yield _reading(f"reading{row['id']}", metric, row["value"], row.get("unit"), _day(row["timestamp"])[0], newest[same_name(metric)])
         values = [row["value"] for row in found if isinstance(row["value"], (int, float))]
         if len({row.get("unit") for row in found}) == 1 and len(values) == len(found):
             yield _reading(f"average{found[0]['id']}", f"Average {metric}", round(sum(values) / len(values), 2), found[0].get("unit"), "", "")
@@ -327,8 +365,8 @@ def records_of(person_id: int, db_path: Path | str | None = None) -> list[Record
                 f"entry{r['id']}",
                 "entry",
                 r["title"],
-                _facts(severity=r.get("severity"), part=r.get("body_part")),
-                r.get("entry_date") or "",
+                (*_facts(severity=r.get("severity"), part=r.get("body_part")), *_day(r.get("entry_date"))[1]),
+                _day(r.get("entry_date"))[0],
                 frozenset(),
                 r.get("note") or "",
             )
@@ -342,8 +380,8 @@ def records_of(person_id: int, db_path: Path | str | None = None) -> list[Record
                 f"condition{r['id']}",
                 "condition",
                 r["condition_name"],
-                _facts(source=r.get("source")),
-                r.get("noted_date") or "",
+                (*_facts(source=r.get("source")), *_day(r.get("noted_date"))[1]),
+                _day(r.get("noted_date"))[0],
                 frozenset(),
                 r.get("notes") or "",
             )
@@ -379,9 +417,12 @@ def _listed(records: Sequence[Record]) -> list[Record]:
 
 def _statement(record: Record) -> str:
     label = KIND_LABELS.get(record.kind, record.kind).capitalize()
-    facts = _shown_facts(record) | ({"date": record.day} if record.day else {}) | ({"overdue": "yes"} if "overdue" in record.marks else {})
-    details = "; ".join(f"{kind}: {_line(value)}" for kind, value in facts.items())
-    return f"{label}: {_line(record.name)}{f' ({details})' if details else ''}"
+    facts = _shown_facts(record) | ({"date": record.day} if record.day else {})
+    details = [f"{kind}: {_line(value)}" for kind, value in facts.items()]
+    details += ["overdue"] if "overdue" in record.marks else []
+    is_said = any(value.lower() in record.warning.lower() for kind, value in facts.items() if kind in {"flag", "status"})
+    details += [record.warning] if record.warning and not is_said else []
+    return f"{label}: {_line(record.name)}{f' ({"; ".join(details)})' if details else ''}"
 
 
 def _line(text: str) -> str:
@@ -389,40 +430,94 @@ def _line(text: str) -> str:
     return text if len(text) <= MOST_NOTE_CHARS else f"{text[:MOST_NOTE_CHARS]}..."
 
 
-def _wanted(records: Sequence[Record], question: str) -> tuple[list[Record], str]:
+def _is_flagged(record: Record) -> bool:
+    return record.warning.startswith("the source")
+
+
+def _states_of(record: Record) -> set[str]:
+    said = " ".join([record.warning, *(value for kind, value in record.facts if kind in {"flag", "status", "value"})]).lower()
+    states = {state for state in STATES if re.search(rf"\b{state}\b", said)} | record.marks
+    is_over = record.day < date.today().isoformat() if record.day else False
+    if _is_flagged(record) or "abnormal" in said:
+        states.add("flagged")
+    if (record.kind == "medication" and "active" not in record.marks) or (record.kind in {"appointment", "entry"} and is_over):
+        states.add("past")
+    return states
+
+
+def _asked_kinds(question: str) -> list[str]:
     asked = normalize(question).lower()
     kinds = [kind for kind in KINDS if re.search(rf"\b(?:{ASKED_ABOUT[kind]})\b", asked)]
-    words = {word for word in re.findall(r"[a-z0-9]+", re.sub(rf"\b(?:{ANY_KIND})\b", " ", asked)) if len(word) > 2} - NOT_NAMES
+    return [] if kinds in ([], ["appointment"]) and re.search(rf"\b(?:{WHOLE_PICTURE})\b", asked) else kinds
+
+
+def _urgency(record: Record) -> tuple[bool, int, bool]:
+    place = min((ORDER.index(mark) for mark in record.marks if mark in ORDER), default=len(ORDER))
+    return not (_is_flagged(record) and "latest" in record.marks), place, not _is_flagged(record)
+
+
+def _by_urgency(records: Iterable[Record]) -> list[Record]:
+    newest_first = sorted(records, key=lambda record: record.day, reverse=True)
+    return sorted(newest_first, key=_urgency)
+
+
+def _named(records: Sequence[Record], asked: str) -> list[Record]:
+    words = set(re.findall(r"[a-z0-9]+", re.sub(rf"\b(?:{ANY_KIND}|{'|'.join(STATES.values())})\b", " ", asked))) - NOT_NAMES
+    words = {word for word in words if len(word) > 2}
+    names = {same_name(name) for name in re.findall(r"[a-z0-9-]+", asked)}
+    found = []
+    for record in records:
+        about = " ".join([record.name, *(value for kind, value in record.facts if kind in {"reason", "provider", "location", "reaction", "part"})]).lower()
+        own = set(re.findall(r"[a-z0-9]+", about))
+        if words & own or any(word.rstrip("s") in own for word in words) or same_name(record.name) in names:
+            found.append(record)
+    return found
+
+
+def _wanted(records: Sequence[Record], question: str) -> tuple[list[Record], str]:
+    asked = normalize(question).lower()
+    kinds = _asked_kinds(question)
     pool = [record for record in records if record.kind in kinds] if kinds else list(records)
-    named = [record for record in pool if words & set(re.findall(r"[a-z0-9]+", record.name.lower()))]
-    if named:
-        return named, ""
-    states = [state for state, pattern in STATES.items() if re.search(rf"\b(?:{pattern})\b", asked)]
-    if kinds and set(kinds) <= {"reminder", "appointment"} and states:
-        return [r for r in pool if set(states) & r.marks], " or ".join(states)
-    if kinds == ["medication"] and re.search(rf"\b(?:{PAST})\b", asked):
-        return [record for record in pool if "active" not in record.marks], "stopped"
+    if named := _named(pool, asked):
+        return _by_urgency(named), ""
+    states = {state for state, pattern in STATES.items() if re.search(rf"\b(?:{pattern})\b", asked)}
+    if matched := [record for record in pool if states & _states_of(record)]:
+        return _by_urgency(matched), ""
+    if kinds == ["reminder"] and states == {"overdue"} and not any("undated" in record.marks for record in pool):
+        return [], "No overdue reminders are recorded here."
+    lead = "Nothing here matched that exactly. This is what the records hold." if states and pool else ""
+    if kinds and re.search(rf"\b(?:{OVER_TIME})\b", asked):
+        return _by_urgency(pool), lead
     if kinds:
-        current = [record for record in pool if record.marks or record.kind in {"allergy", "condition"}]
-        return current or pool, ""
-    return [r for r in records if r.marks & {"active", "next", "overdue"} or (r.warning.startswith("the source") and "latest" in r.marks)] or pool, ""
+        current = [record for record in pool if record.marks or _is_flagged(record) or record.kind in {"allergy", "condition"}]
+        return _by_urgency(current or pool), lead
+    chosen = []
+    for kind in KINDS:
+        own = _by_urgency(record for record in pool if record.kind == kind and not record.id.startswith("average"))
+        chosen += [
+            record
+            for index, record in enumerate(own)
+            if index < MOST_OF_A_KIND or "overdue" in record.marks or (_is_flagged(record) and "latest" in record.marks)
+        ]
+    return _by_urgency(chosen), lead
 
 
 def _from_records(gate: Gate) -> tuple[list[Checked], str]:
-    wanted, state = _wanted(gate.records, gate.question)
+    wanted, lead = _wanted(gate.records, gate.question)
     if not wanted:
-        kinds = [plural for kind, plural in PLURALS.items() if re.search(rf"\b(?:{ASKED_ABOUT[kind]})\b", normalize(gate.question).lower())]
-        return [], f"No {f'{state} ' if state else ''}{' or '.join(kinds) or 'records'} are recorded here."
-    return [Checked(_statement(record), (record.id,)) for record in wanted[:MOST_SOURCES_SHOWN]], ""
+        return [], lead or f"No {' or '.join(PLURALS[kind] for kind in _asked_kinds(gate.question)) or 'records'} are recorded here."
+    return [Checked(_statement(record), (record.id,)) for record in wanted[:MOST_SHOWN]], lead
 
 
 def _coverage(gate: Gate, used: set[str]) -> str:
     parts = []
+    asked = _asked_kinds(gate.question)
     for kind, plural in PLURALS.items():
         own = {record.id for record in gate.of(kind) if not record.id.startswith("average")}
         shown = len(used & own)
-        if 0 < shown < len(own):
-            parts.append(f"{shown} of {len(own)} {plural}")
+        if shown < len(own) and (shown or kind in asked or not asked):
+            flagged = {same_name(record.name) for record in gate.of(kind) if _is_flagged(record) and record.id not in used}
+            parts.append(f"{shown} of {len(own)} {plural}" + (f" (not shown, and flagged by the source: {', '.join(sorted(flagged))})" if flagged else ""))
     return f"_This answer uses {', '.join(parts)}._" if parts else ""
 
 
@@ -438,10 +533,10 @@ def _notices(question: str) -> list[str]:
 
 def check_reply(gate: Gate, reply: str | None, problem: str | None = None) -> Answer:
     review = gate.review(reply or "")
-    kept, nothing = (list(review.kept), "") if review.kept else _from_records(gate)
+    kept, lead = (list(review.kept), "") if review.kept else _from_records(gate)
     used = {record_id for checked in kept for record_id in checked.ids}
     body = "\n".join(f"- {checked.text}" for checked in kept) if len(kept) > 1 else "".join(checked.text for checked in kept)
-    text = "\n\n".join(part for part in (*_notices(gate.question), body or nothing, _coverage(gate, used)) if part)
+    text = "\n\n".join(part for part in (*_notices(gate.question), lead, body, _coverage(gate, used) if kept else "") if part)
     sources = [source for record in gate.records if record.id in used and (source := _source(record))]
     return Answer(text, "model" if review.kept else "app", len(review.refused), tuple(sources), problem)
 

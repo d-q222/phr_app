@@ -223,7 +223,7 @@ was never recorded. A source flag or a stopped medicine that a sentence leaves o
 If nothing the model wrote can be proved, the app writes the answer itself. A question that sounds like an
 emergency gets the emergency line first, and a question only a clinician can answer says so first.
 
-Three rounds of deliberate attacks were run against it while it was built. Every sentence that got through is now a
+Four rounds of deliberate attacks were run against it while it was built. Every sentence that got through is now a
 test. It still reads language, so it lowers risk and is not a guarantee, and it only covers English.
 
 ## Limits
