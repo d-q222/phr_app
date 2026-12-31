@@ -231,15 +231,15 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/body-parts": {
+    "/api/people/{person_id}/body-map": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /** Body Parts */
-        get: operations["body_parts_api_body_parts_get"];
+        /** Body Map */
+        get: operations["body_map_api_people__person_id__body_map_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -566,12 +566,21 @@ export interface components {
         };
         /** BodyPart */
         BodyPart: {
-            /** Id */
-            id: string;
+            /**
+             * Id
+             * @enum {string}
+             */
+            id: "heart" | "lungs" | "brain" | "liver" | "kidneys" | "stomach_intestines" | "bones" | "muscles" | "skin" | "thyroid" | "pancreas" | "lymph_nodes" | "reproductive_organs" | "general_body";
             /** Name */
             name: string;
             /** Systems */
             systems: string[];
+            /** Records */
+            records: number;
+            /** Latest Date */
+            latest_date: string | null;
+            /** Flagged */
+            flagged: ("now" | "earlier") | null;
         };
         /** BodyRecord */
         BodyRecord: {
@@ -1616,11 +1625,13 @@ export interface operations {
             };
         };
     };
-    body_parts_api_body_parts_get: {
+    body_map_api_people__person_id__body_map_get: {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                person_id: number;
+            };
             cookie?: never;
         };
         requestBody?: never;
@@ -1632,6 +1643,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["BodyPart"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

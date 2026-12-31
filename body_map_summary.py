@@ -77,11 +77,10 @@ def _flag(record: NormalizedBodyRecord) -> tuple[Literal["abnormal", "normal"] |
     return None, None
 
 
-def _flag_reason(records: Sequence[NormalizedBodyRecord], timing: str) -> str:
+def _flag_reason(records: Sequence[NormalizedBodyRecord]) -> str:
     if len(records) == 1:
-        label = _flag(records[0])[1]
-        return f"1 {timing} record is source-flagged {label}."
-    return f"{len(records)} {timing} records have recognized source flags."
+        return f"1 newest result is flagged {_flag(records[0])[1]} by the lab."
+    return f"{len(records)} newest results are flagged by the lab."
 
 
 def summarize_body_part_health(
@@ -139,10 +138,10 @@ def summarize_body_part_health(
 
     if not source_records:
         status: StatusLabel = "No data"
-        reasons = ["No relevant records are available."]
+        reasons = ["Nothing is recorded for this part of the body."]
     elif summary_drivers and all(record.mapping_confidence == "low" for record in summary_drivers):
         status = "Mapping uncertain"
-        reasons = ["All latest or date-unknown relevant records have low-confidence mappings."]
+        reasons = ["The newest records are only loosely linked to this part of the body."]
     elif current_flagged_records or unknown_flagged:
         status = "Needs review"
         reasons = []
@@ -151,22 +150,22 @@ def summarize_body_part_health(
         reasons = []
     elif usable_flags:
         status = "No flagged items"
-        reasons = ["Usable source flags were found; none use a recognized abnormal flag."]
+        reasons = ["No result here is flagged by the lab."]
     else:
         status = "Data available"
-        reasons = ["Records are available, but no usable source flags were found."]
+        reasons = ["None of these records carries a flag from a lab."]
 
     if current_flagged_records:
-        reasons.append(_flag_reason(current_flagged_records, "latest relevant"))
+        reasons.append(_flag_reason(current_flagged_records))
     if historical_flagged_records:
         count = len(historical_flagged_records)
-        reasons.append(f"{count} historical flagged record{' was' if count == 1 else 's were'} found.")
+        reasons.append(f"{count} earlier result{' was' if count == 1 else 's were'} flagged.")
     if unknown_flagged:
         count = len(unknown_flagged)
-        reasons.append(f"{count} source-flagged record{' has' if count == 1 else 's have'} unknown chronology.")
+        reasons.append(f"{count} flagged result{' has' if count == 1 else 's have'} no readable date.")
     if uncertain_mapping_records and status != "Mapping uncertain":
         count = len(uncertain_mapping_records)
-        reasons.append(f"{count} record{' has a' if count == 1 else 's have'} low-confidence mapping{'s' if count != 1 else ''}.")
+        reasons.append(f"{count} record{' is' if count == 1 else 's are'} only loosely linked to this part of the body.")
 
     return BodyPartHealthSummary(
         status_label=status,

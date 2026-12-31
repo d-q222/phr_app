@@ -27,7 +27,7 @@ a folder to take to the next visit, charts, and a one-page emergency card.
 - Charts of labs and home readings. Color and shape show the flag the lab gave. The app never grades a number.
 - Tracked conditions with the records commonly kept for them, attributed to whoever reported them. They are
   never detected from records, and the app never claims that one is current.
-- A body map that gathers records by body part, keeping older flagged results in view beside newer ones.
+- A body map that shows where the records are, and keeps older flagged results in view beside newer ones.
 - A provider summary and an emergency snapshot to print or download.
 - Bright colors, or dark ones if you choose them at the foot of a page. Every page fits a phone.
 - Imports from CSV, FHIR R4 and R5 bundles and JSON backups, and exports to FHIR and JSON.

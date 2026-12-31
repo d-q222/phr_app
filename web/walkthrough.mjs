@@ -201,6 +201,24 @@ const steps = {
       check(seen.size === choices.length, `two choices gave ${person.name} the same report`);
     }
   },
+  "the body map says where the records are and keeps your place": async () => {
+    await page.setViewportSize(PHONE);
+    await visit(alex.id, "body-map");
+    const row = page.locator(".body-parts button").first();
+    const [name, count] = [await row.locator("strong").innerText(), parseInt(await row.locator("span").innerText())];
+    await page.locator(`.body-figure [aria-label^="${name}, ${count} record"]`).click();
+    await page.getByRole("heading", { level: 2, name }).waitFor();
+    await settled();
+    const counted = await page.locator(".counts dd").first().innerText();
+    check(Number(counted) === count, `${name} has ${counted} records, but the list said ${count}`);
+    const top = await page.getByRole("button", { name: "All body parts" }).evaluate((element) => element.getBoundingClientRect().top);
+    check(top >= 0 && top < PHONE.height, `the records open ${Math.round(top)}px down, off the screen`);
+    await button("All body parts").click();
+    await row.click();
+    await button("All body parts").press("Enter");
+    check((await page.evaluate(() => document.activeElement.innerText)).startsWith(name), "going back lost your place in the list");
+    await page.setViewportSize(WINDOW);
+  },
   "wide tables stay tables on a computer": async () => {
     for (const id of ["medications", "lab_results", "reminders", "health_entries", "appointments", "wearable_records"]) {
       await visit(alex.id, id);

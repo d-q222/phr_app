@@ -85,7 +85,13 @@ test("conditions that fail to load never read as none", async () => {
   expect(await screen.findByText(/Records for tracked conditions could not be loaded. This does not mean there are none/)).toBeInTheDocument();
 });
 
-const PARTS = { "GET /api/body-parts": [{ id: "heart", name: "Heart", systems: ["Cardiovascular"] }, { id: "liver", name: "Liver", systems: ["Digestive"] }] };
+const PARTS = {
+  "GET /api/people/1/body-map": [
+    { id: "liver", name: "Liver", systems: ["Digestive"], records: 0, latest_date: null, flagged: null },
+    { id: "lungs", name: "Lungs", systems: ["Respiratory"], records: 9, latest_date: "2026-01-01", flagged: "earlier" },
+    { id: "heart", name: "Heart", systems: ["Cardiovascular"], records: 2, latest_date: "2026-03-01", flagged: "now" },
+  ],
+};
 const record = (id: number, date: string, flagged: string | null) => ({
   source_table: "lab_results",
   record_id: id,
@@ -108,7 +114,12 @@ test("the body map works from the keyboard and says which flags are earlier", as
     "GET /api/people/1/body-map/liver": { status: "No data", reason: "No relevant records are available.", latest_date: null, records: [] },
   });
   openApp("#/1/body-map");
-  const heart = await screen.findByRole("button", { name: "Heart" });
+  const heart = await screen.findByRole("button", { name: "Heart, 2 records, flagged by the lab now" });
+  expect(screen.getAllByRole("listitem").filter((item) => item.closest(".body-parts")).map((item) => item.textContent)).toEqual([
+    "Heart2 records, newest March 1Flagged by the lab now",
+    "Lungs9 records, newest January 1Flagged earlier",
+  ]);
+  expect(screen.getByText("Nothing recorded for: Liver.")).toBeInTheDocument();
   heart.focus();
   await userEvent.keyboard("{Enter}");
   expect(heart).toHaveAttribute("aria-pressed", "true");
@@ -117,16 +128,17 @@ test("the body map works from the keyboard and says which flags are earlier", as
   const labs = within(screen.getByRole("heading", { name: "Labs" }).closest("section")!);
   expect(labs.getByText("Flagged in the latest result")).toBeInTheDocument();
   expect(labs.getByText("Flagged earlier")).toBeInTheDocument();
-  screen.getByRole("button", { name: "Liver" }).focus();
+  screen.getByRole("button", { name: "Liver, nothing recorded" }).focus();
   await userEvent.keyboard(" ");
   expect(await screen.findByText(/No records found for this body area/)).toBeInTheDocument();
-  expect(screen.getByLabelText("Body part")).toHaveValue("liver");
+  await userEvent.click(screen.getByRole("button", { name: "All body parts" }));
+  expect(screen.getByRole("heading", { name: "Where the records are" })).toBeInTheDocument();
 });
 
 test("a body area that fails to load never reads as none", async () => {
   fakeApi({ ...PARTS, "GET /api/people/1/body-map/heart": refusal(503, "Busy.") });
   openApp("#/1/body-map");
-  await userEvent.selectOptions(await screen.findByLabelText("Body part"), "heart");
+  await userEvent.click(await screen.findByRole("button", { name: /^Heart2/ }));
   expect(await screen.findByRole("alert")).toHaveTextContent("Records for Heart could not be loaded. This does not mean there are none.");
   expect(screen.queryByText(/No records found/)).toBeNull();
 });

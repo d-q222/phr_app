@@ -87,6 +87,7 @@ footer { max-width: 74rem; margin-inline: auto; padding: 0 2.25rem 2rem; color: 
 footer p { max-width: 44rem; }
 footer button { margin-top: 0.75rem; }
 .back { display: inline-flex; gap: 0.25rem; align-items: center; min-height: 2.25rem; margin-bottom: 0.5rem; color: var(--quiet); }
+button.back.link { display: inline-flex; min-height: 2.25rem; }
 .back .icon { width: 1.125rem; height: 1.125rem; }
 
 .page-title { display: flex; gap: 1.25rem; align-items: center; margin-bottom: 2rem; }

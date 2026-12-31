@@ -1005,21 +1005,44 @@
         }
       }
     },
-    "/api/body-parts": {
+    "/api/people/{person_id}/body-map": {
       "get": {
-        "summary": "Body Parts",
-        "operationId": "body_parts_api_body_parts_get",
+        "summary": "Body Map",
+        "operationId": "body_map_api_people__person_id__body_map_get",
+        "parameters": [
+          {
+            "name": "person_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "maximum": 2147483647,
+              "minimum": 1,
+              "title": "Person Id"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "Successful Response",
             "content": {
               "application/json": {
                 "schema": {
+                  "type": "array",
                   "items": {
                     "$ref": "#/components/schemas/BodyPart"
                   },
-                  "type": "array",
-                  "title": "Response Body Parts Api Body Parts Get"
+                  "title": "Response Body Map Api People  Person Id  Body Map Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
                 }
               }
             }
@@ -1945,6 +1968,22 @@
         "properties": {
           "id": {
             "type": "string",
+            "enum": [
+              "heart",
+              "lungs",
+              "brain",
+              "liver",
+              "kidneys",
+              "stomach_intestines",
+              "bones",
+              "muscles",
+              "skin",
+              "thyroid",
+              "pancreas",
+              "lymph_nodes",
+              "reproductive_organs",
+              "general_body"
+            ],
             "title": "Id"
           },
           "name": {
@@ -1957,13 +1996,46 @@
             },
             "type": "array",
             "title": "Systems"
+          },
+          "records": {
+            "type": "integer",
+            "title": "Records"
+          },
+          "latest_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latest Date"
+          },
+          "flagged": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "now",
+                  "earlier"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Flagged"
           }
         },
         "type": "object",
         "required": [
           "id",
           "name",
-          "systems"
+          "systems",
+          "records",
+          "latest_date",
+          "flagged"
         ],
         "title": "BodyPart"
       },

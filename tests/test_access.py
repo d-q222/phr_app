@@ -271,7 +271,6 @@ OPEN_WITHOUT_A_PROFILE = {
     "unlock_person",
     "lock_person",
     "list_record_types",
-    "body_parts",
     "ai_settings",
     "export_backup",
     "export_fhir",
