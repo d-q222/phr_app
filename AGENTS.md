@@ -2,8 +2,8 @@
 
 ## 1. Product boundary
 
-This repository is a local-first personal health record prototype: a React client, a FastAPI server, an
-Electron window, and SQLite.
+This repository is a local-first personal health record prototype: a React client, a FastAPI server
+and SQLite, opened in the browser.
 It organizes family health information; it is not a production health platform, medical device,
 diagnostic system, emergency service, or HIPAA-ready deployment.
 
@@ -18,7 +18,7 @@ Before changing code, read:
    `docs/CODEBASE_SWEEP.md` is superseded for architecture -- read it only for the `Open P1`
    tracker and the historical audit record.
 3. The directly affected source files and tests.
-4. `docs/body_map_prd.md` only for body-map work; its Streamlit instructions are out of date.
+4. `docs/body_map_prd.md` only for body-map work; what it says about Streamlit is out of date.
 5. `docs/body_map_implementation_notes.md` only when continuing body-map implementation.
 
 Do not load the entire body-map PRD for unrelated tasks. Do not repeatedly rescan the whole
@@ -30,13 +30,13 @@ Keep responsibilities separated:
 
 - `web/`: the React client. `src/pages` holds one file per page; `RecordPage.tsx` draws every kind of
   record from what the API describes. `src/charts` holds chart calculations apart from their drawing.
-- `desktop/`: the Electron window, its launch token, and the script that builds a Mac app.
+- `start.command`, `backend/local.py`: install, build and open the app for one browser.
 - `backend/main.py`: the app factory, request guards, and people, passwords and locks.
 - `backend/access.py`: who may open which profile. Every person-scoped route takes `OpenPerson`.
 - `backend/records.py`: `RECORD_TYPES`, the one description of each kind of record and its form.
 - `backend/reports.py`, `backend/transfer.py`: reports and AI; files in and out.
 - `backend/models.py`, `backend/upgrade.py`, `backend/migrations/`: the schema and safe upgrades.
-- `backend/desktop.py`: the server for one desktop window. `backend/demo.py`: the public demo's data.
+- `backend/demo.py`: the public demo's data.
 - `db.py`: connections, allowlisted CRUD, transactions, and the storage-level profile lock.
 - `services.py`: profile-scoped business queries, summaries, filtering, and application services.
 - `validation.py`: input normalization and validation before persistence.
@@ -44,10 +44,11 @@ Keep responsibilities separated:
 - `security.py`: profile-password hashing.
 - `imports_exports.py`: CSV and JSON backup import/export orchestration.
 - `fhir.py`: local-record/FHIR conversion and validation boundaries.
-- `insights.py`: rule-based and AI-assisted health insight generation with safety constraints.
-- `ai_chat.py`: selected-profile AI chat context, provider calls, and errors.
-- `ai_safety.py`: deterministic check of AI text against the records, before anyone sees it.
-- `ai_config.py`: AI provider configuration, model candidates, token/context limits, and secrets.
+- `insights.py`: the rule-based report.
+- `ai_chat.py`: turns one profile's records into facts, asks the model, and writes the answer itself when needed.
+- `ai_safety.py`: shows an AI sentence only when its whole shape and every fact in it can be checked.
+- `ai_notices.py`: questions that need the emergency line, or that only a clinician can answer.
+- `ai_config.py`: the local model. The only file that may open a connection, and only to this computer.
 - `body_map_config.py`, `body_map_services.py`, `body_map_summary.py`: body parts and mappings, their
   records, and conservative current/historical status.
 - `condition_config.py`, `condition_services.py`: which records are commonly kept for a condition.
@@ -80,12 +81,11 @@ services, never in a route or a React component.
 
 ### Secrets and external services
 
-- Never read or print `.streamlit/secrets.toml` (an older setup may have left one), API keys, tokens, Keychain values, or secret-bearing
-  environment variables.
+- Never read or print API keys, tokens, Keychain values, or secret-bearing environment variables.
 - Do not commit secrets, local databases, exported backups, or real health data.
-- Do not make real AI-provider calls in tests. Mock `urllib`/provider boundaries.
-- Preserve explicit user acknowledgement before selected health context is sent to an AI provider.
-- Send only the minimum selected-profile context required for the requested operation.
+- No online AI provider, key or paid service. The model runs on this computer.
+- Tests never call a model. Replace `ai_config.complete` or the opener.
+- Give the model only the selected profile's records.
 
 ## 5. Medical-safety invariants
 
@@ -97,20 +97,10 @@ services, never in a route or a React component.
 - Preserve historical source-flagged records; do not hide them because a newer record is unflagged.
 - Current status may prefer the latest record, but historical context must remain visible.
 - Retain the existing medical disclaimer and urgent-care escalation behavior.
-- Any new AI output path must pass provider text through `ai_safety.review_reply` before display and
-  must have a rule-based or safe failure mode, as `insights.py` and `ai_chat.py` do.
+- New AI text must pass `ai_safety.Gate` before display and have an answer written by the app as its fallback.
+  To let the model say something new, add its shape to `_grammar_of`, and a test for the false sentence that shape
+  could now allow.
 
-### Open P1 safety work
-
-Temporary tracker: delete each item after its fix and regression tests pass; delete this subsection
-when no items remain.
-
-Do not lose these known gaps when planning related changes:
-
-- `ai_safety.py` checks free prose, and free prose can always be reworded: an independent review kept
-  finding unsafe sentences built only from harmless words. Known attacks are regression tests, but the
-  gap closes only when the provider returns structured choices (record ids, question kinds) that this
-  app turns into sentences itself. Do not describe the check as a guarantee.
 ## 6. Work process
 
 For any non-trivial task:
@@ -215,11 +205,12 @@ Delegation limits:
 - Follow existing plain-function/module style; do not introduce classes or frameworks without a clear
   need.
 - Add type hints to new public/service functions where practical.
-- Add short docstrings to important service functions, especially body-map functions. State inputs,
-  outputs, touched record types/tables, and assumptions.
+- Write no comments and no docstrings. A name, a type or a test says it, or `docs/` does. The build fails on them.
+- Do it the best way now. The build fails on notes to do it later.
+- Turn every mistake that got through into the cheapest check that would have caught it.
 - Keep pure transformation and summary logic separate from rendering.
 - TypeScript stays strict. API types come from `npm run --prefix web api:types`; never write them by hand.
-- Keep provider/network calls behind narrow functions that can be mocked.
+- Only `ai_config.py` opens a connection.
 - Validate at import/UI boundaries before persistence.
 - Preserve stable ordering and explicit tie-breakers for “latest” calculations.
 - Prefer clear code over compressed clever code.
@@ -254,7 +245,7 @@ Requirements:
 - Test selected-profile isolation and a second profile for any profile-scoped feature.
 - Test locked-profile behavior for exports, settings, or AI-context changes.
 - Test malformed, missing, duplicate, and unknown data where relevant.
-- Mock all AI/network calls and avoid real sleeping in retry tests.
+- Never call a model or the network.
 - For schema changes, test new database initialization and compatibility with an existing database.
 - Do not weaken existing assertions to make a change pass.
 
@@ -277,7 +268,7 @@ Mandatory rules:
 - Keep old flagged records visible and separate current from historical context.
 - Treat the SVG as replaceable.
 - Update `docs/body_map_implementation_notes.md` after each completed part.
-- Do not create `part1.py`, `part2.py`, or other process-named source files.
+- Do not name source files after the steps of a plan.
 
 ## 12. Documentation and completion report
 

@@ -1,7 +1,8 @@
-.streamlit/secrets.toml
+.streamlit/
 __pycache__/
 .pytest_cache/
 data/
+*.db
 .venv/
 .DS_Store
 .Rhistory
@@ -11,4 +12,3 @@ node_modules/
 web/dist/
 .vercel/
 .env*
-desktop/build/

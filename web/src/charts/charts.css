@@ -30,7 +30,6 @@
 .counts dd { font-size: 1.25rem; font-weight: 700; }
 .conditions-records { margin-top: 3rem; }
 
-/* Body map */
 .body-map { display: grid; grid-template-columns: minmax(0, 20rem) minmax(0, 1fr); gap: 1.5rem; align-items: start; }
 .body-figure { display: block; width: 100%; height: auto; max-height: 70vh; }
 .body-figure .body { fill: #dce9e5; stroke: #78928a; stroke-width: 3; }

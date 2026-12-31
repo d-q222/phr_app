@@ -1,13 +1,3 @@
-"""Bring a user's database file up to the current schema without risking what is in it.
-
-There is no operator on a user's machine, so nothing is trusted to go right:
-
-1. take the file's write lock, so a second copy of the app waits and then finds the work done;
-2. back the file up, in ``backups/`` beside it;
-3. convert it and check that every record reads exactly as it did in the backup;
-4. commit. All of it is one SQLite transaction, so a failure, a crash or a full disk undoes it.
-"""
-
 from __future__ import annotations
 
 import shutil
@@ -31,7 +21,7 @@ MIGRATIONS = Path(__file__).resolve().parent / "migrations"
 
 
 class UpgradeError(RuntimeError):
-    """The file could not be upgraded. It has not been changed."""
+    pass
 
 
 def _config(connection: Connection | None = None) -> Config:
@@ -44,7 +34,7 @@ def _config(connection: Connection | None = None) -> Config:
 @lru_cache(maxsize=1)
 def _revisions() -> tuple[str, frozenset[str]]:
     script = ScriptDirectory.from_config(_config())
-    return script.get_current_head(), frozenset(revision.revision for revision in script.walk_revisions())
+    return str(script.get_current_head()), frozenset(revision.revision for revision in script.walk_revisions())
 
 
 def is_current(connection: Connection) -> bool:
@@ -54,7 +44,6 @@ def is_current(connection: Connection) -> bool:
 
 
 def create_missing_tables(connection: Connection) -> None:
-    """Create whatever the current schema has and this database lacks; mark a new one as current."""
     Base.metadata.create_all(connection)
     context = MigrationContext.configure(connection)
     if context.get_current_revision() is None:
@@ -66,22 +55,18 @@ def _tables(connection: sqlite3.Connection) -> set[str]:
 
 
 def _records(connection: sqlite3.Connection) -> dict[str, dict[int, dict]]:
-    """Every record as its source wrote it. A blank and a missing value read the same."""
     records = {}
     for table in _tables(connection) & set(Base.metadata.tables):
         cursor = connection.execute(f'SELECT * FROM "{table}"')
         names = [column[0] for column in cursor.description]
         rows = (typed_values.as_written(dict(zip(names, row, strict=True))) for row in cursor)
-        records[table] = {
-            row["id"]: {key: value for key, value in row.items() if value is not None and str(value).strip()} for row in rows
-        }
+        records[table] = {row["id"]: {key: value for key, value in row.items() if value is not None and str(value).strip()} for row in rows}
     return records
 
 
 def _back_up(path: Path, head: str) -> Path:
-    """Copy the file through SQLite, and give the copy its name only once it is known to be whole."""
     folder = path.parent / "backups"
-    folder.mkdir(exist_ok=True)
+    folder.mkdir(mode=0o700, exist_ok=True)
     stem = f"{path.stem}-{datetime.now():%Y%m%d-%H%M%S}-before-{head}"
     partial = folder / f"{path.stem}.partial"
     partial.unlink(missing_ok=True)
@@ -122,7 +107,6 @@ def _is_busy(error: Exception) -> bool:
 
 
 def upgrade_file(path: Path, busy_timeout_ms: int) -> Path | None:
-    """Upgrade one SQLite file if it needs it, and return where its backup was written."""
     path = path.resolve()
     if not path.exists() or path.stat().st_size == 0:
         return None
@@ -132,14 +116,11 @@ def upgrade_file(path: Path, busy_timeout_ms: int) -> Path | None:
     def connect() -> sqlite3.Connection:
         connection = sqlite3.connect(path, timeout=busy_timeout_ms / 1_000, isolation_level=None)
         connection.text_factory = typed_values.readable
-        # Write to the file only at commit. Otherwise a big file waits out the timeout again for every
-        # page it spills while something else is reading, and nobody can open the app meanwhile.
         connection.execute("PRAGMA cache_spill = OFF")
         return connection
 
     with create_engine("sqlite://", creator=connect, poolclass=NullPool).connect() as connection:
         try:
-            # First the lock, then the version: another copy of the app may just have upgraded it.
             connection.exec_driver_sql("BEGIN IMMEDIATE")
             if not inspect(connection).get_table_names():
                 return None
@@ -154,14 +135,13 @@ def upgrade_file(path: Path, busy_timeout_ms: int) -> Path | None:
             connection.commit()
             return backup
         except Exception as error:
-            connection.connection.driver_connection.rollback()  # after a failed commit, SQLAlchemy's own does nothing
+            connection.connection.rollback()
             if backup and Path(f"{path}-journal").exists():
-                # A full disk can stop SQLite undoing its work until the file is next opened.
                 raise UpgradeError(
                     f"The upgrade could not finish, perhaps because the disk is full. Make room and open the app again. A full copy is in {backup}."
                 ) from error
             if backup:
-                backup.unlink(missing_ok=True)  # the file itself is still as it was
+                backup.unlink(missing_ok=True)
             if isinstance(error, UpgradeError) or _is_busy(error):
                 raise
             raise UpgradeError("The database could not be upgraded. The file was not changed.") from error

@@ -1,7 +1,6 @@
-"""Read-only views over one profile's records: dashboard, summaries, conditions, body map and insights."""
-
 from __future__ import annotations
 
+from dataclasses import asdict
 from datetime import date
 from typing import Annotated, Literal
 
@@ -15,6 +14,7 @@ import ai_config
 import insights
 import services
 import validation
+from ai_safety import Record as CheckedRecord
 from backend.access import DbPath, OpenPerson
 from backend.records import Record, refuse
 from body_map_config import BODY_PARTS, BODY_SYSTEMS, BodyPartId
@@ -60,7 +60,7 @@ def dashboard(person: OpenPerson, db_path: DbPath) -> Dashboard:
 
 
 @router.get(ONE + "/provider-summary", response_class=PlainTextResponse)
-def provider_summary(  # noqa: PLR0913
+def provider_summary(
     person: OpenPerson,
     db_path: DbPath,
     dates: Annotated[DateRange, Depends()],
@@ -77,9 +77,6 @@ def emergency_snapshot(person: OpenPerson, db_path: DbPath) -> str:
 
 
 class ConditionRecords(BaseModel):
-    """A tracked condition and the records commonly kept for it. ``mapped`` is false when this app
-    knows no such records, which is different from knowing them and finding none."""
-
     name: str
     mapped: bool
     headline_table: str | None = None
@@ -123,7 +120,6 @@ class BodyRecord(BaseModel):
     reference_range: str | None
     note: str | None
     relevance: str
-    # A flag stays visible after a newer result replaces it, and says which of the two it is.
     flagged: Literal["current", "historical"] | None
 
 
@@ -137,8 +133,7 @@ class BodyArea(BaseModel):
 @router.get("/body-parts")
 def body_parts() -> list[BodyPart]:
     return [
-        BodyPart(id=part.id, name=part.display_name, systems=[BODY_SYSTEMS[item].display_name for item in part.primary_systems])
-        for part in BODY_PARTS.values()
+        BodyPart(id=part.id, name=part.display_name, systems=[BODY_SYSTEMS[item].display_name for item in part.primary_systems]) for part in BODY_PARTS.values()
     ]
 
 
@@ -204,36 +199,70 @@ class InsightRequest(DateRange):
     focus_area: FocusArea = "General overview"
     include: Included = Included()
     use_ai: bool = False
-    consent: bool = False
+
+
+class Source(BaseModel):
+    table: str
+    id: int
+    label: str
+
+
+class AiAnswer(BaseModel):
+    text: str
+    written_by: Literal["model", "app"]
+    left_out: int
+    sources: list[Source]
+    problem: str | None = None
 
 
 class InsightReport(BaseModel):
     report: str
-    warning: str | None = None
-    provider_details: str | None = None
+    ai: AiAnswer | None = None
 
 
-NEEDS_CONSENT = "Confirm that selected records may be shared with the AI provider first"
+KIND_OF = {
+    "medications": "medication",
+    "allergies": "allergy",
+    "labs": "lab",
+    "health_entries": "entry",
+    "appointments": "appointment",
+    "reminders": "reminder",
+    "wearables": "reading",
+}
+
+
+def _ai_answer(answer: ai_chat.Answer) -> AiAnswer:
+    return AiAnswer(**asdict(answer))
+
+
+def _recorded(request: Request, person: dict, question: str, records: list[CheckedRecord]) -> AiAnswer:
+    reply = request.app.state.settings.recorded_ai[person["id"]][question]
+    return _ai_answer(ai_chat.check_reply(ai_chat.gate_for(person, question, records), reply))
 
 
 @router.post(ONE + "/insights")
 def make_insights(body: InsightRequest, request: Request, person: OpenPerson, db_path: DbPath) -> InsightReport:
-    if body.use_ai and not body.consent:
-        raise HTTPException(422, NEEDS_CONSENT)
-    if body.use_ai and request.app.state.settings.demo:
-        report = request.app.state.settings.recorded_ai[person["id"]]["report"]
-        return InsightReport(report=f"{report}\n\n{insights.DISCLAIMER}")
     start, end = body.as_text()
-    context = insights.collect_health_context(
-        person["id"],
-        (start, end) if start or end else None,
-        **{f"include_{name}": wanted for name, wanted in body.include.model_dump().items()},
-        db_path=db_path,
-    )
+    included = body.include.model_dump()
     if not body.use_ai:
+        context = insights.collect_health_context(
+            person["id"],
+            (start, end) if start or end else None,
+            [name for name, wanted in included.items() if wanted],
+            db_path=db_path,
+        )
         return InsightReport(report=insights.generate_rule_based_insights(context, body.focus_area))
-    result = insights.generate_ai_insight_result(context, body.focus_area)
-    return InsightReport(**{name: result.get(name) for name in InsightReport.model_fields})
+    kinds = {KIND_OF[name] for name, wanted in included.items() if wanted}
+    records = [
+        record
+        for record in ai_chat.records_of(person["id"], db_path)
+        if record.kind in kinds and (not record.day or (start or "") <= record.day <= (end or "9999"))
+    ]
+    if request.app.state.settings.demo:
+        answer = _recorded(request, person, "report", ai_chat.records_of(person["id"], db_path))
+    else:
+        answer = _ai_answer(ai_chat.report(person, body.focus_area, records))
+    return InsightReport(report=f"{answer.text}\n\n{insights.DISCLAIMER}", ai=answer)
 
 
 class Turn(BaseModel):
@@ -244,75 +273,33 @@ class Turn(BaseModel):
 class ChatRequest(BaseModel):
     question: Annotated[str, Limit(min_length=1, max_length=4_000)]
     history: Annotated[list[Turn], Limit(max_length=200)] = []
-    consent: bool = False
-
-
-class ChatReply(BaseModel):
-    answer: str
 
 
 @router.post(ONE + "/chat")
-def chat(body: ChatRequest, request: Request, person: OpenPerson, db_path: DbPath) -> ChatReply:
-    if not body.consent:
-        raise HTTPException(422, NEEDS_CONSENT)
+def chat(body: ChatRequest, request: Request, person: OpenPerson, db_path: DbPath) -> AiAnswer:
+    records = ai_chat.records_of(person["id"], db_path)
     if request.app.state.settings.demo:
         if body.question not in ai_chat.EXAMPLE_QUESTIONS:
             raise HTTPException(403, "The public demo answers only the example questions")
-        return ChatReply(answer=request.app.state.settings.recorded_ai[person["id"]][body.question])
-    try:
-        answer = ai_chat.answer_question(person["id"], body.question, [t.model_dump() for t in body.history], db_path=db_path)
-    except ai_chat.AIChatError as error:
-        raise HTTPException(502, error.message + (f" ({error.detail})" if error.detail else "")) from error
-    return ChatReply(answer=answer)
+        return _recorded(request, person, body.question, records)
+    return _ai_answer(ai_chat.ask(person, body.question, records, [turn.model_dump() for turn in body.history]))
 
 
 class AiSettings(BaseModel):
-    provider: str
-    key_configured: bool
     replay: bool
-    model: str
-    chat_models: list[str]
-    max_tokens: int
-    context_bytes: int
-    can_store_key: bool
+    model: str | None
+    problem: str | None
     privacy_notice: str
     example_questions: list[str]
 
 
 @router.get("/ai")
 def ai_settings(request: Request) -> AiSettings:
+    model = problem = None
     demo = request.app.state.settings.demo
-    return AiSettings(
-        provider=ai_config.AI_PROVIDER,
-        key_configured=not demo and ai_config.zhipu_key_configured(),
-        replay=demo,
-        model=ai_config.ZHIPU_MODEL,
-        chat_models=ai_chat.chat_model_candidates(),
-        max_tokens=ai_config.ZHIPU_MAX_TOKENS,
-        context_bytes=ai_config.ZHIPU_CONTEXT_BYTE_LIMIT,
-        can_store_key=ai_config.can_store_key(),
-        privacy_notice=ai_chat.PRIVACY_NOTICE,
-        example_questions=list(ai_chat.EXAMPLE_QUESTIONS),
-    )
-
-
-class ApiKey(BaseModel):
-    api_key: Annotated[str, Limit(min_length=1, max_length=500)]
-
-
-class Outcome(BaseModel):
-    ok: bool
-    message: str
-    detail: str | None = None
-
-
-@router.put("/ai/key")
-def store_ai_key(body: ApiKey) -> Outcome:
-    ok, message = ai_config.store_zhipu_api_key(body.api_key)
-    return Outcome(ok=ok, message=message)
-
-
-@router.post("/ai/test")
-def test_ai_key() -> Outcome:
-    ok, message, detail = insights.validate_zhipu_connection()
-    return Outcome(ok=ok, message=message, detail=detail)
+    if not demo:
+        try:
+            model = ai_config.choose_model()
+        except ai_config.AIUnavailable as error:
+            problem = str(error)
+    return AiSettings(replay=demo, model=model, problem=problem, privacy_notice=ai_chat.PRIVACY_NOTICE, example_questions=ai_chat.EXAMPLE_QUESTIONS)

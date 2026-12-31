@@ -22,8 +22,6 @@ StatusLabel = Literal[
 
 @dataclass(frozen=True)
 class BodyPartHealthSummary:
-    """Conservative, non-diagnostic summary of profile-scoped body-map records."""
-
     status_label: StatusLabel
     status_reason: str
     latest_records: tuple[NormalizedBodyRecord, ...]
@@ -89,12 +87,6 @@ def _flag_reason(records: Sequence[NormalizedBodyRecord], timing: str) -> str:
 def summarize_body_part_health(
     records: Sequence[NormalizedBodyRecord],
 ) -> BodyPartHealthSummary:
-    """Return a conservative summary of normalized records for one body part.
-
-    The input is expected to come from one profile-scoped Part 2 retrieval. This function reads only
-    source flags and mapping metadata; it does not interpret values or reference ranges.
-    """
-
     source_records = tuple(records)
     counts = dict(sorted(Counter(record.record_type for record in source_records).items()))
     dated = sorted(
@@ -123,11 +115,7 @@ def summarize_body_part_health(
     for group in groups.values():
         latest_date = group[0][1]
         latest.extend(record for record, parsed in group if parsed == latest_date)
-        historical_flagged.extend(
-            record
-            for record, parsed in group
-            if parsed < latest_date and _flag(record)[0] == "abnormal"
-        )
+        historical_flagged.extend(record for record, parsed in group if parsed < latest_date and _flag(record)[0] == "abnormal")
 
     latest_records = tuple(
         sorted(
@@ -145,11 +133,7 @@ def summarize_body_part_health(
     )
     current_flagged_records = tuple(record for record in latest_records if _flag(record)[0] == "abnormal")
     unknown_flagged = tuple(record for record in chronology_unknown if _flag(record)[0] == "abnormal")
-    uncertain_mapping_records = tuple(
-        record
-        for record in tuple(record for record, _ in dated) + chronology_unknown
-        if record.mapping_confidence == "low"
-    )
+    uncertain_mapping_records = tuple(record for record in tuple(record for record, _ in dated) + chronology_unknown if record.mapping_confidence == "low")
     usable_flags = tuple(record for record in source_records if _flag(record)[0] is not None)
     summary_drivers = latest_records + chronology_unknown
 

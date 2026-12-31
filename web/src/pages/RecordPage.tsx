@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from "react";
+import { useCallback, useMemo, useState, type ReactNode } from "react";
 import { api, send, type HealthRecord, type RecordType } from "../api/client";
 import { dayOf, formatDate } from "../format";
 import { useApp } from "../people";
@@ -8,14 +8,13 @@ import { RecordForm } from "./RecordForm";
 const ROWS_AT_FIRST = 100;
 
 export function titleOf(type: RecordType, record: HealthRecord): string {
-  const name = type.fields.find((field) => field.required && field.kind === "text") ?? type.fields.find((field) => field.kind === "choice")!;
-  return String(record[name.name] ?? `Record ${record.id}`);
+  const field = type.fields.find((item) => item.required && item.kind === "text") ?? type.fields.find((item) => item.kind === "choice");
+  return String((field && record[field.name]) ?? `Record ${record.id}`);
 }
 
 type Filters = { search: string; choice: string; from: string; to: string };
 const NO_FILTERS: Filters = { search: "", choice: "", from: "", to: "" };
 
-/** Keep records that match. One whose date cannot be read stays, because hiding it would lose it. */
 export function applyFilters(type: RecordType, rows: HealthRecord[], { search, choice, from, to }: Filters): HealthRecord[] {
   const date = type.fields.find((field) => field.kind === "date" || field.kind === "timestamp")?.name;
   const choiceField = type.fields.find((field) => field.kind === "choice")?.name;
@@ -28,10 +27,9 @@ export function applyFilters(type: RecordType, rows: HealthRecord[], { search, c
   });
 }
 
-type Props = { personId: number; type: RecordType; intro: string; heading?: ReactNode; extras?: (rows: HealthRecord[]) => ReactNode; onChange?: () => void };
+type Props = { personId: number; type: RecordType; intro: string; heading?: ReactNode; renderExtras?: (rows: HealthRecord[]) => ReactNode; onChange?: () => void };
 
-/** The page for any kind of record: list, filter, add, edit and delete. Its fields come from the API. */
-export function RecordPage({ personId, type, intro, heading, extras, onChange }: Props) {
+export function RecordPage({ personId, type, intro, heading, renderExtras, onChange }: Props) {
   const { demo, announce } = useApp();
   const isLate = useIsLate();
   const [filters, setFilters] = useState(NO_FILTERS);
@@ -39,7 +37,8 @@ export function RecordPage({ personId, type, intro, heading, extras, onChange }:
   const [showAll, setShowAll] = useState(false);
   const [notice, setNotice] = useState<{ tone: "good" | "problem"; text: string } | null>(null);
   const path = { person_id: personId, table: type.table };
-  const records = useLoad(() => send(api.GET("/api/people/{person_id}/records/{table}", { params: { path } })), [personId, type.table]);
+  const load = useCallback(() => send(api.GET("/api/people/{person_id}/records/{table}", { params: { path: { person_id: personId, table: type.table } } })), [personId, type.table]);
+  const records = useLoad(load);
 
   const columns: Column[] = type.fields;
   const date = type.fields.find((field) => field.kind === "date" || field.kind === "timestamp");
@@ -48,7 +47,6 @@ export function RecordPage({ personId, type, intro, heading, extras, onChange }:
   const shown = showAll ? rows : rows.slice(0, ROWS_AT_FIRST);
   const isFiltered = Object.values(filters).some(Boolean);
 
-  /** `form` is the one that finished. Another may have been opened since, with text in it. */
   function finished(text: string, form: typeof editing = null) {
     setEditing((open) => (open === form ? null : open));
     setNotice({ tone: "good", text });
@@ -136,7 +134,7 @@ export function RecordPage({ personId, type, intro, heading, extras, onChange }:
                     </button>
                   </p>
                 )}
-                {extras?.(rows)}
+                {renderExtras?.(rows)}
                 <Table columns={columns} rows={shown} actions={demo ? undefined : actions} />
                 {shown.length < rows.length && <button onClick={() => setShowAll(true)}>Show all {rows.length}</button>}
               </>

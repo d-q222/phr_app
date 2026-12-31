@@ -59,14 +59,7 @@ def create_item(table: str, person_id: int, data: dict, db_path: Path | str | No
     return db.create_record(table, data, db_path=db_path, connection=connection)
 
 
-def update_item(
-    table: str, *, person_id: int, record_id: int, data: dict, db_path: Path | str | None = None
-) -> None:
-    """Update one of `person_id`'s records. Raises db.RecordNotFound if it is not theirs.
-
-    `person_id` and `record_id` are keyword-only on purpose: they are adjacent ints, and
-    silently swapping them would be an isolation failure rather than a visible error.
-    """
+def update_item(table: str, *, person_id: int, record_id: int, data: dict, db_path: Path | str | None = None) -> None:
     db_path = db.DB_PATH if db_path is None else db_path
     if person_id is None:
         raise ValueError("person_id is required")
@@ -75,13 +68,7 @@ def update_item(
     db.update_record(table, record_id, data, db_path=db_path, person_id=person_id)
 
 
-def delete_item(
-    table: str, *, person_id: int, record_id: int, db_path: Path | str | None = None
-) -> None:
-    """Delete one of `person_id`'s records. Raises db.RecordNotFound if it is not theirs.
-
-    `person_id` and `record_id` are keyword-only for the same reason as `update_item`.
-    """
+def delete_item(table: str, *, person_id: int, record_id: int, db_path: Path | str | None = None) -> None:
     db_path = db.DB_PATH if db_path is None else db_path
     if person_id is None:
         raise ValueError("person_id is required")
@@ -102,7 +89,6 @@ def list_items(
 
 
 def is_active(medication: dict) -> bool:
-    """Older files can say "active", or nothing, which every form here has always meant as active."""
     status = str(medication.get("status") or "").strip().lower()
     ended = _parse_iso_date(medication.get("end_date"))
     return status == "active" or (not status and not (ended and ended < date.today()))
@@ -115,12 +101,6 @@ def active_medications(person_id: int, db_path: Path | str | None = None) -> lis
 
 
 def tracked_conditions(person_id: int, db_path: Path | str | None = None) -> list[dict]:
-    """Return the selected profile's tracked conditions, ordered by name for stable output.
-
-    Reads only the person-scoped `conditions` table. A row is exactly what the user (or demo seed
-    data) entered, attributed to whoever reported it; nothing is inferred from other records.
-    Callers are responsible for authorization -- this does not check locked-profile state.
-    """
     db_path = db.DB_PATH if db_path is None else db_path
     return list_items("conditions", person_id, order_by="condition_name", descending=False, db_path=db_path)
 
@@ -128,22 +108,12 @@ def tracked_conditions(person_id: int, db_path: Path | str | None = None) -> lis
 def latest_labs(person_id: int, db_path: Path | str | None = None) -> list[dict]:
     db_path = db.DB_PATH if db_path is None else db_path
     labs = list_items("lab_results", person_id, order_by="id", descending=True, db_path=db_path)
-    # A date nobody can read may be the newest or the oldest. It hides no other result, and none hides it.
     undated = [lab for lab in labs if db.dayless(lab.get("lab_date"))]
     dated = [lab for lab in labs if not db.dayless(lab.get("lab_date"))]
     latest_by_test = {}
     for lab in sorted(dated, key=lambda lab: (lab["lab_date"], int(lab.get("id") or 0)), reverse=True):
         latest_by_test.setdefault(str(lab["test_name"]).lower(), lab)
     return [*latest_by_test.values(), *undated]
-
-
-def abnormal_labs(person_id: int, db_path: Path | str | None = None) -> list[dict]:
-    db_path = db.DB_PATH if db_path is None else db_path
-    return [
-        lab
-        for lab in latest_labs(person_id, db_path=db_path)
-        if is_source_flagged(lab.get("flag"))
-    ]
 
 
 def recent_health_entries(person_id: int, limit: int = 5, db_path: Path | str | None = None) -> list[dict]:
@@ -178,7 +148,6 @@ def overdue_reminders(person_id: int, db_path: Path | str | None = None) -> list
 
 
 def undated_reminders(person_id: int, db_path: Path | str | None = None) -> list[dict]:
-    """Open reminders whose due date cannot be read, so nobody takes them for not being due."""
     reminders = list_items("reminders", person_id, order_by="id", descending=False, db_path=db_path)
     return [row for row in reminders if row.get("status") not in {"Completed", "Dismissed"} and not _parse_iso_date(row.get("due_date"))]
 
@@ -296,24 +265,7 @@ def filter_labs(
     return list_items("lab_results", person_id, filters, "lab_date", True, db_path=db_path)
 
 
-def medication_filters(person_id: int, status: str | None = None, db_path: Path | str | None = None) -> list[dict]:
-    db_path = db.DB_PATH if db_path is None else db_path
-    filters = {"status": status} if status else {}
-    return list_items("medications", person_id, filters, "name", False, db_path=db_path)
-
-
-def reminder_filters(person_id: int, status: str | None = None, db_path: Path | str | None = None) -> list[dict]:
-    db_path = db.DB_PATH if db_path is None else db_path
-    filters = {"status": status} if status else {}
-    return list_items("reminders", person_id, filters, "due_date", False, db_path=db_path)
-
-
 def _condition_lines(person_id: int, db_path: Path | str | None = None) -> list[str]:
-    """Render a profile's tracked conditions as Markdown bullets, or a single "none" line.
-
-    Reads only the person-scoped `conditions` table. Each line states what was entered and who
-    reported it; it makes no claim that the condition is current, since no status is stored.
-    """
     db_path = db.DB_PATH if db_path is None else db_path
     rows = _as_markdown(tracked_conditions(person_id, db_path=db_path))
     lines = []
@@ -327,7 +279,6 @@ def _condition_lines(person_id: int, db_path: Path | str | None = None) -> list[
 
 
 def _as_markdown(rows: list[dict]) -> list[dict]:
-    """Rows whose text reads the same in a report: "HLA-B*5701" would otherwise lose its asterisk."""
     return [{key: re.sub(r"([\\`*_~])", r"\\\1", value) if isinstance(value, str) else value for key, value in row.items()} for row in rows]
 
 
@@ -370,10 +321,10 @@ def generate_provider_summary(
     if include_labs:
         lines += ["", "## Recent Labs"]
         labs = _as_markdown(filter_labs(person_id, start_date, end_date, db_path=db_path))[:20]
-        # "Unknown" is a real member of `models.LAB_FLAGS`, so falling back to it made a lab nobody
-        # flagged read, in a provider-facing document, exactly like one a source flagged Unknown.
-        # An absent flag is reported as absent.
-        lines += [f"- {lab['lab_date']}: {lab['test_name']} {lab.get('result_value') or lab.get('numeric_value') or ''} {lab.get('unit') or ''} [{lab.get('flag') or 'Not flagged'}]".strip() for lab in labs] or ["None recorded."]
+        lines += [
+            f"- {lab['lab_date']}: {lab['test_name']} {lab.get('result_value') or lab.get('numeric_value') or ''} {lab.get('unit') or ''} [{lab.get('flag') or 'Not flagged'}]".strip()
+            for lab in labs
+        ] or ["None recorded."]
     lines += ["", "## Upcoming Appointments"]
     appointments = _as_markdown(upcoming_appointments(person_id, db_path=db_path))[:10]
     lines += [f"- {a['appointment_date']}: {a['title']} with {a.get('provider') or 'provider not recorded'}" for a in appointments] or ["None recorded."]
@@ -405,8 +356,6 @@ def generate_emergency_snapshot(person_id: int, db_path: Path | str | None = Non
         "## Allergies",
     ]
     lines += [f"- {a['allergen']}: {a.get('reaction') or ''} ({a.get('severity') or 'severity unknown'})" for a in allergies] or ["None recorded."]
-    # Before medications on purpose: in an emergency, knowing what is being treated is at least as
-    # useful as knowing what is being taken for it.
     lines += ["", "## Tracked Conditions"]
     lines += _condition_lines(person_id, db_path=db_path)
     lines += ["", "## Active Medications"]
@@ -414,5 +363,8 @@ def generate_emergency_snapshot(person_id: int, db_path: Path | str | None = Non
     lines += ["", "## Key Health Notes"]
     lines += [f"- {e['entry_date']}: {e['title']}" for e in entries] or ["None recorded."]
     lines += ["", "## Recent Critical/Abnormal Labs"]
-    lines += [f"- {lab['lab_date']}: {lab['test_name']} {lab.get('result_value') or lab.get('numeric_value') or ''} {lab.get('unit') or ''} [{lab.get('flag')}]".strip() for lab in critical_labs] or ["None recorded."]
+    lines += [
+        f"- {lab['lab_date']}: {lab['test_name']} {lab.get('result_value') or lab.get('numeric_value') or ''} {lab.get('unit') or ''} [{lab.get('flag')}]".strip()
+        for lab in critical_labs
+    ] or ["None recorded."]
     return "\n".join(lines)

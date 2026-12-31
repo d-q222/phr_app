@@ -1,7 +1,7 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, test, vi } from "vitest";
-import { AI, ALEX, fakeApi, LOCKED, openApp, refusal, type Sent } from "../test-app";
+import { AI, ALEX, ANSWER, fakeApi, LOCKED, openApp, refusal, type Sent } from "../test-app";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -88,51 +88,50 @@ test("a summary can be printed and downloaded", async () => {
   expect(name).toBe("emergency_snapshot.md");
 });
 
-test("an AI report needs consent, and an old report says its settings", async () => {
-  const sent = fakeApi({ [INSIGHTS]: { report: "All recorded.", warning: "Fell back." } });
+test("a report keeps the settings it was made with, and an AI one shows its records", async () => {
+  const sent = fakeApi({ [INSIGHTS]: ({ body }: Sent) => ((body as { use_ai: boolean }).use_ai ? { report: "From the model.", ai: ANSWER } : { report: "All recorded.", ai: null }) });
   openApp("#/1/insights");
-  const ai = await screen.findByRole("button", { name: "Make an AI report" });
-  expect(ai).toBeDisabled();
-  expect(screen.getByRole("checkbox", { name: /I understand/ })).not.toBeChecked();
+  await screen.findByRole("button", { name: "Make an AI report" });
   await click("Make a rule-based report");
   expect(await screen.findByText("All recorded.")).toBeInTheDocument();
-  expect(posts(sent, "insights")[0]?.body).toMatchObject({ use_ai: false, consent: false });
-  expect(screen.getByText("Fell back.")).toBeInTheDocument();
+  expect(posts(sent, "insights")[0]?.body).toMatchObject({ use_ai: false });
   await userEvent.selectOptions(screen.getByLabelText("Focus area"), "Lab trends");
   expect(screen.getByText("The settings above have changed since this report was made.")).toBeInTheDocument();
   expect(screen.getByText(/Focus area: General overview\./)).toBeInTheDocument();
-  await userEvent.click(screen.getByRole("checkbox", { name: /I understand/ }));
-  await userEvent.click(ai);
-  expect(posts(sent, "insights")[1]?.body).toMatchObject({ use_ai: true, consent: true, focus_area: "Lab trends" });
+  await click("Make an AI report");
+  expect(await screen.findByText("From the model.")).toBeInTheDocument();
+  expect(screen.getByText("Records used (1)")).toBeInTheDocument();
+  expect(posts(sent, "insights")[1]?.body).toMatchObject({ use_ai: true, focus_area: "Lab trends" });
 });
 
-test("chat needs consent, and a failed question is kept with nothing left in history", async () => {
+test("a failed question is kept with nothing left in history, and an answer lists its records", async () => {
   let works = false;
-  const sent = fakeApi({ [CHAT]: () => (works ? { answer: "Penicillin." } : refusal(502, "Provider timed out")) });
+  const sent = fakeApi({ [CHAT]: () => (works ? { ...ANSWER, left_out: 2 } : refusal(503, "The database is busy.")) });
   openApp("#/1/chat");
   const box = await screen.findByLabelText("Your question");
+  expect(screen.getByRole("button", { name: "Send question" })).toBeDisabled();
   await click("What are my allergies?");
   expect(box).toHaveValue("What are my allergies?");
   await userEvent.type(box, "{Control>}{Enter}{/Control}");
-  expect(posts(sent, "chat")).toHaveLength(0);
-  expect(screen.getByRole("button", { name: "Send question" })).toBeDisabled();
-  await userEvent.click(screen.getByRole("checkbox"));
-  await click("Send question");
-  expect(await screen.findByRole("alert")).toHaveTextContent("Provider timed out");
+  expect(await screen.findByRole("alert")).toHaveTextContent("The database is busy.");
   expect(box).toHaveValue("What are my allergies?");
   expect(screen.getByRole("log")).toBeEmptyDOMElement();
   works = true;
   await userEvent.type(box, "{Meta>}{Enter}{/Meta}");
-  expect(await within(screen.getByRole("log")).findByText("Penicillin.")).toBeInTheDocument();
-  expect(posts(sent, "chat")[1]?.body).toMatchObject({ history: [], consent: true });
+  const log = within(screen.getByRole("log"));
+  expect(await log.findByText("Penicillin is recorded as an allergy.")).toBeInTheDocument();
+  expect(log.getByText(/2 sentences were left out because the records do not say that/)).toBeInTheDocument();
+  await userEvent.click(log.getByText("Records used (1)"));
+  expect(log.getByRole("link", { name: "Penicillin" })).toHaveAttribute("href", "#/1/allergies");
+  expect(posts(sent, "chat")[1]?.body).toMatchObject({ history: [] });
   expect(box).toHaveValue("");
   await click("Clear chat");
   expect(screen.getByRole("log")).toBeEmptyDOMElement();
 });
 
-test("chat sends at most seven turns and blocks a second send while waiting", async () => {
+test("chat sends its last three exchanges and blocks a second send while waiting", async () => {
   let hold: Promise<void> | null = null;
-  const sent = fakeApi({ [CHAT]: { answer: "ok" } });
+  const sent = fakeApi({ [CHAT]: ANSWER });
   const answer = globalThis.fetch;
   vi.stubGlobal("fetch", async (request: Request) => {
     const response = await answer(request);
@@ -141,12 +140,11 @@ test("chat sends at most seven turns and blocks a second send while waiting", as
   });
   openApp("#/1/chat");
   const box = await screen.findByLabelText("Your question");
-  await userEvent.click(screen.getByRole("checkbox"));
   for (let turn = 1; turn <= 5; turn++) {
     await userEvent.type(box, `q${turn}{Control>}{Enter}{/Control}`);
     await waitFor(() => expect(box).toHaveValue(""));
   }
-  expect((posts(sent, "chat")[4]?.body as { history: unknown[] }).history).toHaveLength(7);
+  expect((posts(sent, "chat")[4]?.body as { history: unknown[] } | undefined)?.history).toHaveLength(6);
   let release = () => {};
   hold = new Promise((resolve) => (release = resolve));
   await userEvent.type(box, "q6{Control>}{Enter}{/Control}{Control>}{Enter}{/Control}");
@@ -155,46 +153,19 @@ test("chat sends at most seven turns and blocks a second send while waiting", as
   release();
 });
 
-test("chat without a key says so and links to settings", async () => {
-  fakeApi({ "GET /api/ai": { ...AI, key_configured: false } });
+test("without a model the page says how to get one and still answers", async () => {
+  fakeApi({ "GET /api/ai": { ...AI, model: null, problem: "Run: ollama pull small-model." }, [CHAT]: { ...ANSWER, written_by: "app" } });
   openApp("#/1/chat");
-  expect(await screen.findByRole("link", { name: "Open AI settings" })).toHaveAttribute("href", "#/settings");
+  expect(await screen.findByText(/ollama pull small-model/)).toBeInTheDocument();
+  await userEvent.type(screen.getByLabelText("Your question"), "allergies?{Control>}{Enter}{/Control}");
+  expect(await screen.findByText(/The app wrote this answer from the records/)).toBeInTheDocument();
 });
 
 test("the demo chat takes only example questions", async () => {
-  fakeApi({ "GET /api/health": { status: "ok", demo: true }, "GET /api/ai": { ...AI, replay: true, key_configured: false } });
+  fakeApi({ "GET /api/health": { status: "ok", demo: true }, "GET /api/ai": { ...AI, replay: true, model: null } });
   openApp("#/1/chat");
   expect(await screen.findByLabelText("Your question")).toHaveAttribute("readonly");
   expect(screen.getByText(/answers only the example questions/)).toBeInTheDocument();
-  expect(screen.queryByRole("link", { name: "Open AI settings" })).toBeNull();
-});
-
-test("saving a key clears the input and reads the settings again", async () => {
-  let configured = false;
-  const sent = fakeApi({
-    "GET /api/ai": () => ({ ...AI, key_configured: configured }),
-    "PUT /api/ai/key": () => {
-      configured = true;
-      return { ok: true, message: "Key saved." };
-    },
-    "POST /api/ai/test": { ok: false, message: "Rejected.", detail: "401" },
-  });
-  openApp("#/settings");
-  const input = await screen.findByLabelText("Zhipu AI API key");
-  expect(input).toHaveAttribute("type", "password");
-  await userEvent.type(input, "secret{Enter}");
-  expect(await screen.findByText("Configured")).toBeInTheDocument();
-  expect(input).toHaveValue("");
-  expect(posts(sent, "/ai/key")[0]?.body).toEqual({ api_key: "secret" });
-  await click("Test the key");
-  expect(await screen.findByRole("alert")).toHaveTextContent("Rejected.");
-});
-
-test("settings are read-only in the demo", async () => {
-  fakeApi({ "GET /api/health": { status: "ok", demo: true } });
-  openApp("#/settings");
-  expect(await screen.findByText(/read-only in the demo/)).toBeInTheDocument();
-  expect(screen.queryByRole("button", { name: "Test the key" })).toBeNull();
 });
 
 test("with no profiles the first screen adds one, with problems beside their field", async () => {

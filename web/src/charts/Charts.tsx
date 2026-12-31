@@ -1,8 +1,6 @@
-// Hand-drawn SVG. It is sized in real pixels from its container, never scaled with a viewBox, so
-// text stays readable on a phone.
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { HealthRecord } from "../api/client";
-import { formatDate } from "../format";
+import { formatDate, keyed } from "../format";
 import { Table, type Column } from "../ui";
 import {
   bySeries,
@@ -24,20 +22,20 @@ import "./charts.css";
 export const FLAG_CAPTION =
   "Color and shape show the flag the source recorded, not an assessment by this app. Records with no flag are drawn hollow.";
 
-// High, Low and Abnormal share one hue on purpose: shape carries the direction.
+const UNKNOWN_FLAG: [color: string, shape: string] = ["#5f6f68", "cross"];
 const FLAGS: Record<string, [color: string, shape: string]> = {
   Normal: ["#12805f", "circle"],
   High: ["#c47a00", "up"],
   Low: ["#c47a00", "down"],
   Abnormal: ["#c47a00", "square"],
   Critical: ["#c0261a", "diamond"],
-  Unknown: ["#5f6f68", "cross"],
+  Unknown: UNKNOWN_FLAG,
 };
 const NOT_FLAGGED = "Not flagged";
 
 function FlagShape({ flag, x, y }: { flag: string; x: number; y: number }) {
   if (!flag) return <circle cx={x} cy={y} r={4} className="hollow" />;
-  const [color, shape] = FLAGS[flag] ?? FLAGS.Unknown!;
+  const [color, shape] = FLAGS[flag] ?? UNKNOWN_FLAG;
   const paths: Record<string, string> = {
     up: `M${x} ${y - 7}L${x + 7} ${y + 5}H${x - 7}Z`,
     down: `M${x} ${y + 7}L${x + 7} ${y - 5}H${x - 7}Z`,
@@ -70,7 +68,6 @@ function Legend({ flags }: { flags: string[] }) {
 function useWidth() {
   const ref = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(600);
-  // Measured before the first paint, so a chart is never drawn wider than its place.
   useLayoutEffect(() => {
     if (ref.current?.clientWidth) setWidth(ref.current.clientWidth);
     if (!ref.current || typeof ResizeObserver === "undefined") return;
@@ -93,7 +90,6 @@ type FigureProps = {
   legend?: ReactNode;
 };
 
-/** A chart, what it shows in words, and the same numbers as a table. */
 function Figure({ caption, label, height, columns, rows, children, legend }: FigureProps) {
   const { ref, width } = useWidth();
   return (
@@ -131,10 +127,11 @@ function DateAxis({ domain, left, right, y, label = dayLabel }: { domain: [numbe
     <g className="axis">
       <line x1={left} x2={right} y1={y} y2={y} />
       {ticks.map((time, index) => {
-        if (index > 0 && label(time) === label(ticks[index - 1]!)) return null;
+        const previous = ticks[index - 1];
+        if (previous !== undefined && label(time) === label(previous)) return null;
         const anchor = count === 1 ? "middle" : index === 0 ? "start" : index === count - 1 ? "end" : "middle";
         return (
-          <text key={index} x={x(time)} y={y + 18} textAnchor={anchor}>
+          <text key={time} x={x(time)} y={y + 18} textAnchor={anchor}>
             {label(time)}
           </text>
         );
@@ -143,7 +140,6 @@ function DateAxis({ domain, left, right, y, label = dayLabel }: { domain: [numbe
   );
 }
 
-/** Round tick values around the data. Zero is not forced onto a measurement's axis. */
 function ticksFor(values: number[]): number[] {
   let low = values.reduce((a, b) => Math.min(a, b));
   let high = values.reduce((a, b) => Math.max(a, b));
@@ -154,15 +150,15 @@ function ticksFor(values: number[]): number[] {
   }
   const rough = (high - low) / 4;
   const power = 10 ** Math.floor(Math.log10(rough));
-  const step = [1, 2, 5, 10].map((unit) => unit * power).find((size) => size >= rough)!;
+  const step = [1, 2, 5].map((unit) => unit * power).find((size) => size >= rough) ?? 10 * power;
   const first = Math.floor(low / step);
   const last = Math.ceil(high / step);
   return Array.from({ length: last - first + 1 }, (_, index) => Number(((first + index) * step).toPrecision(12)));
 }
 
 function valueScale(ticks: number[], top: number, bottom: number) {
-  const low = ticks[0]!;
-  const high = ticks.at(-1)!;
+  const low = Math.min(...ticks);
+  const high = Math.max(...ticks);
   return (value: number) => bottom - ((value - low) / (high - low)) * (bottom - top);
 }
 
@@ -186,29 +182,33 @@ function ValueAxis({ ticks, left, right, y }: { ticks: number[]; left: number; r
 const unitWords = (unit: string) => unit || "no unit recorded";
 const rangeText = ({ low, high }: Point) => (low === null && high === null ? null : low === null ? `up to ${high}` : high === null ? `from ${low}` : `${low} to ${high}`);
 
-/** One record name in one unit, oldest first. */
+const pointKey = (point: Point) => `${point.table}-${point.id}-${point.date}-${point.value}`;
+
 export function TrendChart({ points, domain }: { points: Point[]; domain?: [number, number] }) {
-  const { record, unit } = points[0]!;
-  const times = domain ?? timeDomain(points.map((point) => point.time))!;
-  const ranged = points.filter((point) => point.low !== null && point.high !== null);
-  const ticks = ticksFor([...points.map((point) => point.value), ...ranged.flatMap((point) => [point.low!, point.high!])]);
+  const first = points[0];
+  const last = points.at(-1);
+  const times = domain ?? timeDomain(points.map((point) => point.time));
+  if (!first || !last || !times) return null;
+  const { record, unit } = first;
+  const bounds = points.flatMap(({ low, high }) => (low === null || high === null ? [] : [low, high]));
+  const ticks = ticksFor([...points.map((point) => point.value), ...bounds]);
   const tables = [...new Set(points.map((point) => point.table))];
   const height = 260;
   return (
     <Figure
       caption={`${record}: value in ${unit || "no recorded unit"}, by date`}
-      label={`Line chart of ${record}, ${unitWords(unit)}: ${points.length} ${points.length === 1 ? "reading" : "readings"} from ${formatDate(points[0]!.date)} to ${formatDate(points.at(-1)!.date)}`}
+      label={`Line chart of ${record}, ${unitWords(unit)}: ${points.length} ${points.length === 1 ? "reading" : "readings"} from ${formatDate(first.date)} to ${formatDate(last.date)}`}
       height={height}
       columns={[
         { name: "date", label: "Date", kind: "timestamp" },
         { name: "value", label: "Value", kind: "number" },
         { name: "unit", label: "Unit" },
         { name: "flag", label: "Source flag" },
-        ...(ranged.length ? [{ name: "range", label: "Reference range" }] : []),
+        ...(bounds.length ? [{ name: "range", label: "Reference range" }] : []),
         ...(tables.length > 1 ? [{ name: "source", label: "Record type" }] : []),
       ]}
       rows={points.map((point) => ({
-        id: `${point.table}-${point.id}-${point.date}-${point.value}`,
+        id: pointKey(point),
         date: point.date,
         value: point.value,
         unit: point.unit,
@@ -219,7 +219,7 @@ export function TrendChart({ points, domain }: { points: Point[]; domain?: [numb
       legend={
         <>
           {points.some((point) => point.flag) && <Legend flags={points.map((point) => point.flag)} />}
-          {ranged.length > 0 && <p className="quiet">The shaded band is the reference range recorded with each result.</p>}
+          {bounds.length > 0 && <p className="quiet">The shaded band is the reference range recorded with each result.</p>}
         </>
       }
     >
@@ -230,16 +230,17 @@ export function TrendChart({ points, domain }: { points: Point[]; domain?: [numb
         const y = valueScale(ticks, 10, height - 30);
         return (
           <>
-            {points.map((point, index) => {
+            {keyed(points, pointKey).map(([key, point], index) => {
               if (point.low === null || point.high === null) return null;
               const at = x(point.time);
-              const from = index > 0 ? (x(points[index - 1]!.time) + at) / 2 : at - 8;
-              const to = index < points.length - 1 ? (x(points[index + 1]!.time) + at) / 2 : at + 8;
-              return <rect key={index} className="band" x={from} width={Math.max(2, to - from)} y={y(Math.max(point.low, point.high))} height={Math.abs(y(point.low) - y(point.high))} />;
+              const before = points[index - 1];
+              const after = points[index + 1];
+              const from = before ? (x(before.time) + at) / 2 : at - 8;
+              const to = after ? (x(after.time) + at) / 2 : at + 8;
+              return <rect key={key} className="band" x={from} width={Math.max(2, to - from)} y={y(Math.max(point.low, point.high))} height={Math.abs(y(point.low) - y(point.high))} />;
             })}
             <ValueAxis ticks={ticks} left={left} right={right} y={y} />
             <DateAxis domain={times} left={left + 8} right={right - 8} y={height - 30} />
-            {/* A line joins only one table's readings: a clinic weight and a watch estimate are not one series. */}
             {tables.map((table) => (
               <polyline
                 key={table}
@@ -250,8 +251,8 @@ export function TrendChart({ points, domain }: { points: Point[]; domain?: [numb
                   .join(" ")}
               />
             ))}
-            {points.map((point, index) => (
-              <g key={index} className="point">
+            {keyed(points, pointKey).map(([key, point]) => (
+              <g key={key} className="point">
                 <title>{`${formatDate(point.date)}: ${point.value} ${point.unit}. Source flag: ${point.flag || NOT_FLAGGED}`}</title>
                 <FlagShape flag={point.flag} x={x(point.time)} y={y(point.value)} />
               </g>
@@ -263,12 +264,11 @@ export function TrendChart({ points, domain }: { points: Point[]; domain?: [numb
   );
 }
 
-/** A select of the record names that have points, and that record's charts, one for each unit. */
 export function RecordTrend({ points, label }: { points: Point[]; label: string }) {
   const [chosen, setChosen] = useState("");
-  const names = [...new Set(points.map((point) => point.record))].sort();
-  if (!names.length) return null;
-  const selected = names.includes(chosen) ? chosen : names[0]!;
+  const names = [...new Set(points.map((point) => point.record))].toSorted();
+  const selected = names.includes(chosen) ? chosen : names[0];
+  if (selected === undefined) return null;
   return (
     <>
       <label className="chart-select">
@@ -280,7 +280,7 @@ export function RecordTrend({ points, label }: { points: Point[]; label: string 
         </select>
       </label>
       {bySeries(points.filter((point) => point.record === selected)).map((series) => (
-        <TrendChart key={`${selected} ${series[0]!.unit}`} points={series} />
+        <TrendChart key={`${selected} ${series[0].unit}`} points={series} />
       ))}
       {points.some((point) => point.table === "lab_results") && <p className="quiet">{FLAG_CAPTION}</p>}
     </>
@@ -316,8 +316,8 @@ export function TrendPicker({ table, rows }: { table: string; rows: HealthRecord
 }
 
 export function MedicationTimeline({ spans, domain }: { spans: Span[]; domain?: [number, number] }) {
-  if (!spans.length) return null;
-  const times = timeDomain([...(domain ?? []), ...spans.flatMap((span) => [span.start, span.end])])!;
+  const times = timeDomain([...(domain ?? []), ...spans.flatMap((span) => [span.start, span.end])]);
+  if (!spans.length || !times) return null;
   const height = spans.length * 40 + 30;
   return (
     <Figure
@@ -337,8 +337,8 @@ export function MedicationTimeline({ spans, domain }: { spans: Span[]; domain?: 
         const x = timeScale(times, 8, width - 8);
         return (
           <>
-            {spans.map((span, index) => (
-              <g key={index}>
+            {keyed(spans, (span) => `${span.name} ${span.start} ${span.end}`).map(([key, span], index) => (
+              <g key={key}>
                 <title>{`${span.name}. Started ${span.startLabel}. Recorded through: ${span.endLabel}. Status: ${span.status}`}</title>
                 <text x={8} y={index * 40 + 15}>
                   {span.name}
@@ -355,9 +355,9 @@ export function MedicationTimeline({ spans, domain }: { spans: Span[]; domain?: 
 }
 
 export function FlagStrip({ marks }: { marks: Mark[] }) {
-  if (!marks.length) return null;
-  const names = [...new Set(marks.map((mark) => mark.record))].sort();
-  const times = timeDomain(marks.map((mark) => mark.time))!;
+  const times = timeDomain(marks.map((mark) => mark.time));
+  if (!times) return null;
+  const names = [...new Set(marks.map((mark) => mark.record))].toSorted();
   const height = names.length * 40 + 30;
   return (
     <Figure
@@ -384,8 +384,8 @@ export function FlagStrip({ marks }: { marks: Mark[] }) {
                 <line className="grid" x1={2} x2={width - 2} y1={row * 40 + 28} y2={row * 40 + 28} />
               </g>
             ))}
-            {marks.map((mark, index) => (
-              <g key={index} className="point">
+            {keyed(marks, (mark) => `${mark.date} ${mark.record} ${mark.flag}`).map(([key, mark]) => (
+              <g key={key} className="point">
                 <title>{`${formatDate(mark.date)}: ${mark.record}. Source flag: ${mark.flag || NOT_FLAGGED}`}</title>
                 <FlagShape flag={mark.flag} x={x(mark.time)} y={names.indexOf(mark.record) * 40 + 28} />
               </g>
@@ -403,9 +403,11 @@ const monthIndex = (month: string) => Number(month.slice(0, 4)) * 12 + Number(mo
 const monthName = (index: number) => periodLabel(Date.UTC(Math.floor(index / 12), index % 12, 1), "month");
 
 export function MonthlyCounts({ counts }: { counts: MonthCount[] }) {
-  if (!counts.length) return null;
-  const first = monthIndex(counts[0]!.month);
-  const months = monthIndex(counts.at(-1)!.month) - first + 1;
+  const earliest = counts[0];
+  const latest = counts.at(-1);
+  if (!earliest || !latest) return null;
+  const first = monthIndex(earliest.month);
+  const months = monthIndex(latest.month) - first + 1;
   const totals = new Map<string, number>();
   for (const item of counts) totals.set(item.month, (totals.get(item.month) ?? 0) + item.count);
   const ticks = ticksFor([0, ...totals.values()]).filter(Number.isInteger);
@@ -455,9 +457,9 @@ export function MonthlyCounts({ counts }: { counts: MonthCount[] }) {
               );
             })}
             <g className="axis">
-              {Array.from({ length: Math.ceil(months / step) }, (_, index) => (
-                <text key={index} x={Math.max(left, Math.min(left + index * step * slot, width - 64))} y={height - 10}>
-                  {monthName(first + index * step)}
+              {Array.from({ length: Math.ceil(months / step) }, (_, index) => first + index * step).map((month) => (
+                <text key={month} x={Math.max(left, Math.min(left + (month - first) * slot, width - 64))} y={height - 10}>
+                  {monthName(month)}
                 </text>
               ))}
             </g>
@@ -469,8 +471,8 @@ export function MonthlyCounts({ counts }: { counts: MonthCount[] }) {
 }
 
 export function RangeBands({ ranges, period, record, unit }: { ranges: Range[]; period: Period; record: string; unit: string }) {
-  if (!ranges.length) return null;
-  const times = timeDomain(ranges.map((range) => range.start))!;
+  const times = timeDomain(ranges.map((range) => range.start));
+  if (!times) return null;
   const ticks = ticksFor(ranges.flatMap((range) => [range.minimum, range.maximum]));
   const label = (time: number) => periodLabel(time, period);
   const height = 240;
@@ -496,7 +498,7 @@ export function RangeBands({ ranges, period, record, unit }: { ranges: Range[]; 
         return (
           <>
             <ValueAxis ticks={ticks} left={left} right={right} y={y} />
-            <polygon className="band" points={[...ranges.map((range) => at(range, range.maximum)), ...[...ranges].reverse().map((range) => at(range, range.minimum))].join(" ")} />
+            <polygon className="band" points={[...ranges.map((range) => at(range, range.maximum)), ...ranges.toReversed().map((range) => at(range, range.minimum))].join(" ")} />
             <polyline className="line" points={ranges.map((range) => at(range, range.average)).join(" ")} />
             {ranges.map((range) => (
               <g key={range.start} className="point">
@@ -514,14 +516,16 @@ export function RangeBands({ ranges, period, record, unit }: { ranges: Range[]; 
 }
 
 export function SeverityChart({ entries }: { entries: Severity[] }) {
-  if (!entries.length) return null;
-  const times = timeDomain(entries.map((entry) => entry.time))!;
+  const first = entries[0];
+  const last = entries.at(-1);
+  const times = timeDomain(entries.map((entry) => entry.time));
+  if (!first || !last || !times) return null;
   const ticks = [1, 4, 7, 10];
   const height = 220;
   return (
     <Figure
       caption="Severity as entered, on a scale of 1 to 10, by date"
-      label={`Severity chart on a scale of 1 to 10: ${entries.length} ${entries.length === 1 ? "entry" : "entries"} from ${formatDate(entries[0]!.date)} to ${formatDate(entries.at(-1)!.date)}`}
+      label={`Severity chart on a scale of 1 to 10: ${entries.length} ${entries.length === 1 ? "entry" : "entries"} from ${formatDate(first.date)} to ${formatDate(last.date)}`}
       height={height}
       columns={[
         { name: "date", label: "Date", kind: "timestamp" },
@@ -541,8 +545,8 @@ export function SeverityChart({ entries }: { entries: Severity[] }) {
           <>
             <ValueAxis ticks={ticks} left={left} right={right} y={y} />
             <DateAxis domain={times} left={left + 8} right={right - 8} y={height - 30} />
-            {entries.map((entry, index) => (
-              <g key={index} className="point">
+            {keyed(entries, (entry) => `${entry.date} ${entry.title} ${entry.severity}`).map(([key, entry]) => (
+              <g key={key} className="point">
                 <title>{`${formatDate(entry.date)}: ${entry.title}. Severity ${entry.severity} of 10`}</title>
                 <circle cx={x(entry.time)} cy={y(entry.severity)} r={6} className="dot" />
               </g>
@@ -554,11 +558,11 @@ export function SeverityChart({ entries }: { entries: Severity[] }) {
   );
 }
 
-/** A small line with its own scale, for one measurement in one unit. */
 export function Sparkline({ title, points, domain }: { title: string; points: Point[]; domain?: [number, number] }) {
-  if (!points.length) return null;
-  const { record, unit } = points[0]!;
-  const times = domain ?? timeDomain(points.map((point) => point.time))!;
+  const first = points[0];
+  const times = domain ?? timeDomain(points.map((point) => point.time));
+  if (!first || !times) return null;
+  const { record, unit } = first;
   const values = points.map((point) => point.value);
   const height = 80;
   return (
@@ -580,8 +584,8 @@ export function Sparkline({ title, points, domain }: { title: string; points: Po
         return (
           <>
             <polyline className="line" points={points.map((point) => `${x(point.time)},${y(point.value)}`).join(" ")} />
-            {points.map((point, index) => (
-              <circle key={index} cx={x(point.time)} cy={y(point.value)} r={3} className="dot">
+            {keyed(points, pointKey).map(([key, point]) => (
+              <circle key={key} cx={x(point.time)} cy={y(point.value)} r={3} className="dot">
                 <title>{`${formatDate(point.date)}: ${point.value} ${point.unit}`}</title>
               </circle>
             ))}

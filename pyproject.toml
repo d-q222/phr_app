@@ -1,7 +1,3 @@
-# NOTE: target-version matches the actual .venv interpreter. The venv was upgraded from
-# 3.9.6 to 3.12 on 2026-08-01, so pyupgrade
-# may now rewrite to 3.12 syntax (e.g. `datetime.UTC`) that the runtime can execute.
-# Keep this in sync with the interpreter — a target ahead of the runtime breaks the suite.
 [project]
 name = "phr-app"
 version = "0.1.0"
@@ -13,32 +9,74 @@ dependencies = [
     "uvicorn>=0.52.4",
 ]
 
+[project.optional-dependencies]
+files = ["pandas"]
+
+[dependency-groups]
+dev = ["actionlint-py", "httpx2", "psycopg[binary]", "pytest", "pytest-xdist", "ruff", "shellcheck-py", "ty", "vulture"]
+
+[tool.uv]
+package = false
+
 [tool.pytest.ini_options]
+pythonpath = [".", "scripts"]
 markers = ["sqlite_only: about SQLite files, so skipped when the suite runs on PostgreSQL"]
+filterwarnings = ["error"]
+xfail_strict = true
+faulthandler_timeout = 60
+faulthandler_exit_on_timeout = true
 
 [tool.ruff]
 target-version = "py312"
-line-length = 100
-exclude = [".venv", "data", ".pytest_cache"]
+line-length = 160
+exclude = [".venv", "data", ".pytest_cache", "node_modules", ".claude"]
 
 [tool.ruff.lint]
-# E/F = pyflakes+pycodestyle, I = import sorting, UP = pyupgrade,
-# B = bugbear, F401 = unused imports (the "irrelevant code" signal).
-# C901/PLR09xx = the mechanical proxies for the AGENTS.md §6.2 "structure has grown"
-# signals: over-complex functions, too many args, sprawling functions.
-select = ["E", "F", "I", "UP", "B", "C901", "PLR0913", "PLR0915"]
-ignore = ["E501"]  # line length handled by the formatter, not enforced as an error
+select = ["ALL"]
+ignore = [
+    "ANN", "COM812", "CPY", "D", "DTZ005", "DTZ011", "E501", "EM", "FAST003", "FBT", "INP001", "N818", "PLC0415", "PLR2004", "RUF001", "TC", "TRY003", "TRY004", "TRY300", "TRY301",
+]
+unfixable = ["T201"]
+
+[tool.ruff.lint.pep8-naming]
+extend-ignore-names = ["do_*"]
 
 [tool.ruff.lint.mccabe]
-max-complexity = 12  # default 10; +2 headroom for this codebase's branchy UI handlers
+max-complexity = 12
 
 [tool.ruff.lint.pylint]
-# max-args 7 (default 5) fits the person_id + date-range + filters + db_path idiom;
-# genuine outliers (8+ args, 60+ statements) still fail. Pre-existing violators are
-# grandfathered with line-level `# noqa` — new sprawl fails, old debt stays visible.
 max-args = 7
+max-returns = 8
 max-statements = 60
 
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+"urllib.request".msg = "Only ai_config.py may open a connection, and only to this computer."
+"http.client".msg = "Only ai_config.py may open a connection, and only to this computer."
+"requests".msg = "Only ai_config.py may open a connection, and only to this computer."
+"httpx".msg = "Only ai_config.py may open a connection, and only to this computer."
+"socket".msg = "Only backend/local.py may listen."
+"pickle".msg = "Unpickling runs whatever is in the file."
+
 [tool.ruff.lint.per-file-ignores]
-# Tests may take many fixture args and be long; the complexity gate targets app/service code.
-"tests/*" = ["PLR0913", "PLR0915"]
+"tests/*" = ["PLR0913", "PLR0915", "PT011", "PT012", "PT018", "S", "SLF001", "DTZ", "ARG", "TID251"]
+"conftest.py" = ["S", "SLF001"]
+"scripts/*" = ["T201", "S311", "S603", "S607"]
+"scripts/check_demo.py" = ["S310", "TID251"]
+"backend/local.py" = ["T201", "TID251"]
+"ai_config.py" = ["S310", "TID251"]
+"backend/upgrade.py" = ["S608"]
+"backend/migrations/versions/*" = ["S608"]
+
+[tool.vulture]
+min_confidence = 60
+ignore_decorators = ["@router.*", "@app.*", "@pytest.fixture*", "@event.*", "@field_validator*", "@model_validator*", "@declared_attr*"]
+ignore_names = ["redirect_request", "text_factory", "do_*", "log_message", "model_config", "type_annotation_map", "__table_args__"]
+
+[tool.ty.src]
+include = ["*.py", "backend", "scripts"]
+exclude = ["conftest.py"]
+
+[tool.ty.rules]
+invalid-argument-type = "ignore"
+no-matching-overload = "ignore"
+deprecated = "ignore"

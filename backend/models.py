@@ -1,15 +1,7 @@
-"""The database schema. These declarations are the only place it is defined.
-
-Columns hold real types. A source value a column cannot hold ("sometime last year" in a date) is
-never coerced or dropped: ``db.py`` keeps it verbatim in ``unreadable_values`` on the same row and
-puts it back on every read, so no health record disappears because one field was written oddly.
-
-Portable types only (ADR-0003): the suite runs on SQLite and PostgreSQL.
-"""
-
 from __future__ import annotations
 
 from datetime import date, datetime
+from typing import ClassVar
 
 from sqlalchemy import CheckConstraint, Date, DateTime, ForeignKey, Index, Numeric, Text
 from sqlalchemy.dialects import sqlite
@@ -17,15 +9,12 @@ from sqlalchemy.orm import DeclarativeBase, Mapped, declared_attr, mapped_column
 
 from models import APPOINTMENT_STATUSES, LAB_FLAGS, MEDICATION_STATUSES, REMINDER_STATUSES
 
-# Stored as "2026-01-31T08:00:00", the format every existing file already uses.
-Timestamp = DateTime().with_variant(
-    sqlite.DATETIME(storage_format="%(year)04d-%(month)02d-%(day)02dT%(hour)02d:%(minute)02d:%(second)02d"), "sqlite"
-)
+Timestamp = DateTime().with_variant(sqlite.DATETIME(storage_format="%(year)04d-%(month)02d-%(day)02dT%(hour)02d:%(minute)02d:%(second)02d"), "sqlite")
 Measurement = Numeric(asdecimal=False).with_variant(sqlite.REAL(), "sqlite")
 
 
 class Base(DeclarativeBase):
-    type_annotation_map = {str: Text, date: Date, datetime: Timestamp, float: Measurement}
+    type_annotation_map: ClassVar = {str: Text, date: Date, datetime: Timestamp, float: Measurement}
 
 
 def _one_of(column: str, choices: list[str]) -> CheckConstraint:
@@ -34,13 +23,10 @@ def _one_of(column: str, choices: list[str]) -> CheckConstraint:
 
 
 def _present(*columns: str) -> list[CheckConstraint]:
-    """Required, but allowed to be unreadable: the source value is then in ``unreadable_values``."""
     return [CheckConstraint(f"{column} IS NOT NULL OR unreadable_values IS NOT NULL", name=f"{column}_present") for column in columns]
 
 
 class Record:
-    """What every table carries."""
-
     id: Mapped[int] = mapped_column(primary_key=True, sort_order=-2)
     unreadable_values: Mapped[str | None] = mapped_column(sort_order=200)
 
@@ -51,17 +37,15 @@ class Dated:
 
 
 class Owned(Record):
-    """A record that belongs to one profile and is deleted with it."""
-
     @declared_attr
-    def person_id(cls) -> Mapped[int]:
+    def person_id(self) -> Mapped[int]:
         return mapped_column(ForeignKey("people.id", ondelete="CASCADE"), sort_order=-1)
 
 
 def _table(name: str, *constraints: CheckConstraint, dated: bool = True) -> tuple:
     required = _present("created_at", "updated_at") if dated else _present("created_at")
     renamed = [CheckConstraint(item.sqltext, name=f"{name}_{item.name}") for item in (*constraints, *required)]
-    return (*renamed, {"sqlite_autoincrement": True})  # a deleted record's id is never handed out again
+    return (*renamed, {"sqlite_autoincrement": True})
 
 
 class Person(Record, Dated, Base):
@@ -83,7 +67,7 @@ class Allergy(Owned, Dated, Base):
     __table_args__ = _table("allergies")
     allergen: Mapped[str]
     reaction: Mapped[str | None]
-    severity: Mapped[str | None]  # words from the source; not the 1-10 scale of HealthEntry.severity
+    severity: Mapped[str | None]
     notes: Mapped[str | None]
 
 
@@ -104,7 +88,7 @@ class LabResult(Owned, Dated, Base):
     __tablename__ = "lab_results"
     __table_args__ = _table("lab_results", _one_of("flag", LAB_FLAGS), *_present("lab_date"))
     test_name: Mapped[str]
-    result_value: Mapped[str | None]  # exactly as the source wrote it, "<0.01" included
+    result_value: Mapped[str | None]
     numeric_value: Mapped[float | None]
     unit: Mapped[str | None]
     reference_low: Mapped[float | None]
@@ -116,9 +100,7 @@ class LabResult(Owned, Dated, Base):
 
 class HealthEntry(Owned, Dated, Base):
     __tablename__ = "health_entries"
-    __table_args__ = _table(
-        "health_entries", CheckConstraint("severity BETWEEN 1 AND 10", name="severity_scale"), *_present("entry_date")
-    )
+    __table_args__ = _table("health_entries", CheckConstraint("severity BETWEEN 1 AND 10", name="severity_scale"), *_present("entry_date"))
     entry_date: Mapped[date | None]
     title: Mapped[str]
     body_system: Mapped[str | None]
@@ -151,10 +133,10 @@ class Reminder(Owned, Dated, Base):
 class WearableRecord(Owned, Base):
     __tablename__ = "wearable_records"
     __table_args__ = _table("wearable_records", *_present("value"), dated=False)
-    metric_type: Mapped[str]  # open vocabulary: devices report metrics this app has no name for
+    metric_type: Mapped[str]
     value: Mapped[float | None]
     unit: Mapped[str | None]
-    timestamp: Mapped[str]  # source text: its UTC offset says when the reading happened
+    timestamp: Mapped[str]
     source: Mapped[str | None]
     created_at: Mapped[datetime | None] = mapped_column(sort_order=100)
 
@@ -179,5 +161,4 @@ Index("idx_wearable_records_person_timestamp", WearableRecord.person_id, Wearabl
 Index("idx_wearable_records_person_metric", WearableRecord.person_id, WearableRecord.metric_type)
 Index("idx_conditions_person_name", Condition.person_id, Condition.condition_name)
 
-# Parents before children: imports insert in this order.
 MODELS = [Person, Allergy, Medication, LabResult, HealthEntry, Appointment, Reminder, WearableRecord, Condition]

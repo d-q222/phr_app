@@ -28,10 +28,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /**
-         * List People
-         * @description Every profile. ``in_use=false`` only looks, so a page nobody is using does not hold a profile open.
-         */
+        /** List People */
         get: operations["list_people_api_people_get"];
         put?: never;
         /** Create Person */
@@ -103,10 +100,7 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /**
-         * Set Password
-         * @description Set or change the password. The profile is then locked in every browser, this one included.
-         */
+        /** Set Password */
         put: operations["set_password_api_people__person_id__password_put"];
         post?: never;
         /** Remove Password */
@@ -165,10 +159,7 @@ export interface paths {
         delete: operations["delete_record_api_people__person_id__records__table___record_id__delete"];
         options?: never;
         head?: never;
-        /**
-         * Edit Record
-         * @description Change the fields sent and no others.
-         */
+        /** Edit Record */
         patch: operations["edit_record_api_people__person_id__records__table___record_id__patch"];
         trace?: never;
     };
@@ -325,40 +316,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/ai/key": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        /** Store Ai Key */
-        put: operations["store_ai_key_api_ai_key_put"];
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/ai/test": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Test Ai Key */
-        post: operations["test_ai_key_api_ai_test_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/people/{person_id}/export/backup": {
         parameters: {
             query?: never;
@@ -499,33 +456,34 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** AiAnswer */
+        AiAnswer: {
+            /** Text */
+            text: string;
+            /**
+             * Written By
+             * @enum {string}
+             */
+            written_by: "model" | "app";
+            /** Left Out */
+            left_out: number;
+            /** Sources */
+            sources: components["schemas"]["Source"][];
+            /** Problem */
+            problem?: string | null;
+        };
         /** AiSettings */
         AiSettings: {
-            /** Provider */
-            provider: string;
-            /** Key Configured */
-            key_configured: boolean;
             /** Replay */
             replay: boolean;
             /** Model */
-            model: string;
-            /** Chat Models */
-            chat_models: string[];
-            /** Max Tokens */
-            max_tokens: number;
-            /** Context Bytes */
-            context_bytes: number;
-            /** Can Store Key */
-            can_store_key: boolean;
+            model: string | null;
+            /** Problem */
+            problem: string | null;
             /** Privacy Notice */
             privacy_notice: string;
             /** Example Questions */
             example_questions: string[];
-        };
-        /** ApiKey */
-        ApiKey: {
-            /** Api Key */
-            api_key: string;
         };
         /** BodyArea */
         BodyArea: {
@@ -574,11 +532,6 @@ export interface components {
             /** Flagged */
             flagged: ("current" | "historical") | null;
         };
-        /** ChatReply */
-        ChatReply: {
-            /** Answer */
-            answer: string;
-        };
         /** ChatRequest */
         ChatRequest: {
             /** Question */
@@ -588,17 +541,8 @@ export interface components {
              * @default []
              */
             history: components["schemas"]["Turn"][];
-            /**
-             * Consent
-             * @default false
-             */
-            consent: boolean;
         };
-        /**
-         * ConditionRecords
-         * @description A tracked condition and the records commonly kept for it. ``mapped`` is false when this app
-         *     knows no such records, which is different from knowing them and finding none.
-         */
+        /** ConditionRecords */
         ConditionRecords: {
             /** Name */
             name: string;
@@ -691,10 +635,7 @@ export interface components {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
         };
-        /**
-         * Imported
-         * @description What an import did. ``counts`` is null for a backup restore, which does not count its records.
-         */
+        /** Imported */
         Imported: {
             /** Counts */
             counts: {
@@ -745,10 +686,7 @@ export interface components {
         InsightReport: {
             /** Report */
             report: string;
-            /** Warning */
-            warning?: string | null;
-            /** Provider Details */
-            provider_details?: string | null;
+            ai?: components["schemas"]["AiAnswer"] | null;
         };
         /** InsightRequest */
         InsightRequest: {
@@ -779,11 +717,6 @@ export interface components {
              * @default false
              */
             use_ai: boolean;
-            /**
-             * Consent
-             * @default false
-             */
-            consent: boolean;
         };
         /** NewPassword */
         NewPassword: {
@@ -792,24 +725,12 @@ export interface components {
             /** Hint */
             hint?: string | null;
         };
-        /** Outcome */
-        Outcome: {
-            /** Ok */
-            ok: boolean;
-            /** Message */
-            message: string;
-            /** Detail */
-            detail?: string | null;
-        };
         /** Password */
         Password: {
             /** Password */
             password: string;
         };
-        /**
-         * PersonEdit
-         * @description Only the fields sent are changed.
-         */
+        /** PersonEdit */
         PersonEdit: {
             /** Name */
             name?: string | null;
@@ -839,10 +760,7 @@ export interface components {
             /** Notes */
             notes?: string | null;
         };
-        /**
-         * PersonOut
-         * @description A profile. A locked one carries only what is needed to unlock it.
-         */
+        /** PersonOut */
         PersonOut: {
             /** Id */
             id: number;
@@ -888,6 +806,15 @@ export interface components {
             newest_first: boolean;
             /** Fields */
             fields: components["schemas"]["Field"][];
+        };
+        /** Source */
+        Source: {
+            /** Table */
+            table: string;
+            /** Id */
+            id: number;
+            /** Label */
+            label: string;
         };
         /** Turn */
         Turn: {
@@ -1632,7 +1559,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ChatReply"];
+                    "application/json": components["schemas"]["AiAnswer"];
                 };
             };
             /** @description Validation Error */
@@ -1662,59 +1589,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AiSettings"];
-                };
-            };
-        };
-    };
-    store_ai_key_api_ai_key_put: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ApiKey"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Outcome"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    test_ai_key_api_ai_test_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Outcome"];
                 };
             };
         };

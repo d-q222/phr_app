@@ -1,10 +1,3 @@
-"""Who is asking, and whose records they may see.
-
-A profile password is a lock on a shared family computer, not an account. Unlocking puts the profile in
-this browser's session, held in memory: it ends after a quiet spell, when the password changes, and when
-the app stops. ``OpenPerson`` is the only way a route reaches one person's records.
-"""
-
 from __future__ import annotations
 
 import secrets
@@ -33,13 +26,10 @@ WAIT_SECONDS = 30
 class _Session:
     started: float
     seen: float
-    # Profile id to the password hash it was unlocked with, so a new password locks it everywhere.
     unlocked: dict[int, str] = field(default_factory=dict)
 
 
 class Sessions:
-    """Unlocked profiles per browser. The wall clock is used because others stop while a laptop sleeps."""
-
     def __init__(self, clock: Callable[[], float] = time.time):
         self._clock = clock
         self._guard = threading.Lock()
@@ -49,9 +39,7 @@ class Sessions:
     def _live(self, token: str | None, in_use: bool = True) -> _Session | None:
         now = self._clock()
         self._sessions = {
-            key: session
-            for key, session in self._sessions.items()
-            if 0 <= now - session.seen < IDLE_SECONDS and 0 <= now - session.started < LIFETIME_SECONDS
+            key: session for key, session in self._sessions.items() if 0 <= now - session.seen < IDLE_SECONDS and 0 <= now - session.started < LIFETIME_SECONDS
         }
         session = self._sessions.get(token or "")
         if session and in_use:
@@ -65,7 +53,6 @@ class Sessions:
         return unlocked_with is not None and unlocked_with == person.get("profile_password_hash")
 
     def unlock(self, token: str | None, person: dict) -> str:
-        """Record the unlock under a new token, so one planted or seen earlier gains nothing."""
         with self._guard:
             session = self._live(token) or _Session(self._clock(), self._clock())
             self._sessions.pop(token or "", None)
@@ -82,7 +69,6 @@ class Sessions:
                 session.unlocked.pop(person_id, None)
 
     def may_try(self, person_id: int) -> bool:
-        """Count a password attempt before it is checked, so parallel guesses cannot slip past."""
         with self._guard:
             now = self._clock()
             recent = [tried for tried in self._tries.get(person_id, []) if 0 <= now - tried < WAIT_SECONDS]
@@ -111,7 +97,6 @@ def everyone(path: Path | str) -> list[dict]:
 
 
 def find_person(person_id: Annotated[int, InPath(ge=1, le=2**31 - 1)], path: DbPath) -> dict:
-    """The profile row whether or not it is locked. Only for deciding access, never for returning."""
     with db.limit_access(None):
         person = services.get_person(person_id, db_path=path)
     if person is None:
@@ -123,10 +108,8 @@ FoundPerson = Annotated[dict, Depends(find_person)]
 
 
 async def open_person(request: Request, person: FoundPerson) -> AsyncIterator[dict]:
-    """Allow this request one profile's records, if this browser has it unlocked."""
     if is_locked(request, person):
         raise HTTPException(423, "This profile is locked")
-    # Async, so that the limit is set in the request's own context, where the route will see it.
     with db.limit_access({int(person["id"])}):
         yield person
 
@@ -135,7 +118,6 @@ OpenPerson = Annotated[dict, Depends(open_person)]
 
 
 async def open_everyone(request: Request, path: DbPath) -> AsyncIterator[None]:
-    """Allow records of every profile at once, which a single locked profile rules out."""
     if any(is_locked(request, person) for person in everyone(path)):
         raise HTTPException(423, "Unlock every protected profile first")
     with db.limit_access(None):

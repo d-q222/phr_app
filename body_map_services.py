@@ -21,8 +21,6 @@ from body_map_config import (
 
 @dataclass(frozen=True)
 class NormalizedBodyRecord:
-    """One source record normalized for body-map retrieval without medical interpretation."""
-
     record_id: int
     person_id: int
     source_table: str
@@ -60,21 +58,19 @@ _STORED_RELEVANCE_TYPES: dict[str, RelevanceType] = {
     "wearable_records": "wearable_metric",
 }
 
-_SYSTEM_ALIASES = {
-    normalize_record_name(system_id): system_id for system_id in BODY_SYSTEMS
-} | {
-    normalize_record_name(system.display_name): system_id for system_id, system in BODY_SYSTEMS.items()
-} | {
-    "general": "general_preventive",
-    "gastrointestinal": "gastrointestinal_hepatobiliary",
-    "endocrine": "endocrine_metabolic",
-    "renal urinary": "renal_urinary",
-    "immune allergy": "immune_lymphatic",
-}
+_SYSTEM_ALIASES = (
+    {normalize_record_name(system_id): system_id for system_id in BODY_SYSTEMS}
+    | {normalize_record_name(system.display_name): system_id for system_id, system in BODY_SYSTEMS.items()}
+    | {
+        "general": "general_preventive",
+        "gastrointestinal": "gastrointestinal_hepatobiliary",
+        "endocrine": "endocrine_metabolic",
+        "renal urinary": "renal_urinary",
+        "immune allergy": "immune_lymphatic",
+    }
+)
 
-_PART_ALIASES = {
-    normalize_record_name(part_id): part_id for part_id in BODY_PARTS
-} | {
+_PART_ALIASES = {normalize_record_name(part_id): part_id for part_id in BODY_PARTS} | {
     normalize_record_name(part.display_name): part_id for part_id, part in BODY_PARTS.items()
 }
 
@@ -91,8 +87,8 @@ def _stored_ids(value: object, aliases: dict[str, str]) -> tuple[str, ...]:
 
 
 def _stored_mapping(record: dict[str, Any]) -> tuple[tuple[BodyPartId, ...], tuple[BodySystemId, ...]] | None:
-    parts = list(_stored_ids(record.get("body_part"), _PART_ALIASES))
-    systems = list(_stored_ids(record.get("body_system"), _SYSTEM_ALIASES))
+    parts: list[Any] = list(_stored_ids(record.get("body_part"), _PART_ALIASES))
+    systems: list[Any] = list(_stored_ids(record.get("body_system"), _SYSTEM_ALIASES))
     if not parts and not systems:
         return None
 
@@ -139,11 +135,7 @@ def _normalize_record(
             return None
         relevance_type = mapping.relevance_type
         confidence = mapping.confidence
-        strength = next(
-            relationship.relationship_strength
-            for relationship in mapping.body_parts
-            if relationship.id == body_part_id
-        )
+        strength = next(relationship.relationship_strength for relationship in mapping.body_parts if relationship.id == body_part_id)
         mapping_source = "curated_default"
 
     if body_part_id not in body_parts:
@@ -179,11 +171,6 @@ def get_records_for_body_part(
     body_part_id: str,
     db_path: Path | str | None = None,
 ) -> list[NormalizedBodyRecord]:
-    """Return records from the five health-record tables relevant to one body part and person.
-
-    Exact stored health-entry mappings override curated name defaults. Every source query is scoped
-    to ``person_id``; unknown records are excluded and source records are not modified.
-    """
     db_path = db.DB_PATH if db_path is None else db_path
 
     if body_part_id not in BODY_PARTS:

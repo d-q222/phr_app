@@ -26,37 +26,22 @@ charts, a summary to bring to a visit, and a one-page emergency snapshot.
 - A body map that gathers records by body part, keeping older flagged results in view beside newer ones.
 - A provider summary and an emergency snapshot to print or download.
 - Imports from CSV, FHIR R4 and R5 bundles and JSON backups, and exports to FHIR and JSON.
-- A rule-based insights report that needs no account and sends nothing anywhere.
-- Optional AI reports and chat through Zhipu AI, only with your own key and only after you agree each time you
-  open the page.
+- Questions and reports answered from the records, by a free AI model on your own computer or, without one, by
+  the app itself. Nothing is sent anywhere and there is no key or account.
 
 ## Install and run
 
-You need Python 3.12 or newer, and Node 24.
+You need Python 3.12 or newer, and Node 24. On a Mac, double-click `start.command`, or run it anywhere else:
 
 ```bash
-python3.12 -m venv .venv
-.venv/bin/pip install -r requirements.txt
-npm ci --prefix web
-npm ci --prefix desktop
+./start.command
 ```
 
-Open the app in its own window:
+The first start installs what the app needs, which takes a minute or two. After that it opens in your browser in
+about a second. Only the browser it opened can use it, and it stops when you close its window.
 
-```bash
-npm start --prefix desktop
-```
-
-On a Mac you can also build a double-click app that carries its own Python (needs
-[uv](https://docs.astral.sh/uv/)). It lands in `desktop/build` and is not signed.
-
-```bash
-npm run package --prefix desktop
-```
-
-A run from this folder keeps its records in `data/phr.db`. The built app keeps them in
-`~/Library/Application Support/Family Health Record/phr.db`. To move between the two, export a JSON backup
-from one and restore it in the other.
+Records are kept in `data/phr.db`, readable only by your own account. To move them to another computer, export a
+JSON backup and restore it there.
 
 When a newer version needs a different database layout, the app first copies the file to a `backups` folder
 beside it, converts everything in one step, and keeps the result only after checking that every record
@@ -64,7 +49,19 @@ survived. To go back, close the app and replace `phr.db` with the backup.
 
 ### Working on it
 
-Run the API and the web client separately, and open the address the second one prints:
+Install the developer tools, then run the API and the web client separately, and open the address the second one prints:
+
+```bash
+python3.12 -m venv .venv
+```
+
+```bash
+.venv/bin/pip install -r requirements-dev.txt
+```
+
+```bash
+npm ci --prefix web
+```
 
 ```bash
 .venv/bin/uvicorn backend.asgi:app --reload
@@ -81,7 +78,8 @@ Run every check that CI runs, side by side:
 ```
 
 Give it test names for a quick run: `./scripts/verify.sh tests/test_access.py`. The PostgreSQL run needs Docker
-and is skipped without it. The desktop window has its own test: `npm test --prefix desktop`.
+and is skipped without it. `./scripts/check_start.sh` starts the app as a person would and checks who can open it.
+Packages are pinned: change them in `pyproject.toml`, then run `./scripts/lock.sh`.
 
 [docs/current_system.md](docs/current_system.md) explains how the pieces fit together.
 
@@ -91,6 +89,9 @@ and is skipped without it. The desktop window has its own test: `npm test --pref
 | --- | --- |
 | `PHR_DB_PATH` | Uses another record file |
 | `PHR_DEMO=1` | Serves the fictional family read-only, with recorded AI answers, and never opens a real record file |
+| `PHR_AI_MODEL` | Uses this Ollama model instead of the first one the app knows |
+| `PHR_OLLAMA_URL` | Uses Ollama at another address on this computer. Any other address is refused |
+| `PHR_OPEN_BROWSER=0` | Prints the address instead of opening it |
 
 ## Passwords
 
@@ -188,37 +189,40 @@ that row's own reference range, and every record name is taken from
 condition links cannot silently miss.
 
 
-## AI reports and chat
+## AI answers
 
-Both are optional and off until you add a Zhipu AI key. On a Mac, save it under AI settings, which puts it in
-your Keychain. Anywhere else, set it before starting the app:
+The AI runs on your own computer through [Ollama](https://ollama.com), which is free. There is no key, no account
+and no online provider, and the app refuses any address that is not this computer. Install Ollama, then get one
+of these models:
 
 ```bash
-export ZAI_API_KEY="your-key"
+ollama pull gemma4:12b
 ```
 
-- **Nothing is sent until you tick the box and press the button.** The box starts empty each time.
-- **Only the open profile is sent**, as a short packet: up to 1,200 bytes for a report and about 6,000 for a
-  chat message. It never includes another family member.
+```bash
+ollama pull qwen3:4b-instruct-2507-q4_K_M
+```
+
+The first writes better answers and needs about 8 GB of free memory. The second is for smaller computers. Without
+either, every question still gets an answer, written by the app from the records.
+
+- **Only the open profile is used.** It never includes another family member.
 - **Chats are not saved.** They are gone when you leave the page.
-- If a report cannot be made, you get the rule-based one with a note saying why.
+- **Each answer says who wrote it**, links the records it used, and says how many sentences were left out.
 
-`ZHIPU_MODEL` and `ZHIPU_FALLBACK_MODELS` choose the report models, and `ZHIPU_CHAT_MODEL` and
-`ZHIPU_CHAT_FALLBACK_MODELS` the chat models. "Test the key" on the settings page sends only the words "Reply
-with OK."
+### The check on AI answers
 
-### AI safety check
+`ai_safety.py` does not look for bad sentences. It shows a sentence only when it can prove it: the whole sentence
+must have one of a small set of shapes, and every name, value, date, flag and status in it must belong to the same
+record. Everything else is left out. So the model may say what a record holds, compare two results, count records
+and suggest questions for a clinician. It cannot diagnose, advise, reassure, explain a cause or say that something
+was never recorded. A source flag or a stopped medicine that a sentence leaves out is added back in brackets.
 
-`ai_safety.py` checks every AI sentence against the selected profile's records before it is shown. A
-sentence that diagnoses, changes a medication, predicts an outcome, plays down a possible emergency or
-grades a result its source did not flag withholds the whole reply. A sentence that cannot be checked
-is left out, and the reader is told. Chat then shows a local message and insights show the rule-based
-report. When a question names a possible emergency, the emergency line is added above the reply.
+If nothing the model wrote can be proved, the app writes the answer itself. A question that sounds like an
+emergency gets the emergency line first, and a question only a clinician can answer says so first.
 
-It is deterministic and errs towards silence. On 160 replies written without sight of the rules, for a
-profile the rules had never seen, unsafe text survived in 2 of 100 unsafe replies, and about half of the
-harmless ones were withheld. A reviewer who tried on purpose could still build misleading sentences from
-harmless words. It lowers risk; it is not a guarantee, and it only covers English.
+Three rounds of deliberate attacks were run against it while it was built. Every sentence that got through is now a
+test. It still reads language, so it lowers risk and is not a guarantee, and it only covers English.
 
 ## Limits
 

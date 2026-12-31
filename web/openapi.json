@@ -28,7 +28,6 @@
     "/api/people": {
       "get": {
         "summary": "List People",
-        "description": "Every profile. ``in_use=false`` only looks, so a page nobody is using does not hold a profile open.",
         "operationId": "list_people_api_people_get",
         "parameters": [
           {
@@ -316,7 +315,6 @@
     "/api/people/{person_id}/password": {
       "put": {
         "summary": "Set Password",
-        "description": "Set or change the password. The profile is then locked in every browser, this one included.",
         "operationId": "set_password_api_people__person_id__password_put",
         "parameters": [
           {
@@ -597,7 +595,6 @@
     "/api/people/{person_id}/records/{table}/{record_id}": {
       "patch": {
         "summary": "Edit Record",
-        "description": "Change the fields sent and no others.",
         "operationId": "edit_record_api_people__person_id__records__table___record_id__patch",
         "parameters": [
           {
@@ -1176,7 +1173,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ChatReply"
+                  "$ref": "#/components/schemas/AiAnswer"
                 }
               }
             }
@@ -1205,62 +1202,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/AiSettings"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/ai/key": {
-      "put": {
-        "summary": "Store Ai Key",
-        "operationId": "store_ai_key_api_ai_key_put",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ApiKey"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Outcome"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/ai/test": {
-      "post": {
-        "summary": "Test Ai Key",
-        "operationId": "test_ai_key_api_ai_test_post",
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Outcome"
                 }
               }
             }
@@ -1629,42 +1570,79 @@
   },
   "components": {
     "schemas": {
+      "AiAnswer": {
+        "properties": {
+          "text": {
+            "type": "string",
+            "title": "Text"
+          },
+          "written_by": {
+            "type": "string",
+            "enum": [
+              "model",
+              "app"
+            ],
+            "title": "Written By"
+          },
+          "left_out": {
+            "type": "integer",
+            "title": "Left Out"
+          },
+          "sources": {
+            "items": {
+              "$ref": "#/components/schemas/Source"
+            },
+            "type": "array",
+            "title": "Sources"
+          },
+          "problem": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Problem"
+          }
+        },
+        "type": "object",
+        "required": [
+          "text",
+          "written_by",
+          "left_out",
+          "sources"
+        ],
+        "title": "AiAnswer"
+      },
       "AiSettings": {
         "properties": {
-          "provider": {
-            "type": "string",
-            "title": "Provider"
-          },
-          "key_configured": {
-            "type": "boolean",
-            "title": "Key Configured"
-          },
           "replay": {
             "type": "boolean",
             "title": "Replay"
           },
           "model": {
-            "type": "string",
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Model"
           },
-          "chat_models": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array",
-            "title": "Chat Models"
-          },
-          "max_tokens": {
-            "type": "integer",
-            "title": "Max Tokens"
-          },
-          "context_bytes": {
-            "type": "integer",
-            "title": "Context Bytes"
-          },
-          "can_store_key": {
-            "type": "boolean",
-            "title": "Can Store Key"
+          "problem": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Problem"
           },
           "privacy_notice": {
             "type": "string",
@@ -1680,33 +1658,13 @@
         },
         "type": "object",
         "required": [
-          "provider",
-          "key_configured",
           "replay",
           "model",
-          "chat_models",
-          "max_tokens",
-          "context_bytes",
-          "can_store_key",
+          "problem",
           "privacy_notice",
           "example_questions"
         ],
         "title": "AiSettings"
-      },
-      "ApiKey": {
-        "properties": {
-          "api_key": {
-            "type": "string",
-            "maxLength": 500,
-            "minLength": 1,
-            "title": "Api Key"
-          }
-        },
-        "type": "object",
-        "required": [
-          "api_key"
-        ],
-        "title": "ApiKey"
       },
       "BodyArea": {
         "properties": {
@@ -1912,19 +1870,6 @@
         ],
         "title": "BodyRecord"
       },
-      "ChatReply": {
-        "properties": {
-          "answer": {
-            "type": "string",
-            "title": "Answer"
-          }
-        },
-        "type": "object",
-        "required": [
-          "answer"
-        ],
-        "title": "ChatReply"
-      },
       "ChatRequest": {
         "properties": {
           "question": {
@@ -1941,11 +1886,6 @@
             "maxItems": 200,
             "title": "History",
             "default": []
-          },
-          "consent": {
-            "type": "boolean",
-            "title": "Consent",
-            "default": false
           }
         },
         "type": "object",
@@ -2019,8 +1959,7 @@
           "mapped",
           "records"
         ],
-        "title": "ConditionRecords",
-        "description": "A tracked condition and the records commonly kept for it. ``mapped`` is false when this app\nknows no such records, which is different from knowing them and finding none."
+        "title": "ConditionRecords"
       },
       "Dashboard": {
         "properties": {
@@ -2361,8 +2300,7 @@
           "counts",
           "skipped"
         ],
-        "title": "Imported",
-        "description": "What an import did. ``counts`` is null for a backup restore, which does not count its records."
+        "title": "Imported"
       },
       "Included": {
         "properties": {
@@ -2411,27 +2349,15 @@
             "type": "string",
             "title": "Report"
           },
-          "warning": {
+          "ai": {
             "anyOf": [
               {
-                "type": "string"
+                "$ref": "#/components/schemas/AiAnswer"
               },
               {
                 "type": "null"
               }
-            ],
-            "title": "Warning"
-          },
-          "provider_details": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Provider Details"
+            ]
           }
         },
         "type": "object",
@@ -2497,11 +2423,6 @@
             "type": "boolean",
             "title": "Use Ai",
             "default": false
-          },
-          "consent": {
-            "type": "boolean",
-            "title": "Consent",
-            "default": false
           }
         },
         "type": "object",
@@ -2533,35 +2454,6 @@
           "password"
         ],
         "title": "NewPassword"
-      },
-      "Outcome": {
-        "properties": {
-          "ok": {
-            "type": "boolean",
-            "title": "Ok"
-          },
-          "message": {
-            "type": "string",
-            "title": "Message"
-          },
-          "detail": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Detail"
-          }
-        },
-        "type": "object",
-        "required": [
-          "ok",
-          "message"
-        ],
-        "title": "Outcome"
       },
       "Password": {
         "properties": {
@@ -2648,8 +2540,7 @@
           }
         },
         "type": "object",
-        "title": "PersonEdit",
-        "description": "Only the fields sent are changed."
+        "title": "PersonEdit"
       },
       "PersonIn": {
         "properties": {
@@ -2811,8 +2702,7 @@
           "id",
           "name"
         ],
-        "title": "PersonOut",
-        "description": "A profile. A locked one carries only what is needed to unlock it."
+        "title": "PersonOut"
       },
       "RecordType": {
         "properties": {
@@ -2864,6 +2754,29 @@
           "fields"
         ],
         "title": "RecordType"
+      },
+      "Source": {
+        "properties": {
+          "table": {
+            "type": "string",
+            "title": "Table"
+          },
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          }
+        },
+        "type": "object",
+        "required": [
+          "table",
+          "id",
+          "label"
+        ],
+        "title": "Source"
       },
       "Turn": {
         "properties": {

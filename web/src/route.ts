@@ -2,7 +2,6 @@ import { useSyncExternalStore } from "react";
 
 export type Route = { personId: number | null; page: string };
 
-/** Addresses look like `#/2/lab_results`, or `#/family` for pages about no one person. */
 function read(): string {
   return globalThis.location.hash;
 }

@@ -1,5 +1,3 @@
-# Allowlist: nothing uploads unless it is named here. A deploy sends the working folder, and a
-# developer's folder holds a real data/phr.db that must never leave the machine.
 /*
 !/vercel.json
 !/pyproject.toml
@@ -11,6 +9,7 @@
 !/models.py
 !/ai_chat.py
 !/ai_config.py
+!/ai_notices.py
 !/ai_safety.py
 !/body_map_config.py
 !/body_map_services.py

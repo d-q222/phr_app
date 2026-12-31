@@ -21,25 +21,24 @@ export const MEDICATIONS: RecordType = {
 };
 
 export const AI = {
-  provider: "zhipu",
-  key_configured: true,
   replay: false,
-  model: "glm",
-  chat_models: ["glm"],
-  max_tokens: 220,
-  context_bytes: 1200,
-  can_store_key: true,
-  privacy_notice: "Selected records leave this computer.",
+  model: "small-model",
+  problem: null as string | null,
+  privacy_notice: "Nothing leaves this computer.",
   example_questions: ["What are my allergies?"],
+};
+
+export const ANSWER = {
+  text: "Penicillin is recorded as an allergy.",
+  written_by: "model",
+  left_out: 0,
+  sources: [{ table: "allergies", id: 1, label: "Penicillin" }],
+  problem: null as string | null,
 };
 
 export type Sent = { method: string; path: string; body: unknown };
 type Answer = unknown | ((sent: Sent) => unknown);
 
-/**
- * Stand in for the API. Keys look like "GET /api/people". A value is the JSON to answer with, a
- * Response, or a function of what was sent. An address with no answer fails the test loudly.
- */
 export function fakeApi(answers: Record<string, Answer>): Sent[] {
   const all: Record<string, Answer> = {
     "GET /api/people": [ALEX],
@@ -72,7 +71,6 @@ export function refusal(status: number, detail: unknown): Response {
   return Response.json({ detail }, { status });
 }
 
-/** Open the whole app at one address. */
 export function openApp(address: string) {
   globalThis.location.hash = address;
   return render(<App />);

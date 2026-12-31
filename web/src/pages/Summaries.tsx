@@ -1,11 +1,11 @@
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { api, saveFile, send, type Person } from "../api/client";
 import { DateRange, Report, useDateRange } from "../Report";
 import { Load, PageTitle, useLoad } from "../ui";
 import "./app-pages.css";
 
-function Document({ load, dependencies, file }: { load: () => Promise<string>; dependencies: unknown[]; file: string }) {
-  const text = useLoad(load, dependencies);
+function Document({ load, file }: { load: () => Promise<string>; file: string }) {
+  const text = useLoad(load);
   return (
     <Load from={text} what="Records">
       {(markdown) => (
@@ -31,6 +31,16 @@ export function ProviderSummary({ person }: { person: Person }) {
   const range = useDateRange();
   const [include, setInclude] = useState({ labs: true, timeline: true, wearables: true });
   const { start, end } = range;
+  const load = useCallback(
+    () =>
+      send(
+        api.GET("/api/people/{person_id}/provider-summary", {
+          params: { path: { person_id: person.id }, query: { ...(start && { start }), ...(end && { end }), ...include } },
+          parseAs: "text",
+        }),
+      ),
+    [person.id, start, end, include],
+  );
   return (
     <>
       <PageTitle title="Provider summary">A written summary of these records to bring to a visit.</PageTitle>
@@ -48,18 +58,7 @@ export function ProviderSummary({ person }: { person: Person }) {
       </div>
       <section>
         {range.ready ? (
-          <Document
-            file="provider_summary.md"
-            dependencies={[person.id, start, end, include.labs, include.timeline, include.wearables]}
-            load={() =>
-              send(
-                api.GET("/api/people/{person_id}/provider-summary", {
-                  params: { path: { person_id: person.id }, query: { ...(start && { start }), ...(end && { end }), ...include } },
-                  parseAs: "text",
-                }),
-              )
-            }
-          />
+          <Document file="provider_summary.md" load={load} />
         ) : (
           <p className="quiet">Finish the dates to see the summary.</p>
         )}
@@ -69,14 +68,11 @@ export function ProviderSummary({ person }: { person: Person }) {
 }
 
 export function EmergencySnapshot({ person }: { person: Person }) {
+  const load = useCallback(() => send(api.GET("/api/people/{person_id}/emergency-snapshot", { params: { path: { person_id: person.id } }, parseAs: "text" })), [person.id]);
   return (
     <>
       <PageTitle title="Emergency snapshot">Key records on one page. In an emergency, call your local emergency number.</PageTitle>
-      <Document
-        file="emergency_snapshot.md"
-        dependencies={[person.id]}
-        load={() => send(api.GET("/api/people/{person_id}/emergency-snapshot", { params: { path: { person_id: person.id } }, parseAs: "text" }))}
-      />
+      <Document file="emergency_snapshot.md" load={load} />
     </>
   );
 }

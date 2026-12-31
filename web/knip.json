@@ -1,0 +1,4 @@
+{
+  "ignore": ["src/api/schema.ts"],
+  "ignoreDependencies": ["@fontsource-variable/atkinson-hyperlegible-next"]
+}

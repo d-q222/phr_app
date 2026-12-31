@@ -2,11 +2,11 @@
 
 The routes, parameters and shapes are generated from the code. Do not write them out here.
 
-- Running server: `/api/docs` (page) and `/api/openapi.json`.
+- Running server: <http://127.0.0.1:8000/api/openapi.json>.
 - Committed copy: `web/openapi.json`, written by `scripts/export_openapi.py`.
 - Client types: `web/src/api/schema.ts`. Regenerate both with `npm run --prefix web api:types`.
 
-The desktop server also requires its launch token on every request, the docs included.
+A server opened by `start.command` also answers only the browser it opened.
 
 This file holds only what the generated spec cannot say.
 
@@ -15,13 +15,12 @@ This file holds only what the generated spec cannot say.
 | Code | Meaning |
 |---|---|
 | 400 | Host other than `127.0.0.1` or `localhost` (not in the demo) |
-| 403 | Wrong password, missing launch token, write from another site, or write in the demo |
+| 403 | Wrong password, a browser `start.command` did not open, write from another site, or write in the demo |
 | 404 | No such profile or record, or the record belongs to someone else |
 | 413 | Uploaded file over 100 MB |
-| 422 | Bad input, unknown field or table, missing AI consent, or an import that changed nothing |
+| 422 | Bad input, unknown field or table, or an import that changed nothing |
 | 423 | Profile is locked, or an all-profile action while any profile is locked |
 | 429 | Too many password tries: 5 per profile in 30 seconds |
-| 502 | The AI provider failed (chat only; insights falls back) |
 | 503 | Database busy; retry |
 
 There is no 401: there are no accounts.

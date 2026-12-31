@@ -1,35 +1,3 @@
-"""Build the Devon Marsh demo FHIR Bundle.
-
-Run from the repository root::
-
-    .venv/bin/python scripts/build_demo_bundle.py
-
-Writes ``demo_data/devon_marsh_fhir_bundle.json``. The person is fictional; nothing here is real
-patient data.
-
-Why a generator rather than a hand-written file
------------------------------------------------
-The Bundle carries roughly 1,200 resources across 24 months. That is far past what anyone can keep
-internally consistent by hand, and hand-editing is exactly how a lab's ``flag`` stops matching its
-own value -- the defect class that required a whole remediation pass on the previous demo dataset.
-Here the flag is *computed* from the value against that row's own reference range
-(:func:`_flag_for`), so it cannot drift, and every record name is taken from
-``condition_config.CONDITION_RECORD_MAPPINGS`` so the condition links cannot silently miss.
-
-Determinism
------------
-Output is byte-identical on every run. Dates derive from the fixed :data:`ARC_START`; the only
-variation comes from :data:`SEED` through an explicit ``random.Random`` instance, never the
-module-level ``random`` functions, which share global state with whatever else is running.
-
-What this deliberately does not do
-----------------------------------
-No value here is chosen to look abnormal, and no record asserts that a medication helped. Values
-trend because a demo needs visible movement; the reference ranges are the source's own, and every
-interpretation shown in the app comes from the stored flag rather than from anything computed at
-render time.
-"""
-
 from __future__ import annotations
 
 import json
@@ -50,20 +18,11 @@ PATIENT_REFERENCE = f"Patient/{PATIENT_ID}"
 RELATIONSHIP_EXTENSION_URL = "urn:phr:fhir:StructureDefinition:profile-relationship"
 PROFILE_NOTES_EXTENSION_URL = "urn:phr:fhir:StructureDefinition:profile-notes"
 
-# Nine quarterly draws spanning the arc, the cadence a panel like this is actually repeated at.
 LAB_DATES = [ARC_START + timedelta(days=4 + 91 * index) for index in range(9)]
-# Free T4 is checked half as often as TSH, so it takes every other draw date.
 ALTERNATE_LAB_DATES = LAB_DATES[::2]
 
 
 def _flag_for(value: float, low: float | None, high: float | None) -> str:
-    """Derive a lab flag from a value and that row's own reference range.
-
-    This is the source's classification being recorded, not the app forming a clinical opinion:
-    the range travels with the result, and bounds are inclusive so a value sitting exactly on a
-    limit reads Normal.
-    """
-
     if low is not None and value < low:
         return "Low"
     if high is not None and value > high:
@@ -71,28 +30,18 @@ def _flag_for(value: float, low: float | None, high: float | None) -> str:
     return "Normal"
 
 
-# (test_name, unit, reference_low, reference_high, dates, values)
 LAB_SERIES = [
-    # Hypothyroidism: high on diagnosis, then flat for a year and a half. The chronic anchor -- the
-    # point of the demo beat is that it never resolves and is simply monitored forever.
     ("TSH", "mIU/L", 0.4, 4.0, LAB_DATES, [8.4, 5.9, 3.1, 2.6, 2.4, 2.2, 2.5, 2.3, 2.4]),
     ("Free T4", "ng/dL", 0.8, 1.8, ALTERNATE_LAB_DATES, [0.7, 1.0, 1.2, 1.3, 1.2]),
-    # Gout: the drop lands between the 2025-02-03 and 2025-05-05 draws, either side of the
-    # allopurinol start date below. The chart shows the timing; it does not claim a cause.
     ("Uric Acid", "mg/dL", 3.5, 7.2, LAB_DATES, [9.2, 8.8, 7.4, 6.3, 5.4, 5.1, 4.9, 5.0, 4.8]),
-    # Chronic kidney disease: the one arc that gets worse. A demo where everything improves is a
-    # brochure; this is what the app looks like when it has to show a decline and not interpret it.
     ("Creatinine", "mg/dL", 0.7, 1.3, LAB_DATES, [1.1, 1.2, 1.3, 1.4, 1.5, 1.6, 1.7, 1.8, 1.9]),
     ("eGFR", "mL/min/1.73m2", 60.0, 120.0, LAB_DATES, [78, 74, 70, 66, 61, 57, 52, 47, 42]),
     ("Potassium", "mmol/L", 3.5, 5.1, LAB_DATES, [4.2, 4.3, 4.4, 4.5, 4.7, 4.8, 5.0, 5.2, 5.3]),
     ("Urine Albumin-Creatinine Ratio", "mg/g", None, 30.0, LAB_DATES, [22, 28, 41, 58, 76, 95, 118, 145, 180]),
-    # Asthma: a marker used in assessing asthma, not a diagnosis of it.
     ("Eosinophils", "K/uL", 0.0, 0.5, LAB_DATES, [0.62, 0.58, 0.44, 0.39, 0.41, 0.36, 0.38, 0.34, 0.35]),
-    # Unmapped on purpose: it fills the Labs page without being claimed for any condition.
     ("Hemoglobin", "g/dL", 13.5, 17.5, LAB_DATES, [14.8, 14.6, 14.4, 14.2, 14.0, 13.8, 13.6, 13.4, 13.2]),
 ]
 
-# (metric_type, unit, readings, start_value, end_value, jitter, device)
 WEARABLE_SERIES = [
     ("Sleep", "h", 209, 5.1, 7.2, 0.6, "Sleep tracker"),
     ("Oxygen Saturation", "%", 209, 91.0, 96.0, 1.2, "Pulse oximeter"),
@@ -125,7 +74,6 @@ CONDITIONS = [
     ("Asthma", "Pulmonologist", "2024-08-12", "Followed with weekly peak flow readings."),
 ]
 
-# (name, dose, frequency, start, end, fhir_status, reason)
 MEDICATIONS = [
     ("Levothyroxine", "50 mcg", "Once daily", "2024-09-15", "2025-01-20", "completed", "Hypothyroidism"),
     ("Levothyroxine", "88 mcg", "Once daily", "2025-01-20", None, "active", "Hypothyroidism"),
@@ -136,13 +84,6 @@ MEDICATIONS = [
     ("Cetirizine", "10 mg", "Once daily", "2024-09-05", None, "active", "Seasonal allergies"),
 ]
 
-# (title, body_system, body_part, date, severity, note)
-#
-# `body_part` must alias to a `body_map_config` canonical part or the Body Map cannot place the
-# entry. There is no "foot" part, so a gout flare is stored against Bones -- the app's
-# musculoskeletal organ -- and the location it actually happened in lives in the note. Same
-# principle as dropping a FHIR clinicalStatus: represent what the schema can hold, and put what it
-# cannot into free text rather than forcing it into a field that means something else.
 HEALTH_ENTRIES = [
     ("Fatigue", "Endocrine", "Thyroid", "2024-08-20", 6, "Tired through the afternoons."),
     ("Fatigue", "Endocrine", "Thyroid", "2024-10-12", 5, "Still tired, less than August."),
@@ -167,14 +108,12 @@ HEALTH_ENTRIES = [
     ("Ankle swelling", "Renal/Urinary", "Kidneys", "2026-06-08", 5, "Socks leaving marks."),
 ]
 
-# (allergen, reaction, fhir_severity)
 ALLERGIES = [
     ("Penicillin", "Hives and facial swelling", "severe"),
     ("Peanuts", "Lip swelling", "moderate"),
     ("Grass pollen", "Sneezing and itchy eyes", "mild"),
 ]
 
-# (date, description, provider, location, fhir_status)
 APPOINTMENTS = [
     ("2024-08-12", "Annual physical", "Primary Care", "Riverbend Family Practice", "fulfilled"),
     ("2024-09-15", "Thyroid follow-up", "Endocrinologist", "Riverbend Endocrinology", "fulfilled"),
@@ -194,11 +133,6 @@ APPOINTMENTS = [
     ("2027-01-11", "Kidney function review", "Nephrologist", "Riverbend Nephrology", "booked"),
 ]
 
-# (reminder_type, title, due_date, fhir_status)
-#
-# The app derives "Overdue" from a past due date plus a status that is not Completed or Dismissed,
-# so a past-dated `requested` Task is what makes the dashboard's overdue tile non-zero. FHIR has no
-# status that maps to Overdue directly.
 REMINDERS = [
     ("Lab", "Quarterly kidney panel", "2026-07-25", "requested"),
     ("Medication", "Refill allopurinol", "2026-07-30", "requested"),
@@ -257,8 +191,6 @@ def _condition_resources() -> list[dict]:
                 "subject": {"reference": PATIENT_REFERENCE},
                 "code": _codeable(name),
                 "recordedDate": noted,
-                # Matches models.CONDITION_SOURCES exactly. Anything else imports blank rather than
-                # inventing a provider category, which is the behaviour the importer is built for.
                 "recorder": {"display": source},
                 "note": [{"text": note}],
             }
@@ -299,8 +231,6 @@ def _wearable_resource(index: int, metric: str, unit: str, day: date, value: flo
         "resourceType": "Observation",
         "id": f"wear-{index}",
         "status": "final",
-        # Routed by this category text. The resource id must also avoid the substrings "lab" and
-        # "wearable", which fhir._observation_from_resource falls back to when a category is absent.
         "category": [_codeable("Wearable")],
         "subject": {"reference": PATIENT_REFERENCE},
         "code": _codeable(metric),
@@ -326,8 +256,6 @@ def _wearable_resources(rng: random.Random) -> list[dict]:
             index += 1
     for step in range(PEAK_FLOW_READINGS):
         day = _reading_date(step, PEAK_FLOW_READINGS)
-        # Two seasonal dips a year -- a deep one in late spring and a shallower one in winter --
-        # so the variability chart has something a single trend line would flatten away.
         angle = 2 * math.pi * (day.timetuple().tm_yday - 115) / 365.25
         seasonal = -45 * math.cos(angle) - 18 * math.cos(2 * angle)
         value = round(455 + seasonal + rng.uniform(-12, 12), 1)
@@ -342,8 +270,6 @@ def _health_entry_resources() -> list[dict]:
         resources.append(
             {
                 "resourceType": "Observation",
-                # Neither "lab" nor "wearable" appears in this id, and no body-system name contains
-                # them either, so these route to health_entries by falling through both checks.
                 "id": f"entry-{index}",
                 "status": "final",
                 "category": [_codeable(system)],
@@ -442,13 +368,6 @@ def _task_resources() -> list[dict]:
 
 
 def build_bundle() -> tuple[dict, dict[str, int]]:
-    """Return the Bundle and the per-table row counts a clean import should produce.
-
-    The counts are the contract the routing test asserts against. An Observation that lands in the
-    wrong table still imports cleanly and leaves ``skipped`` empty, so counts are the only thing
-    that catches a misroute.
-    """
-
     rng = random.Random(SEED)
     labs = _lab_resources()
     wearables = _wearable_resources(rng)

@@ -14,7 +14,7 @@ Check all relevant paths for:
 - demo/real database-path separation,
 - unresolved FHIR patient references or unsafe fallbacks,
 - accidental inclusion of secrets or excessive patient context,
-- explicit consent before external AI transmission,
+- no health data leaving this computer, and no online AI provider,
 - diagnosis, prescription, medication-change, prognosis, or unsafe urgent-care language,
 - raw-value interpretation that is not supported by source flags,
 - data deletion, REPLACE semantics, migration, or foreign-key risk,

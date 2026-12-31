@@ -1,5 +1,3 @@
-"""Alembic runs inside the app, on a connection ``backend/upgrade.py`` opens."""
-
 from alembic import context
 
 from backend.models import Base

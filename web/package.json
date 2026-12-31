@@ -10,7 +10,8 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "test": "vitest run",
-    "api:types": "cd .. && ${PHR_VERIFY_PYTHON_BIN:-python3} -m scripts.export_openapi && cd web && openapi-typescript openapi.json -o src/api/schema.ts"
+    "lint": "oxlint --deny-warnings",
+    "api:types": "cd .. && ${PHR_VERIFY_PYTHON_BIN:-.venv/bin/python} -m scripts.export_openapi && cd web && openapi-typescript openapi.json -o src/api/schema.ts"
   },
   "dependencies": {
     "@fontsource-variable/atkinson-hyperlegible-next": "^6.0.0",
@@ -27,7 +28,9 @@
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.4.0",
     "jsdom": "^29.1.1",
+    "knip": "^6.59.0",
     "openapi-typescript": "^7.13.0",
+    "oxlint": "^1.100.0",
     "typescript": "^5.9.3",
     "vite": "^8.4.6",
     "vitest": "^5.1.2"

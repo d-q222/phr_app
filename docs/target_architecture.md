@@ -23,6 +23,5 @@ including the rules that came from this plan. The framework decisions are in `do
 
 ## Still open
 
-- One `LLMProvider` interface. Chat and insights still have separate retry code.
 - Time zones on `created_at` and `updated_at`.
 - The items under deferred decisions in `docs/migration_map.md`.

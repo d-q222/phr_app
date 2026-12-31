@@ -4,6 +4,7 @@ import { formatDate } from "../format";
 import { useApp } from "../people";
 import { DateRange, Report, useDateRange } from "../Report";
 import { messageOf, Notice, PageTitle } from "../ui";
+import { AiAnswer, AiStatus } from "./AiAnswer";
 import "./app-pages.css";
 
 type Focus = Schemas["InsightRequest"]["focus_area"];
@@ -43,7 +44,6 @@ export function Insights({ person }: { person: Person }) {
   const range = useDateRange();
   const [include, setInclude] = useState(ALL_PARTS);
   const [focus, setFocus] = useState<Focus>("General overview");
-  const [consent, setConsent] = useState(false);
   const [made, setMade] = useState<Made | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -58,7 +58,7 @@ export function Insights({ person }: { person: Person }) {
   ].join(" ");
 
   async function make(useAi: boolean) {
-    if (busy || !range.ready || (useAi && !consent)) return;
+    if (busy || !range.ready) return;
     setBusy(true);
     setMade(null);
     setError(null);
@@ -66,7 +66,7 @@ export function Insights({ person }: { person: Person }) {
       const report = await send(
         api.POST("/api/people/{person_id}/insights", {
           params: { path: { person_id: person.id } },
-          body: { start, end, focus_area: focus, include, use_ai: useAi, consent: useAi && consent },
+          body: { start, end, focus_area: focus, include, use_ai: useAi },
         }),
       );
       const kind = !useAi ? "Rule-based report" : ai.replay ? "Recorded sample AI report" : "AI report";
@@ -105,16 +105,8 @@ export function Insights({ person }: { person: Person }) {
       </div>
       <section aria-label="AI report">
         <h2>AI report</h2>
-        <p>
-          {ai.replay
-            ? "This is a recorded sample. No AI provider is called and nothing leaves this app."
-            : "This sends the selected records to Zhipu AI. Do not include information you do not want sent."}
-        </p>
-        <label className="check consent">
-          <input type="checkbox" checked={consent} onChange={(event) => setConsent(event.target.checked)} />
-          {ai.replay ? "I understand this is a recorded sample report and no data is sent." : "I understand selected profile context will be sent to Zhipu AI."}
-        </label>
-        <button disabled={busy || !consent || !range.ready} onClick={() => make(true)}>
+        <AiStatus />
+        <button disabled={busy || !range.ready} onClick={() => make(true)}>
           Make an AI report
         </button>
       </section>
@@ -126,15 +118,8 @@ export function Insights({ person }: { person: Person }) {
             <h2>{made.kind}</h2>
             {made.settings !== settings && <Notice>The settings above have changed since this report was made.</Notice>}
             <p className="quiet">{made.settings}</p>
-            {made.warning && <Notice tone="problem">{made.warning}</Notice>}
-            {made.provider_details && (
-              <details>
-                <summary>Provider details</summary>
-                <p>{made.provider_details}</p>
-              </details>
-            )}
             <div className="document">
-              <Report>{made.report}</Report>
+              {made.ai ? <AiAnswer answer={made.ai} personId={person.id} text={made.report} /> : <Report>{made.report}</Report>}
             </div>
           </>
         )}

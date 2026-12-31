@@ -26,16 +26,19 @@ def test_listing_people(client):
     assert [p["name"] for p in response.json()] == ["Alice", "Bob"]
     assert [p["id"] for p in response.json()] == [alice, bob]
 
+
 def test_getting_people(client):
-    client, alice, bob = client
+    client, alice, _bob = client
     response = client.get(f"/api/people/{alice}")
     assert response.status_code == 200
     assert response.json()["name"] == "Alice"
 
+
 def test_missing_id(client):
-    client, alice, bob = client
+    client, _alice, _bob = client
     response = client.get("/api/people/999")
     assert response.status_code == 404
+
 
 def test_creating_person(client):
     client, alice, bob = client
@@ -45,30 +48,32 @@ def test_creating_person(client):
         "sex": "Female",
         "relationship": "Child",
         "emergency_contact": "Alice",
-        "notes": "New family member"
+        "notes": "New family member",
     }
-    response = client.post("/api/people", json = new_person_data)
+    response = client.post("/api/people", json=new_person_data)
     data = response.json()
     assert response.status_code == 201
-    assert data['id'] != alice and data['id'] != bob
-    assert data['name'] == "Charlie"
-    assert data['date_of_birth'] == "1990-01-01"
-    assert data['sex'] == "Female"
-    assert data['relationship'] == "Child"
-    assert data['emergency_contact'] == "Alice"
-    assert data['notes'] == "New family member"
+    assert data["id"] != alice and data["id"] != bob
+    assert data["name"] == "Charlie"
+    assert data["date_of_birth"] == "1990-01-01"
+    assert data["sex"] == "Female"
+    assert data["relationship"] == "Child"
+    assert data["emergency_contact"] == "Alice"
+    assert data["notes"] == "New family member"
     assert len(client.get("/api/people").json()) == 3
 
+
 def test_create_with_name_only(client):
-    client, alice, bob = client
-    new_person_data = {'name': 'X'}
-    response = client.post("/api/people", json = new_person_data)
+    client, _alice, _bob = client
+    new_person_data = {"name": "X"}
+    response = client.post("/api/people", json=new_person_data)
     assert response.status_code == 201
 
+
 def test_create_with_empty_data(client):
-    client, alice, bob = client
+    client, _alice, _bob = client
     new_person_data = {}
-    response = client.post("/api/people", json = new_person_data)
+    response = client.post("/api/people", json=new_person_data)
     assert response.status_code == 422
 
 
@@ -99,7 +104,6 @@ def test_demo_database_file_is_opened_read_only(demo_client):
 
 @pytest.mark.parametrize("flag", ["", "0"])
 def test_a_public_host_is_always_the_demo(monkeypatch, tmp_path, flag):
-    """A forgotten or wrong flag on the host must not expose a configured real database."""
     monkeypatch.setenv("VERCEL", "1")
     monkeypatch.setenv("PHR_DEMO", flag)
     monkeypatch.setenv("PHR_DB_PATH", str(tmp_path / "private.db"))

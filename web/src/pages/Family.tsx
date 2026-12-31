@@ -22,7 +22,6 @@ function problemsOf(error: unknown): Problem[] {
   return error instanceof ApiError && error.problems.length ? error.problems : [{ field: null, message: messageOf(error) }];
 }
 
-/** Send one change. Problems stay on the form; success is reported to the page. */
 function useSubmit(onDone: () => void) {
   const [problems, setProblems] = useState<Problem[]>([]);
   const [busy, setBusy] = useState(false);
@@ -175,18 +174,19 @@ function Confirm({ children, yes, no, action, onDone, onCancel }: { children: Re
 
 type Open = { kind: "add" } | { kind: "edit" | "password" | "remove-password" | "delete"; person: Person };
 
+const pathOf = (person: Person) => ({ params: { path: { person_id: person.id } } });
+
 export function Family() {
   const { people, demo, reloadPeople, announce } = useApp();
   const [asked, setOpen] = useState<Open | null>(null);
-  // A dialog about someone holds their details, so it goes when they are locked or gone.
   const open = asked && ("person" in asked ? people.some((person) => person.id === asked.person.id && !person.locked) : true) ? asked : null;
-  if (asked && !open) setOpen(null); // or it would come back by itself when the profile is unlocked
+  if (asked && !open) setOpen(null);
   const isLate = useIsLate();
   const [notice, setNotice] = useState<{ tone: "good" | "problem"; text: string } | null>(null);
   const close = () => setOpen(null);
 
   function done(text: string, form: Open | null = null) {
-    setOpen((current) => (current === form ? null : current)); // another may have been opened since
+    setOpen((current) => (current === form ? null : current));
     setNotice({ tone: "good", text });
     reloadPeople();
   }
@@ -209,7 +209,6 @@ export function Family() {
       </>
     );
 
-  const path = (person: Person) => ({ params: { path: { person_id: person.id } } });
   return (
     <>
       <PageTitle title="Profiles">{demo ? "The demo's fictional family. Profiles cannot be changed." : "Everyone whose records are kept here."}</PageTitle>
@@ -274,7 +273,7 @@ export function Family() {
           <Confirm
             yes="Remove password"
             no="Keep password"
-            action={() => send(api.DELETE("/api/people/{person_id}/password", path(open.person)))}
+            action={() => send(api.DELETE("/api/people/{person_id}/password", pathOf(open.person)))}
             onDone={() => done(`Password removed for ${open.person.name}.`, open)}
             onCancel={close}
           >
@@ -287,7 +286,7 @@ export function Family() {
           <Confirm
             yes={`Delete ${open.person.name} and all records`}
             no="Keep profile"
-            action={() => send(api.DELETE("/api/people/{person_id}", path(open.person)))}
+            action={() => send(api.DELETE("/api/people/{person_id}", pathOf(open.person)))}
             onDone={() => done(`${open.person.name} and all their records were deleted.`, open)}
             onCancel={close}
           >

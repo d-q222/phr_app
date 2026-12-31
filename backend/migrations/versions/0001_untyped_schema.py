@@ -1,10 +1,3 @@
-"""The schema every file had before migrations existed.
-
-Uses IF NOT EXISTS on purpose: running it on an older file adds only the tables that file lacks.
-
-Revision ID: 0001
-"""
-
 from __future__ import annotations
 
 from alembic import op

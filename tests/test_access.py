@@ -1,8 +1,7 @@
-"""Profile locks at the API and storage boundaries. AGENTS.md section 4: locked profiles must not leak."""
-
 from __future__ import annotations
 
 import json
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -13,9 +12,9 @@ import fhir
 import imports_exports
 import insights
 import services
-from backend import access
+from backend import access, main, records, reports, transfer
 from backend.config import Settings
-from backend.main import create_app
+from backend.main import SECURITY_HEADERS, create_app
 from tests.test_api import LOCAL
 from tests.test_basic import _two_profiles_with_allergies
 
@@ -189,11 +188,10 @@ def test_other_sites_cannot_write_or_borrow_the_address(client, headers, status)
 
 
 def test_a_forgotten_check_fails_closed_in_every_helper(tmp_path):
-    """The storage layer refuses even when a caller passes a person id it has no right to."""
     db_path, alice, bob, _ = _two_profiles_with_allergies(tmp_path)
     record = services.list_items("allergies", alice, db_path=db_path)[0]["id"]
     helpers = [
-        lambda: ai_chat.build_patient_context(alice, db_path=db_path),
+        lambda: ai_chat.records_of(alice, db_path),
         lambda: insights.collect_health_context(alice, None, db_path=db_path),
         lambda: services.dashboard_data(alice, db_path=db_path),
         lambda: services.generate_provider_summary(alice, db_path=db_path),
@@ -224,3 +222,41 @@ def test_a_forgotten_check_fails_closed_in_every_helper(tmp_path):
                 assert "Alice" not in answer and "Penicillin" not in answer
             assert db.get_record("people", alice, db_path=db_path) is None
     assert db.export_all_tables(db_path=db_path) == before
+
+
+def test_every_answer_tells_the_browser_to_load_nothing_from_elsewhere(client):
+    hosted = json.loads((Path(__file__).parent.parent / "vercel.json").read_text(encoding="utf-8"))["headers"][0]
+    assert {header["key"]: header["value"] for header in hosted["headers"]} == SECURITY_HEADERS
+    for path, status in [("/api/people", 200), ("/api/people/999999", 404), ("/api/docs", 404)]:
+        response = client.get(path)
+        assert response.status_code == status
+        assert all(response.headers[name] == value for name, value in SECURITY_HEADERS.items())
+    refused = client.post("/api/people", json={"name": "X"}, headers={"origin": "https://evil.example"})
+    assert refused.status_code == 403
+    assert refused.headers["x-frame-options"] == "DENY"
+
+
+def _needs(dependant, wanted):
+    return dependant.call is wanted or any(_needs(part, wanted) for part in dependant.dependencies)
+
+
+OPEN_WITHOUT_A_PROFILE = {
+    "health",
+    "list_people",
+    "create_person",
+    "unlock_person",
+    "lock_person",
+    "list_record_types",
+    "body_parts",
+    "ai_settings",
+    "export_backup",
+    "export_fhir",
+    "sample_csv",
+    "restore_backup",
+    "import_fhir",
+}
+
+
+def test_a_new_route_must_check_access_or_be_listed_here():
+    routes = [route for part in (main, records, reports, transfer) for route in part.router.routes]
+    assert {route.endpoint.__name__ for route in routes if not _needs(route.dependant, access.open_person)} == OPEN_WITHOUT_A_PROFILE
