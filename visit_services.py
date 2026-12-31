@@ -1,0 +1,388 @@
+from __future__ import annotations
+
+from collections import defaultdict
+from datetime import date, timedelta
+from pathlib import Path
+
+import services
+from models import is_source_flagged
+from validation import parse_plain_decimal
+
+QUESTION = "Question for a visit"
+PREPARED = "Appointment prep"
+OVER = {"Completed", "Canceled", "Missed"}
+CLOSED = {"Completed", "Dismissed"}
+LOOK_BACK = timedelta(days=182)
+MOST_READINGS = 30
+MOST_DAYS = 28
+MOST_SUGGESTIONS = 6
+SEVERE = 7
+SYSTOLIC, DIASTOLIC = "Blood Pressure Systolic", "Blood Pressure Diastolic"
+PRESSURE = "Blood pressure"
+
+Rows = list[dict]
+Database = Path | str | None
+
+
+def day_of(written: object) -> date | None:
+    try:
+        return date.fromisoformat(str(written or "")[:10])
+    except ValueError:
+        return None
+
+
+def _text(value: object) -> str:
+    return str(value if value is not None else "").strip()
+
+
+def _day_text(day: date) -> str:
+    return f"{day:%B} {day.day}" + (f", {day.year}" if day.year != date.today().year else "")
+
+
+def _number(value: float) -> str:
+    return f"{round(value, 4):.10g}"
+
+
+def _dated(rows: Rows, field: str) -> list[tuple[date, dict]]:
+    found = [(day, row) for row in rows if (day := day_of(row.get(field)))]
+    return sorted(found, key=lambda item: (item[0], _text(item[1].get(field)), int(item[1]["id"])))
+
+
+def _result_text(lab: dict) -> str:
+    value = _text(lab.get("result_value")) or _text(lab.get("numeric_value"))
+    return f"{value or 'No result recorded'} {_text(lab.get('unit'))}".strip()
+
+
+def upcoming(person_id: int, db_path: Database = None) -> Rows:
+    rows = services.upcoming_appointments(person_id, db_path=db_path)
+    return [row for _, row in _dated(rows, "appointment_date") if row.get("status") not in OVER]
+
+
+def _reminders(person_id: int, db_path: Database) -> Rows:
+    return services.list_items("reminders", person_id, order_by="due_date", descending=False, db_path=db_path)
+
+
+def _open_questions(person_id: int, db_path: Database) -> Rows:
+    return [row for row in reversed(_reminders(person_id, db_path)) if row.get("reminder_type") == QUESTION and row.get("status") not in CLOSED]
+
+
+def _visit_days(person_id: int, db_path: Database) -> dict[str, dict]:
+    rows = services.list_items("appointments", person_id, order_by="appointment_date", db_path=db_path)
+    return {_text(row["appointment_date"]): row for row in rows if row.get("status") not in {"Canceled", "Missed"}}
+
+
+def questions_for(person_id: int, visit: dict, db_path: Database = None) -> Rows:
+    days = _visit_days(person_id, db_path)
+    coming = upcoming(person_id, db_path)
+    is_next = bool(coming) and coming[0]["id"] == visit["id"]
+    rows = [row for row in _open_questions(person_id, db_path) if row["due_date"] == visit["appointment_date"] or (is_next and row["due_date"] not in days)]
+    return sorted(rows, key=lambda row: int(row["id"]))
+
+
+def left_from_earlier(person_id: int, db_path: Database = None) -> Rows:
+    days = _visit_days(person_id, db_path)
+    today = date.today()
+    has_next = bool(upcoming(person_id, db_path))
+    found: dict[int | None, dict] = {}
+    for row in sorted(_open_questions(person_id, db_path), key=lambda row: int(row["id"])):
+        visit = days.get(row["due_date"])
+        if (visit and ((day_of(row["due_date"]) or today) < today or visit.get("status") == "Completed")) or not (visit or has_next):
+            question = {"id": row["id"], "text": row["title"]}
+            found.setdefault(visit and visit["id"], {"visit": visit, "questions": []})["questions"].append(question)
+    return list(found.values())
+
+
+def _since(person_id: int, visit: dict, db_path: Database) -> tuple[date, bool]:
+    today = date.today()
+    provider = _text(visit.get("provider")).casefold()
+    rows = services.list_items("appointments", person_id, db_path=db_path)
+    seen = [day for day, row in _dated(rows, "appointment_date") if row.get("status") == "Completed" and day <= today and row["id"] != visit["id"]]
+    same = [day for day, row in _dated(rows, "appointment_date") if day in seen and provider and _text(row.get("provider")).casefold() == provider]
+    return (same[-1], True) if same else (today - LOOK_BACK, False)
+
+
+def _line(name: str, detail: str = "", *, day: object = None, flag: object = None, note: object = None) -> dict:
+    return {"name": name, "detail": detail, "date": _text(day) or None, "flag": _text(flag) or None, "note": _text(note) or None}
+
+
+def _group(heading: str, lines: Rows) -> Rows:
+    return [{"heading": heading, "lines": lines}] if lines else []
+
+
+def _count(number: int, one: str, many: str | None = None) -> str:
+    return f"{number} {one if number == 1 else many or one + 's'}"
+
+
+def _joined(*parts: object) -> str:
+    return ", ".join(filter(None, map(_text, parts)))
+
+
+def _medicines(person_id: int, since: date, db_path: Database) -> dict:
+    rows = services.list_items("medications", person_id, order_by="name", descending=False, db_path=db_path)
+    taking = [row for row in rows if services.is_active(row)]
+    unclear = [row for row in rows if row not in taking and _text(row.get("status")) in {"", "Unknown"}]
+    ended = [row for row in rows if row not in taking and row not in unclear and (day_of(row.get("end_date")) or since) >= since]
+    allergies = services.list_items("allergies", person_id, order_by="allergen", descending=False, db_path=db_path)
+
+    def lines(group: Rows) -> Rows:
+        return [_line(row["name"], _joined(row.get("dose"), row.get("frequency")), day=row.get("start_date"), note=row.get("notes")) for row in group]
+
+    stopped = [_line(row["name"], _joined(row.get("status"), row.get("dose")), day=row.get("end_date"), note=row.get("notes")) for row in ended]
+    known = [_line(row["allergen"], _joined(row.get("reaction"), row.get("severity")), note=row.get("notes")) for row in allergies]
+    summary = f"{_count(len(taking), 'medicine')} taken now, {_count(len(allergies), 'allergy', 'allergies')}"
+    groups = [
+        *_group("Taking now", lines(taking)),
+        *_group("The record does not say if these are still taken", lines(unclear)),
+        *_group("Paused or stopped", stopped),
+        *_group("Allergies", known),
+    ]
+    return {"summary": summary, "groups": groups}
+
+
+def _results(person_id: int, _since: date, db_path: Database) -> dict:
+    latest = services.latest_labs(person_id, db_path=db_path)
+    shown = {row["id"] for row in latest}
+    rows = services.list_items("lab_results", person_id, order_by="lab_date", db_path=db_path)
+    earlier = [row for row in rows if row["id"] not in shown and is_source_flagged(row.get("flag"))]
+
+    def lines(group: Rows) -> Rows:
+        return [_line(row["test_name"], _result_text(row), day=row.get("lab_date"), flag=row.get("flag"), note=row.get("notes")) for row in group]
+
+    flagged = sum(is_source_flagged(row.get("flag")) for row in latest)
+    return {
+        "summary": f"{_count(len(latest), 'result')}, {flagged or 'none'} flagged by the lab" if latest else "",
+        "groups": [*_group("Latest result of each test", lines(latest)), *_group("Flagged earlier", lines(earlier))],
+    }
+
+
+def paired_readings(rows: Rows) -> dict[tuple[str, str], list[tuple[str, str, float]]]:
+    lower = {_text(row["timestamp"]): row for row in rows if row["metric_type"] == DIASTOLIC}
+    upper = {_text(row["timestamp"]) for row in rows if row["metric_type"] == SYSTOLIC}
+    found = defaultdict(list)
+    for _, row in _dated(rows, "timestamp"):
+        moment, metric, value = _text(row["timestamp"]), row["metric_type"], services.as_number(row.get("value"))
+        if value is None:
+            continue
+        text = _number(value)
+        if metric == DIASTOLIC and moment in upper:
+            continue
+        if metric == SYSTOLIC and moment in lower:
+            metric, text = PRESSURE, f"{text}/{_text(lower[moment]['value']).removesuffix('.0')}"
+        found[metric, _text(row.get("unit"))].append((moment, text, value))
+    return dict(found)
+
+
+def _readings(person_id: int, since: date, db_path: Database) -> dict:
+    rows = services.list_items("wearable_records", person_id, db_path=db_path)
+    recent = {name: [item for item in items if (day_of(item[0]) or since) >= since] for name, items in paired_readings(rows).items()}
+    recent = {name: items for name, items in recent.items() if items}
+    groups = []
+    for (metric, unit), items in sorted(recent.items()):
+        kept = items[-MOST_READINGS:]
+        extent = f", latest {len(kept)} of {len(items)}" if len(kept) < len(items) else ""
+        groups += _group(f"{metric}{f' ({unit})' if unit else ''}{extent}", [_line("", text, day=moment) for moment, text, _ in kept])
+    total = sum(map(len, recent.values()))
+    return {"summary": f"{_count(total, 'reading')} of {_count(len(recent), 'kind')}", "groups": groups}
+
+
+def _notes(person_id: int, since: date, db_path: Database) -> dict:
+    rows = services.list_items("health_entries", person_id, db_path=db_path)
+    recent = [row for day, row in reversed(_dated(rows, "entry_date")) if day >= since]
+    lines = [
+        _line(row["title"], f"Severity {row['severity']} of 10" if row.get("severity") else "", day=row["entry_date"], note=row.get("note")) for row in recent
+    ]
+    return {"summary": f"{_count(len(lines), 'note')} you wrote", "groups": _group("Newest first", lines)}
+
+
+def _visits(person_id: int, since: date, db_path: Database) -> dict:
+    rows = services.list_items("appointments", person_id, db_path=db_path)
+    recent = [row for day, row in reversed(_dated(rows, "appointment_date")) if row.get("status") == "Completed" and since <= day <= date.today()]
+    lines = [_line(row["title"], _joined(row.get("provider"), row.get("location")), day=row["appointment_date"], note=row.get("notes")) for row in recent]
+    return {"summary": _count(len(lines), "other visit"), "groups": _group("Newest first", lines)}
+
+
+SHEETS = {
+    "medicines": ("Medicines and allergies", _medicines),
+    "results": ("Lab results", _results),
+    "readings": ("Home readings", _readings),
+    "notes": ("Notes about how things went", _notes),
+    "visits": ("Other recent visits", _visits),
+}
+
+
+def _sheet_title(sheet: str) -> str:
+    return f"In the folder: {SHEETS[sheet][0]}"
+
+
+def _packed(person_id: int, visit: dict, db_path: Database) -> Rows:
+    return [row for row in _reminders(person_id, db_path) if row.get("reminder_type") == PREPARED and row["due_date"] == visit["appointment_date"]]
+
+
+def suggestions(person_id: int, since: date, db_path: Database = None) -> list[str]:
+    person = services.get_person(person_id, db_path=db_path) or {}
+    is_self = _text(person.get("relationship")).casefold() in {"self", ""}
+    name = _text(person.get("name")).split(" ")[0]
+    mine, me, wrote = ("my", "me", "I") if is_self else (f"{name}'s", name, "We")
+    latest = services.latest_labs(person_id, db_path=db_path)
+    found = []
+    for lab in sorted(latest, key=lambda row: _text(row.get("flag")) != "Critical"):
+        if is_source_flagged(lab.get("flag")) and (day := day_of(lab.get("lab_date"))):
+            owner = mine[0].upper() + mine[1:]
+            found.append(
+                f"{owner} {lab['test_name']} was {_result_text(lab)} on {_day_text(day)}, and the lab flagged it {lab['flag']}. What does that mean for {me}?"
+            )
+    by_test = {_text(lab["test_name"]).casefold(): lab for lab in latest}
+    for day, lab in _dated(services.list_items("lab_results", person_id, {"flag": "Critical"}, db_path=db_path), "lab_date"):
+        newest = by_test.get(_text(lab["test_name"]).casefold(), lab)
+        if day >= since and newest["id"] != lab["id"] and not is_source_flagged(newest.get("flag")) and (later := day_of(newest.get("lab_date"))):
+            found.append(
+                f"The {lab['test_name']} result was flagged Critical on {_day_text(day)} and was {_result_text(newest)} on {_day_text(later)}. Does it need checking again?"
+            )
+    entries = services.list_items("health_entries", person_id, db_path=db_path)
+    found += [
+        f'{wrote} wrote down "{row["title"]}" on {_day_text(day)}, severity {row["severity"]} of 10. Is there anything to follow up?'
+        for day, row in reversed(_dated(entries, "entry_date"))
+        if day >= since and (services.as_number(row.get("severity")) or 0) >= SEVERE
+    ]
+    medicines = services.list_items("medications", person_id, db_path=db_path)
+    found += [
+        f"{row['name']} was stopped on {_day_text(day)}. Is there anything to follow up?"
+        for day, row in reversed(_dated(medicines, "end_date"))
+        if day >= since and row.get("status") == "Stopped"
+    ]
+    if any(metric == PRESSURE for metric, _ in paired_readings(services.list_items("wearable_records", person_id, db_path=db_path))):
+        found.append(f"What do you see in {mine} home blood pressure readings?")
+    return found[:MOST_SUGGESTIONS]
+
+
+def folder(person_id: int, visit: dict, db_path: Database = None) -> dict:
+    since, is_same_provider = _since(person_id, visit, db_path)
+    packed = {_text(row["title"]) for row in _packed(person_id, visit, db_path)}
+    questions = questions_for(person_id, visit, db_path)
+    asked = {_text(row["title"]) for row in questions}
+    sheets = []
+    for key, (title, build) in SHEETS.items():
+        sheet = build(person_id, since, db_path)
+        if sheet["groups"]:
+            sheets.append({"id": key, "title": title, "packed": _sheet_title(key) in packed, **sheet})
+    return {
+        "visit": visit,
+        "days_away": ((day_of(visit["appointment_date"]) or date.today()) - date.today()).days,
+        "since": since.isoformat(),
+        "since_last_visit": is_same_provider,
+        "sheets": sheets,
+        "questions": [{"id": row["id"], "text": row["title"]} for row in questions],
+        "suggestions": [text for text in suggestions(person_id, since, db_path) if text not in asked],
+    }
+
+
+def pack(person_id: int, visit: dict, sheet: str, *, packed: bool, db_path: Database = None) -> None:
+    title = _sheet_title(sheet)
+    found = [row for row in _packed(person_id, visit, db_path) if _text(row["title"]) == title]
+    if packed and not found:
+        data = {"reminder_type": PREPARED, "title": title, "due_date": visit["appointment_date"], "status": "Completed"}
+        services.create_item("reminders", person_id, data, db_path=db_path)
+    for row in [] if packed else found:
+        services.delete_item("reminders", person_id=person_id, record_id=row["id"], db_path=db_path)
+
+
+def add_question(person_id: int, visit: dict, text: str, db_path: Database = None) -> None:
+    if any(_text(row["title"]) == text for row in questions_for(person_id, visit, db_path)):
+        return
+    data = {"reminder_type": QUESTION, "title": text, "due_date": visit["appointment_date"], "status": "Upcoming"}
+    services.create_item("reminders", person_id, data, db_path=db_path)
+
+
+def to_do(person_id: int, db_path: Database = None) -> Rows:
+    today = date.today()
+    rows = [row for row in _reminders(person_id, db_path) if row.get("status") not in CLOSED and row.get("reminder_type") != QUESTION]
+    dated = [row | {"when": "overdue" if day < today else "ahead"} for day, row in _dated(rows, "due_date")]
+    return dated + [row | {"when": "undated"} for row in rows if not day_of(row.get("due_date"))]
+
+
+def flags(person_id: int, db_path: Database = None) -> Rows:
+    rows = services.list_items("lab_results", person_id, order_by="lab_date", db_path=db_path)
+    found = []
+    for latest in services.latest_labs(person_id, db_path=db_path):
+        name = _text(latest["test_name"]).casefold()
+        same = [row for row in rows if _text(row["test_name"]).casefold() == name and is_source_flagged(row.get("flag")) and row["id"] != latest["id"]]
+        if is_source_flagged(latest.get("flag")):
+            found.append({"test": latest["test_name"], "current": True, "flagged": latest, "latest": latest})
+        elif same and day_of(latest.get("lab_date")):
+            worst = next((row for row in same if row["flag"] == "Critical"), same[0])
+            found.append({"test": latest["test_name"], "current": False, "flagged": worst, "latest": latest})
+    return sorted(found, key=lambda item: (not item["current"], item["flagged"]["flag"] != "Critical"))
+
+
+def changes(person_id: int, db_path: Database = None) -> Rows:
+    labs = defaultdict(list)
+    for _, row in _dated(services.list_items("lab_results", person_id, db_path=db_path), "lab_date"):
+        written = _text(row.get("result_value"))
+        value = parse_plain_decimal(written or row.get("numeric_value"))
+        labs[_text(row["test_name"]).casefold()].append(
+            (row["test_name"], row["lab_date"], written or _text(value), value, _text(row.get("unit")), row.get("flag"))
+        )
+    series = [points for points in labs.values() if len({point[4] for point in points}) == 1 and all(point[3] is not None for point in points)]
+    readings = paired_readings(services.list_items("wearable_records", person_id, db_path=db_path))
+    metrics = [metric for metric, _ in readings]
+    series += [[(metric, *item, unit, None) for item in items] for (metric, unit), items in readings.items() if metrics.count(metric) == 1]
+    found = []
+    for points in series:
+        (name, first_day, first_text, first, unit, _), (_, last_day, last_text, last, _, flag) = points[0], points[-1]
+        if len(points) < 2 or day_of(first_day) == day_of(last_day):
+            continue
+        found.append(
+            {
+                "name": name,
+                "unit": unit,
+                "first": first_text,
+                "first_date": first_day,
+                "latest": last_text,
+                "latest_date": last_day,
+                "difference": None if name == PRESSURE else round(last - first, 4),
+                "count": len(points),
+                "flag": _text(flag) or None,
+                "size": abs(last - first) / (abs(first) or 1),
+            }
+        )
+    return sorted(found, key=lambda item: (-item.pop("size"), item["name"]))
+
+
+def recorded_days(person_id: int, db_path: Database = None) -> Rows:
+    today = date.today()
+    days = defaultdict(list)
+
+    def rows(table: str) -> Rows:
+        return services.list_items(table, person_id, db_path=db_path)
+
+    def add(day: date | None, kind: str, text: str, flag: object = None) -> None:
+        if day and day <= today:
+            days[day].append({"kind": kind, "text": text, "flag": _text(flag) or None})
+
+    for row in rows("health_entries"):
+        add(day_of(row["entry_date"]), "note", row["title"])
+    for row in rows("lab_results"):
+        add(day_of(row["lab_date"]), "result", f"{row['test_name']} {_result_text(row)}", row.get("flag"))
+    for (metric, unit), items in paired_readings(rows("wearable_records")).items():
+        for moment, text, _ in items:
+            add(day_of(moment), "reading", f"{metric} {text} {unit}".strip())
+    for row in rows("appointments"):
+        if row.get("status") == "Completed":
+            add(day_of(row["appointment_date"]), "visit", _joined(row["title"], row.get("provider")))
+    for row in rows("medications"):
+        add(day_of(row.get("start_date")), "medicine", f"Started {row['name']}")
+        add(day_of(row.get("end_date")), "medicine", f"Last day of {row['name']}")
+    return [{"date": day.isoformat(), "items": days[day]} for day in sorted(days)[-MOST_DAYS:]]
+
+
+def home(person_id: int, db_path: Database = None) -> dict:
+    coming = upcoming(person_id, db_path)
+    return {
+        "folder": folder(person_id, coming[0], db_path) if coming else None,
+        "later_visits": coming[1:],
+        "left_questions": left_from_earlier(person_id, db_path),
+        "to_do": to_do(person_id, db_path),
+        "flags": flags(person_id, db_path),
+        "changes": changes(person_id, db_path),
+        "days": recorded_days(person_id, db_path),
+    }

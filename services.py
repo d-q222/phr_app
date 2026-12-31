@@ -3,6 +3,7 @@ from __future__ import annotations
 import re
 from collections import defaultdict
 from datetime import date
+from math import isfinite
 from pathlib import Path
 
 import db
@@ -18,11 +19,12 @@ def _parse_iso_date(value: object) -> date | None:
         return None
 
 
-def _safe_float(value: object) -> float | None:
+def as_number(value: object) -> float | None:
     try:
-        return float(value)
+        number = float(value)
     except (TypeError, ValueError):
         return None
+    return number if isfinite(number) else None
 
 
 def get_person(person_id: int, db_path: Path | str | None = None) -> dict | None:
@@ -147,11 +149,6 @@ def overdue_reminders(person_id: int, db_path: Path | str | None = None) -> list
     return result
 
 
-def undated_reminders(person_id: int, db_path: Path | str | None = None) -> list[dict]:
-    reminders = list_items("reminders", person_id, order_by="id", descending=False, db_path=db_path)
-    return [row for row in reminders if row.get("status") not in {"Completed", "Dismissed"} and not _parse_iso_date(row.get("due_date"))]
-
-
 def due_soon_reminders(person_id: int, db_path: Path | str | None = None) -> list[dict]:
     db_path = db.DB_PATH if db_path is None else db_path
     reminders = list_items("reminders", person_id, order_by="due_date", descending=False, db_path=db_path)
@@ -177,7 +174,7 @@ def wearable_summary(person_id: int, db_path: Path | str | None = None) -> list[
 
     summaries = []
     for metric_type, values in groups.items():
-        numbers = [number for number in (_safe_float(record.get("value")) for record in values) if number is not None]
+        numbers = [number for number in (as_number(record.get("value")) for record in values) if number is not None]
         if not numbers:
             continue
         latest = values[0]
@@ -194,21 +191,6 @@ def wearable_summary(person_id: int, db_path: Path | str | None = None) -> list[
             }
         )
     return summaries
-
-
-def dashboard_data(person_id: int, db_path: Path | str | None = None) -> dict:
-    db_path = db.DB_PATH if db_path is None else db_path
-    return {
-        "person": get_person(person_id, db_path=db_path),
-        "allergies": list_items("allergies", person_id, order_by="allergen", descending=False, db_path=db_path),
-        "conditions": tracked_conditions(person_id, db_path=db_path),
-        "active_medications": active_medications(person_id, db_path=db_path),
-        "latest_labs": latest_labs(person_id, db_path=db_path),
-        "recent_entries": recent_health_entries(person_id, db_path=db_path),
-        "upcoming_appointments": upcoming_appointments(person_id, db_path=db_path),
-        "overdue_reminders": overdue_reminders(person_id, db_path=db_path),
-        "wearable_summary": wearable_summary(person_id, db_path=db_path),
-    }
 
 
 def _date_filter(field: str, start_date: str | None, end_date: str | None) -> dict:

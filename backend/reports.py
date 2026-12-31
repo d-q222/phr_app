@@ -38,27 +38,6 @@ class DateRange(BaseModel):
         return start, end
 
 
-class Dashboard(BaseModel):
-    allergies: list[Record]
-    active_medications: list[Record]
-    latest_labs: list[Record]
-    recent_entries: list[Record]
-    upcoming_appointments: list[Record]
-    overdue_reminders: list[Record]
-    due_soon_reminders: list[Record]
-    undated_reminders: list[Record]
-    wearable_summary: list[Record]
-    conditions: list[Record]
-
-
-@router.get(ONE + "/dashboard")
-def dashboard(person: OpenPerson, db_path: DbPath) -> Dashboard:
-    data = services.dashboard_data(person["id"], db_path=db_path)
-    data["due_soon_reminders"] = services.due_soon_reminders(person["id"], db_path=db_path)
-    data["undated_reminders"] = services.undated_reminders(person["id"], db_path=db_path)
-    return Dashboard(**{name: data[name] for name in Dashboard.model_fields})
-
-
 @router.get(ONE + "/provider-summary", response_class=PlainTextResponse)
 def provider_summary(
     person: OpenPerson,

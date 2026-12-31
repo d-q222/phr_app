@@ -72,22 +72,15 @@ def detect_possible_urgent_flags(context: dict) -> list[str]:
 
 
 def _average_metric(context: dict, metric_type: str) -> float | None:
-    values = [_safe_float(row.get("value")) for row in context.get("wearables", []) if row.get("metric_type") == metric_type]
+    values = [services.as_number(row.get("value")) for row in context.get("wearables", []) if row.get("metric_type") == metric_type]
     values = [value for value in values if value is not None]
     return round(sum(values) / len(values), 2) if values else None
 
 
 def _weight_change(context: dict) -> float | None:
     rows = sorted((row for row in context.get("wearables", []) if row.get("metric_type") == "Weight"), key=lambda row: row.get("timestamp") or "")
-    weights = [weight for row in rows if (weight := _safe_float(row.get("value"))) is not None]
+    weights = [weight for row in rows if (weight := services.as_number(row.get("value"))) is not None]
     return round(weights[-1] - weights[0], 2) if len(weights) > 1 else None
-
-
-def _safe_float(value: object) -> float | None:
-    try:
-        return float(value)
-    except (TypeError, ValueError):
-        return None
 
 
 def _trends(context: dict, body_counts: Counter, abnormal_count: int) -> list[str]:

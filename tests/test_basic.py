@@ -18,6 +18,7 @@ import insights
 import security
 import services
 import validation
+import visit_services
 from backend.transfer import IMPORT_FAILURES
 
 ANSWERED_FAILURES = (*IMPORT_FAILURES, db.RecordRejected, db.DatabaseBusyError)
@@ -456,14 +457,14 @@ def test_failed_owner_transfer_stays_out_of_other_profile_surfaces(tmp_path):
 
     assert db.get_record("health_entries", record_id, db_path=db_path) == protected
     alice_surfaces = [
-        json.dumps(services.dashboard_data(alice, db_path=db_path)),
+        json.dumps(visit_services.home(alice, db_path)),
         services.generate_provider_summary(alice, db_path=db_path),
         services.generate_emergency_snapshot(alice, db_path=db_path),
         imports_exports.export_json_backup(db_path=db_path, person_id=alice),
         str(ai_chat.records_of(alice, db_path)),
     ]
     bob_surfaces = [
-        json.dumps(services.dashboard_data(bob, db_path=db_path)),
+        json.dumps(visit_services.home(bob, db_path)),
         services.generate_provider_summary(bob, db_path=db_path),
         services.generate_emergency_snapshot(bob, db_path=db_path),
         imports_exports.export_json_backup(db_path=db_path, person_id=bob),
@@ -1360,9 +1361,10 @@ def test_conditions_are_isolated_between_profiles(tmp_path):
     assert alice_names == ["Diabetes"]
     assert bob_names == ["Hypertension"]
 
-    alice_dashboard = services.dashboard_data(alice, db_path=db_path)
-    assert [row["condition_name"] for row in alice_dashboard["conditions"]] == ["Diabetes"]
-    assert "Hypertension" not in json.dumps(alice_dashboard)
+    alice_snapshot = services.generate_emergency_snapshot(alice, db_path=db_path)
+    assert "Diabetes" in alice_snapshot
+    assert "Hypertension" not in alice_snapshot
+    assert "Hypertension" not in json.dumps(visit_services.home(alice, db_path))
 
 
 def test_selected_json_backup_excludes_other_profiles_conditions(tmp_path):

@@ -1,0 +1,234 @@
+from __future__ import annotations
+
+from datetime import date, timedelta
+
+import pytest
+
+import db
+import services
+import visit_services
+from backend.demo import create_demo_database
+from tests.test_records_api import url
+
+QUESTION = "Is the dose still right?"
+
+
+def day(offset: int) -> str:
+    return (date.today() + timedelta(days=offset)).isoformat()
+
+
+def book(client, person, offset, **more):
+    data = {"appointment_date": day(offset), "title": "Consult", "provider": "Dr. Patel", "status": "Scheduled"}
+    return client.post(url(person, "appointments"), json=data | more).json()["id"]
+
+
+def add(client, person, table, **data):
+    answer = client.post(url(person, table), json=data)
+    assert answer.status_code == 201, answer.text
+    return answer.json()["id"]
+
+
+def lab(client, person, name, value, offset, flag="Normal"):
+    return add(client, person, "lab_results", test_name=name, result_value=value, unit="mg/dL", lab_date=day(offset), flag=flag)
+
+
+def home_of(client, person):
+    return client.get(f"/api/people/{person}/home").json()
+
+
+def visit_url(person, visit, rest=""):
+    return f"/api/people/{person}/visits/{visit}{rest}"
+
+
+def ask(client, person, visit, text=QUESTION):
+    return client.post(visit_url(person, visit, "/questions"), json={"text": text})
+
+
+def asked(folder):
+    return [question["text"] for question in folder["questions"]]
+
+
+def test_the_next_visit_is_the_soonest_one_still_ahead(home):
+    client, alice, bob, _ = home
+    assert home_of(client, alice)["folder"] is None
+    book(client, alice, 1, status="Canceled")
+    book(client, alice, -3, status="Completed")
+    later = book(client, alice, 20)
+    soon = book(client, alice, 5, status="")
+    found = home_of(client, alice)
+    assert (found["folder"]["visit"]["id"], found["folder"]["days_away"]) == (soon, 5)
+    assert [visit["id"] for visit in found["later_visits"]] == [later]
+    assert home_of(client, bob)["folder"] is None
+
+
+def test_a_sheet_goes_in_once_and_comes_out(home):
+    client, alice, bob, db_path = home
+    visit = book(client, alice, 5)
+    path = visit_url(alice, visit, "/sheets/medicines")
+    for _ in range(2):
+        packed = client.put(path, json={"packed": True}).json()
+        assert [sheet["packed"] for sheet in packed["sheets"] if sheet["id"] == "medicines"] == [True]
+    assert len(services.list_items("reminders", alice, db_path=db_path)) == 1
+    assert home_of(client, alice)["to_do"] == []
+    assert services.list_items("reminders", bob, db_path=db_path) == []
+    assert not client.put(path, json={"packed": False}).json()["sheets"][0]["packed"]
+    assert services.list_items("reminders", alice, db_path=db_path) == []
+    assert client.put(visit_url(alice, visit, "/sheets/secrets"), json={"packed": True}).status_code == 422
+
+
+def test_nobody_reaches_another_persons_visit(home):
+    client, alice, bob, db_path = home
+    theirs = book(client, bob, 5)
+    before = db.export_all_tables(db_path=db_path)
+    for visit in (theirs, 9_999):
+        answers = [
+            client.get(visit_url(alice, visit)),
+            client.put(visit_url(alice, visit, "/sheets/medicines"), json={"packed": True}),
+            ask(client, alice, visit),
+        ]
+        assert [(answer.status_code, answer.json()) for answer in answers] == [(404, {"detail": "Not found"})] * 3
+    assert db.export_all_tables(db_path=db_path) == before
+
+
+def test_a_question_is_kept_for_its_visit_and_is_no_chore(home):
+    client, alice, bob, _ = home
+    first, second = book(client, alice, 5), book(client, alice, 9)
+    book(client, bob, 5)
+    assert asked(ask(client, alice, second, f"  {QUESTION} ").json()) == [QUESTION]
+    assert asked(ask(client, alice, second).json()) == [QUESTION]
+    assert asked(client.get(visit_url(alice, first)).json()) == []
+    found = home_of(client, alice)
+    assert found["to_do"] == found["left_questions"] == []
+    assert QUESTION not in client.get(f"/api/people/{bob}/home").text
+    for text in ("", "   ", "x" * 501):
+        assert ask(client, alice, second, text).status_code == 422
+
+
+def test_a_moved_visit_keeps_its_questions(home):
+    client, alice, *_ = home
+    visit = book(client, alice, 5)
+    ask(client, alice, visit)
+    client.patch(url(alice, "appointments", visit), json={"appointment_date": day(12)})
+    assert asked(home_of(client, alice)["folder"]) == [QUESTION]
+    client.patch(url(alice, "appointments", visit), json={"status": "Canceled"})
+    [left] = home_of(client, alice)["left_questions"]
+    assert left["visit"] is None and asked(left) == [QUESTION]
+    book(client, alice, 30)
+    assert asked(home_of(client, alice)["folder"]) == [QUESTION]
+
+
+def test_questions_from_a_visit_that_is_over_wait_for_an_answer(home):
+    client, alice, *_ = home
+    visit = book(client, alice, 0)
+    question = ask(client, alice, visit).json()["questions"][0]["id"]
+    assert home_of(client, alice)["left_questions"] == []
+    client.patch(url(alice, "appointments", visit), json={"status": "Completed"})
+    [left] = home_of(client, alice)["left_questions"]
+    assert left["visit"]["id"] == visit and asked(left) == [QUESTION]
+    client.patch(url(alice, "reminders", question), json={"status": "Completed", "notes": "Yes, keep it."})
+    assert home_of(client, alice)["left_questions"] == []
+
+
+def test_the_folder_covers_the_time_since_the_same_doctor(home):
+    client, alice, *_ = home
+    book(client, alice, -40, provider="dr. patel ", status="Completed")
+    book(client, alice, -2, provider="Dr. Lee", status="Completed")
+    for offset in (-60, -10):
+        add(client, alice, "health_entries", entry_date=day(offset), title=f"Note {offset}")
+    folder = client.get(visit_url(alice, book(client, alice, 5))).json()
+    assert folder["since"] == day(-40) and folder["since_last_visit"]
+    sheets = {sheet["id"]: sheet for sheet in folder["sheets"]}
+    assert [line["name"] for line in sheets["notes"]["groups"][0]["lines"]] == ["Note -10"]
+    other = client.get(visit_url(alice, book(client, alice, 6, provider="")))
+    assert other.json()["since"] == day(-182) and not other.json()["since_last_visit"]
+
+
+def test_an_old_flag_stays_in_the_folder_beside_the_newest_result(home):
+    client, alice, *_ = home
+    lab(client, alice, "Potassium", "6.2", -400, "Critical")
+    lab(client, alice, "potassium", "4.7", -20)
+    lab(client, alice, "LDL", "150", -20, "High")
+    found = home_of(client, alice)
+    assert [(item["test"], item["current"], item["flagged"]["flag"]) for item in found["flags"]] == [("LDL", True, "High"), ("potassium", False, "Critical")]
+    folder = client.get(visit_url(alice, book(client, alice, 5))).json()
+    results = next(sheet for sheet in folder["sheets"] if sheet["id"] == "results")
+    assert [(line["name"], line["flag"]) for line in results["groups"][1]["lines"]] == [("Potassium", "Critical")]
+    assert results["summary"] == "2 results, 1 flagged by the lab"
+
+
+def test_changes_compare_only_numbers_that_can_be_compared(home):
+    client, alice, *_ = home
+    for name, values in {"LDL": ("146", "106"), "Troponin": ("<0.01", "0.04"), "Strep": ("Negative", "Positive"), "Once": ("5",)}.items():
+        for index, value in enumerate(values):
+            lab(client, alice, name, value, index * 30 - 60)
+    lab(client, alice, "Glucose", "5.5", -9)
+    add(client, alice, "lab_results", test_name="Glucose", result_value="99", unit="mmol/L", lab_date=day(-3))
+    [change] = home_of(client, alice)["changes"]
+    assert (change["name"], change["first"], change["latest"], change["difference"], change["count"]) == ("LDL", "146", "106", -40, 2)
+
+
+def test_blood_pressure_is_one_reading_of_two_numbers(home):
+    client, alice, *_ = home
+    for moment, upper, lower in ((day(-9), 138, 88), (day(-1), 122, 78)):
+        for metric, value in (("Systolic", upper), ("Diastolic", lower)):
+            add(client, alice, "wearable_records", metric_type=f"Blood Pressure {metric}", value=value, unit="mmHg", timestamp=f"{moment}T08:00:00")
+    add(client, alice, "wearable_records", metric_type="Blood Pressure Diastolic", value=70, unit="mmHg", timestamp=f"{day(0)}T08:00:00")
+    found = home_of(client, alice)
+    [change] = found["changes"]
+    assert (change["name"], change["first"], change["latest"], change["difference"]) == ("Blood pressure", "138/88", "122/78", None)
+    assert [item["text"] for item in found["days"][-1]["items"]] == ["Blood Pressure Diastolic 70 mmHg"]
+    assert "What do you see in my home blood pressure readings?" in client.get(visit_url(alice, book(client, alice, 5))).json()["suggestions"]
+
+
+def test_suggested_questions_come_from_the_records_and_say_whose(home):
+    client, alice, _, db_path = home
+    lab(client, alice, "LDL", "150", -20, "High")
+    lab(client, alice, "Sodium", "140", -20)
+    visit = book(client, alice, 5)
+    [mine] = client.get(visit_url(alice, visit)).json()["suggestions"]
+    assert mine.startswith("My LDL was 150 mg/dL on ") and mine.endswith("the lab flagged it High. What does that mean for me?")
+    assert ask(client, alice, visit, mine).json()["suggestions"] == []
+    services.update_person(alice, {"relationship": "Child"}, db_path=db_path)
+    [hers] = client.get(visit_url(alice, visit)).json()["suggestions"]
+    assert hers.startswith("Alice's LDL was ") and hers.endswith("mean for Alice?")
+
+
+def test_an_unclear_medicine_is_not_called_taken_or_stopped(home):
+    client, alice, *_ = home
+    add(client, alice, "medications", name="Zinc", status="Unknown")
+    add(client, alice, "medications", name="Lisinopril", status="Active")
+    sheet = client.get(visit_url(alice, book(client, alice, 5))).json()["sheets"][0]
+    assert {group["heading"]: [line["name"] for line in group["lines"]] for group in sheet["groups"]} == {
+        "Taking now": ["Lisinopril"],
+        "The record does not say if these are still taken": ["Zinc"],
+        "Allergies": ["Penicillin"],
+    }
+
+
+@pytest.mark.sqlite_only
+def test_odd_old_records_do_not_break_home(home):
+    client, alice, _, db_path = home
+    rows = {
+        "appointments": {"title": "Odd", "appointment_date": "someday"},
+        "lab_results": {"test_name": "Odd", "lab_date": "spring", "result_value": None, "flag": "HH"},
+        "wearable_records": {"metric_type": "Steps", "value": "many", "timestamp": "later"},
+        "health_entries": {"title": "Odd", "entry_date": "once", "severity": "bad"},
+        "reminders": {"title": "Odd", "reminder_type": visit_services.QUESTION, "due_date": "soon"},
+        "medications": {"name": "Odd", "end_date": "then", "status": "Stopped"},
+    }
+    for table, data in rows.items():
+        services.create_item(table, alice, data, db_path=db_path)
+    found = home_of(client, alice)
+    assert found["folder"] is None and found["days"] == [] and asked(found["left_questions"][0]) == ["Odd"]
+    assert [item["flagged"]["flag"] for item in found["flags"]] == ["HH"]
+    assert client.get(visit_url(alice, book(client, alice, 5))).status_code == 200
+
+
+@pytest.mark.sqlite_only
+def test_the_demo_shows_a_full_folder(tmp_path):
+    path = create_demo_database(tmp_path)
+    found = visit_services.home(1, path)
+    assert found["folder"]["days_away"] == 5
+    assert [sheet["id"] for sheet in found["folder"]["sheets"]] == list(visit_services.SHEETS)
+    assert len(found["folder"]["suggestions"]) >= 4
+    assert len(found["days"]) > 10 and found["changes"] and found["flags"]

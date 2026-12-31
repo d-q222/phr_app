@@ -12,6 +12,7 @@ import condition_config
 import db
 import fhir
 import services
+import visit_services
 from condition_services import get_records_for_condition
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -137,13 +138,13 @@ def test_the_bundle_fills_every_person_scoped_table(imported):
 
 def test_the_dashboard_tiles_are_all_non_zero(imported):
     database, person_id, _ = imported
-    data = services.dashboard_data(person_id, db_path=database)
+    data = visit_services.home(person_id, db_path=database)
 
-    assert len(data["active_medications"]) > 0
-    assert len(data["allergies"]) > 0
-    assert len(data["latest_labs"]) > 0
-    assert len(data["overdue_reminders"]) > 0
-    assert len(data["wearable_summary"]) > 0
+    assert len(services.active_medications(person_id, db_path=database)) > 0
+    assert len(services.list_items("allergies", person_id, db_path=database)) > 0
+    assert len(data["changes"]) > 0
+    assert any(row["when"] == "overdue" for row in data["to_do"])
+    assert len(data["days"]) > 0
 
 
 def test_health_entries_land_on_canonical_body_map_parts(imported):

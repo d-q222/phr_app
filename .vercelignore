@@ -22,6 +22,7 @@
 !/security.py
 !/validation.py
 !/services.py
+!/visit_services.py
 !/sample_test_data.json
 !/demo_data
 web/node_modules

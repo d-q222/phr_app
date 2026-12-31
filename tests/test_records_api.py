@@ -47,7 +47,7 @@ def test_no_route_answers_for_a_locked_profile(home):
     guarded = set(schema) - OPEN_ROUTES
     assert set(schema) >= OPEN_ROUTES
     assert len(guarded) > 15
-    samples = {"person_id": alice, "table": "allergies", "record_id": 1, "part": "heart", "kind": "labs"}
+    samples = {"person_id": alice, "table": "allergies", "record_id": 1, "part": "heart", "kind": "labs", "visit_id": 1, "sheet": "results"}
     for path in guarded:
         for method in schema[path]:
             filled = re.sub(r"{(\w+)}", lambda match: str(samples[match[1]]), path)
@@ -154,8 +154,10 @@ def test_reports_carry_only_the_open_profile(home):
     for table in TABLES:
         client.post(url(alice, table), json=VALID[table])
     base = f"/api/people/{alice}"
+    visit = client.get(url(alice, "appointments")).json()[0]["id"]
     pages = [
-        client.get(f"{base}/dashboard"),
+        client.get(f"{base}/home"),
+        client.get(f"{base}/visits/{visit}"),
         client.get(f"{base}/provider-summary", params={"start": "2020-01-01"}),
         client.get(f"{base}/emergency-snapshot"),
         client.get(f"{base}/condition-records"),
@@ -166,9 +168,9 @@ def test_reports_carry_only_the_open_profile(home):
     ]
     for page in pages:
         assert page.status_code == 200, page.text
-        assert "Peanuts" not in page.text and "Bob" not in page.text and "hash" not in client.get(f"{base}/dashboard").text
-    assert "Latex" in pages[0].text and "Latex" in pages[1].text
-    assert pages[3].json()[0]["mapped"] is True
+        assert "Peanuts" not in page.text and "Bob" not in page.text and "hash" not in client.get(f"{base}/home").text
+    assert "Latex" in pages[1].text and "Latex" in pages[2].text
+    assert pages[4].json()[0]["mapped"] is True
     assert client.get(f"/api/people/{bob}/condition-records").json() == []
 
 
