@@ -515,7 +515,7 @@ def test_a_flagged_result_that_is_not_shown_is_named():
     )
     answer = ai_chat.check_reply(Gate(many, (), "Summarize my labs"), "Potassium was 4.1 mmol/L.")
     assert answer.written_by == "model"
-    assert "flagged by the source: potassium" in answer.text
+    assert f"Flagged by the source but not shown: Potassium, {_day(-300)}." in answer.text
 
 
 SAME_DAY = _labs(("Potassium", "6.2", "mmol/L", "Critical", _day(-1)), ("Potassium", "4.1", "mmol/L", "Normal", _day(-1)))

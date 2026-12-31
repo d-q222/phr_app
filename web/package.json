@@ -7,7 +7,7 @@
   },
   "scripts": {
     "dev": "vite",
-    "build": "tsc --noEmit && vite build",
+    "build": "tsc --noEmit && VITE_VERSION=${VITE_VERSION:-local} vite build",
     "preview": "vite preview",
     "test": "vitest run",
     "walkthrough": "node walkthrough.mjs",

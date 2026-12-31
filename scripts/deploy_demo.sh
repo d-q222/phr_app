@@ -17,5 +17,6 @@ read_link() { python3 -c 'import json, sys; print(json.load(open(".vercel/projec
 VERCEL_ORG_ID="$(read_link orgId)" VERCEL_PROJECT_ID="$(read_link projectId)"
 export VERCEL_ORG_ID VERCEL_PROJECT_ID
 
-npx --yes vercel deploy --prod --yes
-exec python3 scripts/check_demo.py "${1:-}"
+VERSION="$(git rev-parse HEAD)"
+npx --yes vercel deploy --prod --yes --build-env "VITE_VERSION=$VERSION"
+exec python3 scripts/check_demo.py "$VERSION"

@@ -23,11 +23,13 @@ def call(path: str, body: dict | None = None) -> tuple[int, bytes, set[str]]:
             return error.code, error.read(), {name.lower() for name in error.headers}
 
 
-def problems() -> list[str]:
+def problems(version: str) -> list[str]:
     found = []
     status, page, headers = call("/")
     if status != 200 or b'id="root"' not in page:
         found.append(f"the page does not open: {status}")
+    if version.encode() not in page:
+        found.append(f"the page is not version {version}")
     files = re.findall(r'(?:src|href)="(/assets/[^"]+)"', page.decode())
     lost = [name for name in files if call(name)[0] != 200]
     if lost or not files:
@@ -51,8 +53,9 @@ def problems() -> list[str]:
 
 
 def main() -> int:
-    for wait in (5, 10, 20, 0):
-        if not (found := problems()):
+    version = sys.argv[1] if len(sys.argv) > 1 else ""
+    for wait in (5, 10, 20, 20, 0):
+        if not (found := problems(version)):
             break
         time.sleep(wait)
     print("\n".join(found) if found else f"{DEMO} works")

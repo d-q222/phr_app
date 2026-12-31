@@ -63,6 +63,7 @@ MOST_LISTED = {"lab": 24, "medication": 20, "allergy": 20, "entry": 12, "appoint
 MOST_NOTE_CHARS = 200
 MOST_SHOWN = 20
 MOST_OF_A_KIND = 3
+MOST_FLAGGED_NAMED = 6
 ASKED_ABOUT = {
     "lab": r"labs?|results?|tests?|blood ?work|panels?|levels?",
     "medication": r"medications?|medicines?|meds?|drugs?|pills?|prescriptions?|dos(?:e|es|age)|taking",
@@ -510,15 +511,24 @@ def _from_records(gate: Gate) -> tuple[list[Checked], str]:
 
 
 def _coverage(gate: Gate, used: set[str]) -> str:
-    parts = []
     asked = _asked_kinds(gate.question)
+    partly, absent, flagged = [], [], []
     for kind, plural in PLURALS.items():
-        own = {record.id for record in gate.of(kind) if not record.id.startswith("average")}
-        shown = len(used & own)
-        if shown < len(own) and (shown or kind in asked or not asked):
-            flagged = {same_name(record.name) for record in gate.of(kind) if _is_flagged(record) and record.id not in used}
-            parts.append(f"{shown} of {len(own)} {plural}" + (f" (not shown, and flagged by the source: {', '.join(sorted(flagged))})" if flagged else ""))
-    return f"_This answer uses {', '.join(parts)}._" if parts else ""
+        own = [record for record in gate.of(kind) if not record.id.startswith("average")]
+        left_out = [record for record in own if record.id not in used]
+        shown = len(own) - len(left_out)
+        if not left_out or not (shown or kind in asked or not asked):
+            continue
+        flagged += [f"{_line(record.name)}{f', {record.day}' if record.day else ''}" for record in _by_urgency(left_out) if _is_flagged(record)]
+        if shown:
+            partly.append(f"{shown} of {len(own)} {plural}")
+        else:
+            absent.append(plural)
+    sentences = [f"This answer uses {', '.join(partly)}."] if partly else []
+    sentences += [f"Not used: {', '.join(absent)}."] if absent else []
+    more = f"; and {len(flagged) - MOST_FLAGGED_NAMED} more" if len(flagged) > MOST_FLAGGED_NAMED else ""
+    sentences += [f"Flagged by the source but not shown: {'; '.join(flagged[:MOST_FLAGGED_NAMED])}{more}."] if flagged else []
+    return f"_{' '.join(sentences)}_" if sentences else ""
 
 
 def _source(record: Record) -> Source | None:
