@@ -232,3 +232,30 @@ def test_the_demo_shows_a_full_folder(tmp_path):
     assert [sheet["id"] for sheet in found["folder"]["sheets"]] == list(visit_services.SHEETS)
     assert len(found["folder"]["suggestions"]) >= 4
     assert len(found["days"]) > 10 and found["changes"] and found["flags"]
+
+
+def test_the_medicines_sheet_says_what_each_date_means_and_leaves_out_unknown(home):
+    client, alice, *_ = home
+    for medicine in (
+        {"name": "Metformin", "dose": "500 mg", "frequency": "Unknown", "start_date": "2020-04-05", "status": "Active"},
+        {"name": "Ibuprofen", "dose": "400 mg", "end_date": day(-3), "status": "Stopped"},
+        {"name": "Magnesium", "dose": "Unknown", "status": "Unknown"},
+    ):
+        client.post(url(alice, "medications"), json=medicine)
+    sheets = client.get(visit_url(alice, book(client, alice, 5))).json()["sheets"]
+    [medicines] = [sheet for sheet in sheets if sheet["id"] == "medicines"]
+    [now], [unclear], [ended], *_ = (group["lines"] for group in medicines["groups"])
+    assert now["detail"] == "500 mg, since April 5, 2020"
+    assert unclear["detail"] == ""
+    assert ended["detail"].startswith("Stopped, 400 mg, until ")
+
+
+def test_changes_lead_with_what_the_lab_flagged_and_skip_unnamed_readings(home):
+    client, alice, *_ = home
+    for test, flag, values in (("Vitamin D", "Normal", (10, 90)), ("LDL", "High", (110, 106))):
+        for offset, value in zip((-20, -2), values, strict=True):
+            client.post(url(alice, "lab_results"), json={"test_name": test, "numeric_value": value, "unit": "u", "flag": flag, "lab_date": day(offset)})
+    for metric in ("Other", "Steps"):
+        for offset, value in ((-20, 1), (-2, 9000)):
+            client.post(url(alice, "wearable_records"), json={"metric_type": metric, "value": value, "unit": "steps", "timestamp": day(offset)})
+    assert [change["name"] for change in home_of(client, alice)["changes"]] == ["LDL", "Vitamin D", "Steps"]

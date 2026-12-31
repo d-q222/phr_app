@@ -22,9 +22,9 @@ It runs three ways:
 |---|---|---|
 | Start | `start.command`, `backend/local.py` | Installing, building, the one-time address, opening the browser |
 | Web client | `web/src` (React, TypeScript, Vite) | Pages, forms, charts (`web/src/charts`) |
-| Routes | `backend/main.py`, `records.py`, `reports.py`, `transfer.py` | HTTP shape, status codes |
+| Routes | `backend/main.py`, `records.py`, `reports.py`, `visits.py`, `transfer.py` | HTTP shape, status codes |
 | Access | `backend/access.py` | Sessions, locks, which profile a request may touch |
-| Services | `services.py`, `body_map_*.py`, `condition_*.py` | Profile-scoped queries and summaries |
+| Services | `services.py`, `visit_services.py`, `body_map_*.py`, `condition_*.py` | Profile-scoped queries and summaries |
 | Rules | `validation.py`, `models.py` | Validation messages, controlled vocabularies |
 | Interchange | `imports_exports.py`, `fhir.py` | CSV, JSON backup, FHIR R4 and R5 |
 | AI | `ai_chat.py`, `ai_safety.py`, `ai_notices.py`, `ai_config.py`, `insights.py` | Answers, the output check, urgent questions, the local model, the rule-based report |
@@ -33,6 +33,9 @@ It runs three ways:
 
 `db.py` uses SQLAlchemy Core over the tables in `backend/models.py`. Records travel as plain dicts.
 Request bodies for records are dicts too, checked against the field list and `validation.py`.
+
+The five main pages and the "All records" index are listed in `web/src/pages/index.ts`. Home comes from one request,
+`GET /api/people/{person_id}/home`. What a visit's folder holds is kept as reminders: `docs/design/README.md`.
 
 ## 3. A request's path
 
@@ -200,7 +203,7 @@ npm run --prefix web api:types             # after an API change
 |---|---|
 | Ruff, every rule but a short list, and its formatter | Most Python mistakes, outside connections |
 | ty, vulture | Wrong types, unused code |
-| `scripts/check_project.py` | Comments, "later" notes, secrets, private paths, online AI, unknown hosts, unclosed databases, committed records, docs that name missing files |
+| `scripts/check_project.py` | Comments, "later" notes, secrets, private paths, online AI, unknown hosts, unclosed databases, committed records, docs that name missing files, colors written outside the shared stylesheet |
 | ShellCheck, actionlint | Mistakes in scripts and workflows |
 | `scripts/lock.sh --check`, pip-audit, npm audit | Unpinned or vulnerable packages |
 | tsc, Oxlint, Knip | Wrong types, hook and accessibility mistakes, unused exports |

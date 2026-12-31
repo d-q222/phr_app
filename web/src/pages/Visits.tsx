@@ -28,6 +28,12 @@ export function Visits({ person }: { person: Person }) {
           const ahead = all.filter(isAhead).toSorted(byDay);
           const chosen = all.find((row) => String(row.id) === detail) ?? ahead[0];
           const earlier = all.filter((row) => !isAhead(row)).toSorted(byDay).toReversed();
+          const addVisit = editor.open && (
+            <button className={chosen ? undefined : "primary"} onClick={() => editor.open?.("appointments")}>
+              <Icon name="plus" />
+              Add a visit
+            </button>
+          );
           return (
             <>
               {chosen ? (
@@ -36,19 +42,15 @@ export function Visits({ person }: { person: Person }) {
                 <header className="no-visit">
                   <h1>No visit is booked</h1>
                   <p>Add the next one, and a folder of what to take and what to ask starts to fill.</p>
+                  {addVisit}
                 </header>
               )}
               <div className="columns no-print">
-                <VisitList title="Coming up" person={person} rows={ahead.filter((row) => row !== chosen)} none="Nothing else is booked." open={editor.open} />
+                {chosen && <VisitList title="Coming up" person={person} rows={ahead.filter((row) => row !== chosen)} none="Nothing else is booked." open={editor.open} />}
                 <VisitList title="Earlier" person={person} rows={earlier.filter((row) => row !== chosen)} none="No earlier visits recorded." open={editor.open} />
               </div>
               <div className="actions-row more no-print">
-                {editor.open && (
-                  <button className={chosen ? undefined : "primary"} onClick={() => editor.open?.("appointments")}>
-                    <Icon name="plus" />
-                    Add a visit
-                  </button>
-                )}
+                {chosen && addVisit}
                 {editor.open && chosen && <button onClick={() => editor.open?.("appointments", chosen)}>Edit this visit</button>}
                 <a href={hrefFor(person.id, "appointments")}>Search all visits</a>
               </div>

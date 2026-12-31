@@ -2,11 +2,11 @@
 
 A private record of a family's health, kept on your own computer: medications, allergies, labs, symptoms,
 appointments, reminders, home readings and the conditions someone has been told about. It turns them into
-charts, a summary to bring to a visit, and a one-page emergency snapshot.
+a folder to take to the next visit, charts, and a one-page emergency card.
 
 **[Try the demo](https://phr-demo-alpha.vercel.app)**. It shows a fictional family and cannot save anything.
 
-![The dashboard for a fictional person](docs/images/dashboard.png)
+![Home for a fictional person: a folder for the visit on Monday, with three of six sheets in it](docs/images/home.png)
 
 ## Before you use it
 
@@ -18,6 +18,9 @@ charts, a summary to bring to a visit, and a one-page emergency snapshot.
 
 ## What it does
 
+- A folder for the next visit: tick what to take, write what to ask or pick a question from the records, and print it.
+- One test at a time, with a slider that shows what was known on any date and what else was recorded around then.
+- An emergency card one click away on every page.
 - Several family profiles, each with an optional password that locks again after 15 quiet minutes.
 - One page for each kind of record, with search, filters, and forms that keep whatever was already written.
 - Charts of labs and home readings. Color and shape show the flag the lab gave. The app never grades a number.
@@ -25,6 +28,7 @@ charts, a summary to bring to a visit, and a one-page emergency snapshot.
   never detected from records, and the app never claims that one is current.
 - A body map that gathers records by body part, keeping older flagged results in view beside newer ones.
 - A provider summary and an emergency snapshot to print or download.
+- Light and dark colors, following the computer. Every page fits a phone.
 - Imports from CSV, FHIR R4 and R5 bundles and JSON backups, and exports to FHIR and JSON.
 - Questions and reports answered from the records, by a free AI model on your own computer or, without one, by
   the app itself. Nothing is sent anywhere and there is no key or account.

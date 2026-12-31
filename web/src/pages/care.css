@@ -1,14 +1,14 @@
 .visit-folder { display: grid; grid-template-columns: max-content minmax(0, 1fr); color: var(--on-person); }
 .folder-tab { grid-area: 1 / 1; padding: 0.5rem 1.5rem 0.375rem; border-radius: var(--panel) var(--panel) 0 0; background: var(--person); font-weight: 650; }
 .papers { grid-area: 1 / 2; display: flex; gap: 0.375rem; align-items: end; padding: 0 1.75rem 0 1rem; overflow: hidden; }
-.papers i { flex: 0 1 4.5rem; height: 1.125rem; border: 1px solid var(--line); border-bottom: 0; border-radius: 3px 3px 0 0; background: var(--sheet); transform: translateY(100%); transition: transform 0.25s cubic-bezier(0.2, 0.8, 0.2, 1); }
+.papers i { flex: 0 1 4.5rem; height: 1.125rem; border: 1px solid var(--edge); border-bottom: 0; border-radius: 3px 3px 0 0; background: var(--sheet); transform: translateY(100%); transition: transform 0.25s cubic-bezier(0.2, 0.8, 0.2, 1); }
 .papers i.is-in { transform: none; }
 .folder-front { grid-area: 2 / 1 / 3 / 3; display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: 2rem; padding: 2rem; border-radius: 0 var(--panel) var(--panel) var(--panel); background: var(--person); }
 .folder-words h1 { font-size: 2.75rem; line-height: 1.08; }
 .folder-words { display: flex; flex-direction: column; gap: 0.75rem; }
 .folder-words .actions-row { margin-top: auto; padding-top: 1rem; }
-.folder-front .folder-words .primary { border-color: var(--on-person); color: #fff; background: var(--on-person); }
-.folder-front .folder-words .primary:hover:not(:disabled) { background: #323c52; }
+.folder-front .folder-words .primary { border-color: var(--on-person); color: var(--on-ink); background: var(--on-person); }
+.folder-front .folder-words .primary:hover:not(:disabled) { background: var(--on-person-hover); }
 .folder-front :focus-visible, .folder-front input:focus-visible + .tick { outline-color: var(--on-person); }
 .folder-note span { display: block; font-weight: 650; }
 .folder-sheet { padding: 1.125rem 1.25rem 0.5rem; border-radius: var(--control); color: var(--ink); background: var(--sheet); }
@@ -57,7 +57,7 @@ input:focus-visible + .tick { outline: 3px solid var(--focus); outline-offset: 2
 .days button:hover:not(:disabled) { background: color-mix(in oklab, var(--person) 60%, var(--ground)); }
 .days button[aria-pressed="true"] { background: var(--person); outline: 2px solid var(--ink); outline-offset: 2px; }
 .days button:focus-visible { outline: 3px solid var(--focus); }
-.days svg { width: 100%; height: 100%; fill: light-dark(#1a2233, #edf0f5); }
+.days svg { width: 100%; height: 100%; fill: var(--ink); }
 .days button[aria-pressed="true"] svg { fill: var(--on-person); }
 .day-items .flag { margin-left: 0.25rem; }
 .day-items li { display: grid; grid-template-columns: 6rem minmax(0, 1fr); gap: 0 1rem; padding: 0.25rem 0; }
@@ -66,7 +66,7 @@ input:focus-visible + .tick { outline: 3px solid var(--focus); outline-offset: 2
 .no-visit { padding: 2rem; border-radius: var(--panel); color: var(--on-person); background: var(--person); }
 .no-visit p { max-width: 38rem; margin: 0.5rem 0 1.25rem; }
 .no-visit p:last-child { margin-bottom: 0; }
-main .no-visit .primary { border-color: var(--on-person); color: #fff; background: var(--on-person); }
+main .no-visit .primary { border-color: var(--on-person); color: var(--on-ink); background: var(--on-person); }
 .no-visit .quiet { color: inherit; }
 .no-visit :is(button, .button):not(.primary) { border-color: var(--on-person); }
 .first-steps { display: grid; gap: 0.75rem; }
@@ -100,8 +100,11 @@ main .no-visit .primary { border-color: var(--on-person); color: #fff; backgroun
 .result-chart { margin: 0; }
 .result-chart > svg { display: block; overflow: visible; touch-action: pan-y; cursor: pointer; }
 .result-chart .cursor { stroke: var(--edge); stroke-width: 1.5; stroke-dasharray: 3 4; }
-.result-chart .halo { fill: var(--person); }
+.result-chart .halo { fill: var(--ground); stroke: var(--person); stroke-width: 5; }
 .date-slider { display: block; height: 2.75rem; margin-block: 0; appearance: none; background: transparent; cursor: grab; }
+.date-slider:focus-visible { outline: none; }
+.date-slider:focus-visible::-webkit-slider-thumb { outline: 3px solid var(--focus); outline-offset: 2px; }
+.date-slider:focus-visible::-moz-range-thumb { outline: 3px solid var(--focus); outline-offset: 2px; }
 .date-slider:active { cursor: grabbing; }
 .date-slider::-webkit-slider-runnable-track { height: 6px; border-radius: 3px; background: var(--line); }
 .date-slider::-moz-range-track { height: 6px; border-radius: 3px; background: var(--line); }
@@ -164,4 +167,7 @@ main .no-visit .primary { border-color: var(--on-person); color: #fff; backgroun
 @media print {
   .handout { margin: 0; }
   .paper { max-width: none; padding: 0; border: 0; }
+  .paper h3, .paper h4 { break-after: avoid; }
+  .lines-short { columns: 3; column-gap: 1.5rem; }
+  .lines-short li { gap: 0.5rem; }
 }

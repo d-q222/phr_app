@@ -204,12 +204,12 @@ function AskNext({ person, test }: { person: Person; test: Test }) {
 function AskForm({ person, test, folder }: { person: Person; test: Test; folder: Folder }) {
   const state = useFolder(person, folder);
   const { your } = voiceOf(person);
-  const who = folder.visit.provider || folder.visit.title;
+  const { provider, title, appointment_date: day } = folder.visit;
   return (
     <section className="ask-next">
-      <h2>Ask {who}</h2>
+      <h2>{provider ? `Ask ${provider}` : "Ask at the next visit"}</h2>
       {state.problem && <p className="problem">{state.problem}</p>}
-      <QuestionBox state={state} label={`A question for ${dayInWords(folder.visit.appointment_date)}`} start={`What does ${your === "your" ? "my" : your} ${test.name} result mean?`} />
+      <QuestionBox state={state} label={`A question for ${title}, ${dayInWords(day)}`} start={`What does ${your === "your" ? "my" : your} ${test.name} result mean?`} />
     </section>
   );
 }

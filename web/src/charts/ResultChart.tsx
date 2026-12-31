@@ -68,8 +68,8 @@ export function ResultChart({ name, unit, readings, chosen, time, onMove }: Prop
         <line className="cursor" x1={x(time)} x2={x(time)} y1={TOP - 8} y2={BOTTOM} />
         <polyline className="line" points={line((reading) => reading.value)} />
         {lowers.length === readings.length && <polyline className="line" points={line((reading) => reading.lower ?? 0)} />}
-        <circle className="halo" cx={x(dayNumber(now.date))} cy={y(now.value)} r={15} />
-        {now.lower !== null && <circle className="halo" cx={x(dayNumber(now.date))} cy={y(now.lower)} r={15} />}
+        <circle className="halo" cx={x(dayNumber(now.date))} cy={y(now.value)} r={13} />
+        {now.lower !== null && <circle className="halo" cx={x(dayNumber(now.date))} cy={y(now.lower)} r={13} />}
         {keyed(readings, pointKey).map(([key, reading]) => (
           <g key={key} className="point">
             <FlagShape flag={reading.flag} x={x(dayNumber(reading.date))} y={y(reading.value)} />

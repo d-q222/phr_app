@@ -124,10 +124,19 @@ def _medicines(person_id: int, since: date, db_path: Database) -> dict:
     ended = [row for row in rows if row not in taking and row not in unclear and (day_of(row.get("end_date")) or since) >= since]
     allergies = services.list_items("allergies", person_id, order_by="allergen", descending=False, db_path=db_path)
 
-    def lines(group: Rows) -> Rows:
-        return [_line(row["name"], _joined(row.get("dose"), row.get("frequency")), day=row.get("start_date"), note=row.get("notes")) for row in group]
+    def known_parts(row: dict, *fields: str) -> str:
+        return _joined(*(row.get(field) for field in fields if _text(row.get(field)) != "Unknown"))
 
-    stopped = [_line(row["name"], _joined(row.get("status"), row.get("dose")), day=row.get("end_date"), note=row.get("notes")) for row in ended]
+    def dated(word: str, written: object) -> str:
+        day = day_of(written)
+        return f"{word} {_day_text(day) if day else written}" if _text(written) else ""
+
+    def lines(group: Rows) -> Rows:
+        return [
+            _line(row["name"], _joined(known_parts(row, "dose", "frequency"), dated("since", row.get("start_date"))), note=row.get("notes")) for row in group
+        ]
+
+    stopped = [_line(row["name"], _joined(known_parts(row, "status", "dose"), dated("until", row.get("end_date"))), note=row.get("notes")) for row in ended]
     known = [_line(row["allergen"], _joined(row.get("reaction"), row.get("severity")), note=row.get("notes")) for row in allergies]
     summary = f"{_count(len(taking), 'medicine')} taken now, {_count(len(allergies), 'allergy', 'allergies')}"
     groups = [
