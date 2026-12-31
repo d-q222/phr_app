@@ -329,7 +329,7 @@ def _medication_statement_resource(medication: dict, version: str) -> dict:
     resource = {
         "resourceType": "MedicationStatement",
         "id": _id("medication", medication),
-        "status": _medication_status_to_fhir(medication.get("status"), version),
+        "status": _medication_status_to_fhir(medication, version),
         "subject": _patient_ref(int(medication["person_id"])),
         "effectivePeriod": _period(medication.get("start_date"), medication.get("end_date")),
         "dosage": [{"text": " ".join(part for part in [medication.get("dose"), medication.get("frequency")] if part)}],
@@ -528,8 +528,8 @@ def _has_ended(effective_period: dict | None) -> bool:
     return bool(end) and end < date.today().isoformat()[: len(end)]
 
 
-def _medication_status_to_fhir(value: str | None, version: str) -> str:
-    normalized = (value or "Active").strip().lower()
+def _medication_status_to_fhir(medication: dict, version: str) -> str:
+    normalized = (medication.get("status") or ("Active" if services.is_active(medication) else "Completed")).strip().lower()
     if version == "R5":
         return "recorded"
     return {

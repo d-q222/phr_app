@@ -1805,9 +1805,10 @@ def test_fhir_adherence_never_revives_an_ended_or_withdrawn_medicine(more, statu
     assert (found["status"], services.is_active(found)) == (status, active)
 
 
+@pytest.mark.parametrize("version", ["R4", "R5"])
 @pytest.mark.parametrize(("end_date", "active"), [("2020-01-15", False), ("2999-01-15", True), (None, True)])
-def test_fhir_r5_keeps_what_a_blank_status_means(end_date, active):
+def test_fhir_keeps_what_a_blank_status_means(version, end_date, active):
     medicine = {"id": 1, "person_id": 1, "name": "Prednisone", "status": None, "start_date": "2020-01-01", "end_date": end_date}
-    resource = fhir._medication_statement_resource(medicine, "R5")
+    resource = fhir._medication_statement_resource(medicine, version)
     assert "adherence" not in resource
     assert services.is_active(fhir._medication_from_resource(resource)) is active is services.is_active(medicine)

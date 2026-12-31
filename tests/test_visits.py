@@ -355,3 +355,13 @@ def test_an_earlier_critical_result_shows_beside_a_flag_that_is_current(home):
     lab(client, alice, "Potassium", "6.4", -30, flag="Critical")
     lab(client, alice, "Potassium", "5.3", -2, flag="High")
     assert [(item["current"], item["flagged"]["flag"]) for item in home_of(client, alice)["flags"]] == [(True, "High"), (False, "Critical")]
+
+
+def test_an_older_pressure_is_not_called_the_newest(home):
+    client, alice, _, _ = home
+    pressure(client, alice, 138, 88, day(-30))
+    pressure(client, alice, 122, 78, day(-20))
+    assert [change["latest"] for change in home_of(client, alice)["changes"]] == ["122/78"]
+    pressure(client, alice, 182, 112, day(-1))
+    pressure(client, alice, 176, 108, day(-1))
+    assert home_of(client, alice)["changes"] == []

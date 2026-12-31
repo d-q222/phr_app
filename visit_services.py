@@ -18,7 +18,7 @@ MOST_READINGS = 30
 MOST_DAYS = 28
 MOST_SUGGESTIONS = 6
 SEVERE = 7
-SYSTOLIC, DIASTOLIC = "Blood Pressure Systolic", "Blood Pressure Diastolic"
+PAIR = SYSTOLIC, DIASTOLIC = "Blood Pressure Systolic", "Blood Pressure Diastolic"
 PRESSURE = "Blood pressure"
 
 Rows = list[dict]
@@ -362,13 +362,16 @@ def changes(person_id: int, db_path: Database = None) -> Rows:
     series = [points for points in labs.values() if len({point[4] for point in points}) == 1 and all(point[3] is not None for point in points)]
     readings = paired_readings(services.list_items("wearable_records", person_id, db_path=db_path))
     metrics = [metric for metric, _ in readings]
+    newest = {side: max((day_of(items[-1][0]) or date.min for (metric, _), items in readings.items() if metric == side), default=date.min) for side in PAIR}
+    newer_pressure = min(newest.values())
     series += [
         [(metric, *item, unit, None) for item in items] for (metric, unit), items in readings.items() if metrics.count(metric) == 1 and metric != "Other"
     ]
     found = []
     for points in series:
         (name, first_day, first_text, first, unit, _), (_, last_day, last_text, last, _, flag) = points[0], points[-1]
-        if len(points) < 2 or day_of(first_day) == day_of(last_day):
+        is_outdated = name == PRESSURE and newer_pressure >= (day_of(last_day) or date.min)
+        if len(points) < 2 or day_of(first_day) == day_of(last_day) or is_outdated:
             continue
         found.append(
             {

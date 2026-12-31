@@ -7,7 +7,7 @@
 .conversation .turn { max-width: 44rem; margin-bottom: 1rem; padding-bottom: 0.75rem; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
 .turn-user p { white-space: pre-wrap; }
 .examples-title { margin-top: 1.5rem; margin-bottom: 0.5rem; }
-.examples { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 1rem; }
+.examples { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 2rem; }
 .profiles { padding: 0; list-style: none; }
 .profiles li { padding: 1rem 0; border-bottom: 1px solid var(--line); }
 .profile-actions { display: flex; flex-wrap: wrap; gap: 0.5rem 0.75rem; align-items: center; margin-top: 0.5rem; }
@@ -16,3 +16,4 @@
 .downloads { margin-bottom: 1rem; padding: 0; list-style: none; }
 .downloads li { padding: 0.25rem 0; }
 .person-notes { max-width: 44rem; white-space: pre-line; }
+.examples + .quiet { margin-bottom: 1rem; }
