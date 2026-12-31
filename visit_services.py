@@ -6,6 +6,7 @@ from pathlib import Path
 
 import services
 from models import is_source_flagged
+from services import day_of, moment_of
 from validation import parse_plain_decimal
 
 QUESTION = "Question for a visit"
@@ -25,13 +26,6 @@ Rows = list[dict]
 Database = Path | str | None
 
 
-def day_of(written: object) -> date | None:
-    try:
-        return date.fromisoformat(str(written or "")[:10])
-    except ValueError:
-        return None
-
-
 def _text(value: object) -> str:
     return str(value if value is not None else "").strip()
 
@@ -45,8 +39,8 @@ def _number(value: float) -> str:
 
 
 def _dated(rows: Rows, field: str) -> list[tuple[date, dict]]:
-    found = [(day, row) for row in rows if (day := day_of(row.get(field)))]
-    return sorted(found, key=lambda item: (item[0], _text(item[1].get(field)), int(item[1]["id"])))
+    found = [(moment, int(row["id"]), row) for row in rows if (moment := moment_of(row.get(field)))]
+    return [(moment[0], row) for moment, _, row in sorted(found, key=lambda item: item[:2])]
 
 
 def _result_text(lab: dict) -> str:

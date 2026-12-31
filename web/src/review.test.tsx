@@ -1,8 +1,8 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, test, vi } from "vitest";
-import { firstLatest, periodLabel, timeOf, trendPoints, valueRanges } from "./charts/data";
-import { formatDate, isFlagged } from "./format";
+import { firstLatest, periodLabel, trendPoints, valueRanges } from "./charts/data";
+import { formatDate, isFlagged, timeOf } from "./format";
 import { Report } from "./Report";
 import { ALEX, fakeApi, openApp, refusal } from "./test-app";
 

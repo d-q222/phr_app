@@ -47,15 +47,17 @@ function useSubmit(onDone: () => void) {
 function PersonForm({ person, onDone, onCancel }: { person: Person | null; onDone: (message: string) => void; onCancel?: () => void }) {
   const [original] = useState(() => Object.fromEntries(FIELDS.map((item) => [item.name, person?.[item.name as Key] ?? ""])) as Record<Key, string>);
   const [form, setForm] = useState(original);
+  const [secret, setSecret] = useState<Secret | null>(null);
   const { busy, submit, setProblems, notice, problemFor } = useSubmit(() => {
-    onDone(person ? "Changes saved." : "Profile added.");
+    onDone(person ? "Changes saved." : secret ? "Profile added and locked. Open it with its password." : "Profile added.");
     if (!person) setForm(original);
+    setSecret(null);
   });
 
   function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const unfinished = unfinishedDates(event.currentTarget);
-    if (unfinished.length) return setProblems(unfinished);
+    const problems = [...unfinishedDates(event.currentTarget), ...(secret ? problemsWith(secret) : [])];
+    if (problems.length) return setProblems(problems);
     const changed = Object.fromEntries(
       Object.entries(form).filter(([name, value]) => value !== original[name as Key]).map(([name, value]) => [name, value || null]),
     );
@@ -63,7 +65,7 @@ function PersonForm({ person, onDone, onCancel }: { person: Person | null; onDon
       send(
         person
           ? api.PATCH("/api/people/{person_id}", { params: { path: { person_id: person.id } }, body: changed })
-          : api.POST("/api/people", { body: { ...changed, name: form.name } }),
+          : api.POST("/api/people", { body: { ...changed, name: form.name, password: secret && { password: secret.password, hint: secret.hint || null } } }),
       ),
     );
   }
@@ -83,6 +85,20 @@ function PersonForm({ person, onDone, onCancel }: { person: Person | null; onDon
           />
         ))}
       </div>
+      {!person && (
+        <>
+          <label className="check spaced">
+            <input type="checkbox" checked={secret !== null} onChange={(event) => setSecret(event.target.checked ? NO_SECRET : null)} />
+            Protect this profile with a password
+          </label>
+          {secret && (
+            <>
+              <p className="quiet">The profile locks as soon as it is added. {PASSWORD_LIMITS} Anyone can read the hint.</p>
+              <SecretFields secret={secret} onChange={setSecret} problemFor={problemFor} />
+            </>
+          )}
+        </>
+      )}
       <div className="dialog-buttons">
         <button className="primary" disabled={busy}>
           {person ? "Save changes" : "Add profile"}
@@ -97,52 +113,67 @@ function PersonForm({ person, onDone, onCancel }: { person: Person | null; onDon
   );
 }
 
+type Secret = { password: string; again: string; hint: string };
+const NO_SECRET: Secret = { password: "", again: "", hint: "" };
+const SECRET_FIELDS = [
+  { name: "password", label: "New password", type: "password", longest: 1000 },
+  { name: "again", label: "New password again", type: "password", longest: 1000 },
+  { name: "hint", label: "Password hint", type: "text", longest: 500 },
+] as const;
+
+function problemsWith({ password, again }: Secret): Problem[] {
+  if (!password) return [{ field: "password", message: "Password cannot be blank." }];
+  return password === again ? [] : [{ field: "again", message: "The two passwords do not match." }];
+}
+
+function SecretFields({ secret, onChange, problemFor }: { secret: Secret; onChange: (secret: Secret) => void; problemFor: (name: string) => string | undefined }) {
+  return (
+    <div className="fields spaced">
+      {SECRET_FIELDS.map(({ name, label, type, longest }) => (
+        <div key={name} className="field">
+          <label>
+            <span>{label}</span>
+            <input
+              type={type}
+              autoComplete={type === "password" ? "new-password" : "off"}
+              maxLength={longest}
+              value={secret[name]}
+              aria-invalid={Boolean(problemFor(name))}
+              aria-describedby={problemFor(name) ? `${name}-problem` : undefined}
+              onChange={(event) => onChange({ ...secret, [name]: event.target.value })}
+            />
+          </label>
+          {problemFor(name) && (
+            <p className="problem" id={`${name}-problem`}>
+              {problemFor(name)}
+            </p>
+          )}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+const PASSWORD_LIMITS = "A forgotten password cannot be recovered. The password does not encrypt the database file.";
+
 function PasswordForm({ person, onDone, onCancel }: { person: Person; onDone: (message: string) => void; onCancel: () => void }) {
-  const [password, setPassword] = useState("");
-  const [again, setAgain] = useState("");
-  const [hint, setHint] = useState("");
+  const [secret, setSecret] = useState(NO_SECRET);
   const { busy, submit, setProblems, notice, problemFor } = useSubmit(() => onDone("Password saved. The profile is now locked."));
 
   function save(event: FormEvent) {
     event.preventDefault();
-    if (!password) return setProblems([{ field: "password", message: "Password cannot be blank." }]);
-    if (password !== again) return setProblems([{ field: "again", message: "The two passwords do not match." }]);
+    const problems = problemsWith(secret);
+    if (problems.length) return setProblems(problems);
     void submit(() =>
-      send(api.PUT("/api/people/{person_id}/password", { params: { path: { person_id: person.id } }, body: { password, hint: hint || null } })),
+      send(api.PUT("/api/people/{person_id}/password", { params: { path: { person_id: person.id } }, body: { password: secret.password, hint: secret.hint || null } })),
     );
   }
 
-  const input = (name: string, label: string, value: string, set: (value: string) => void, type = "password") => (
-    <div className="field">
-      <label>
-        <span>{label}</span>
-        <input
-          type={type}
-          autoComplete={type === "password" ? "new-password" : "off"}
-          maxLength={name === "hint" ? 500 : 1000}
-          value={value}
-          aria-invalid={Boolean(problemFor(name))}
-          aria-describedby={problemFor(name) ? `${name}-problem` : undefined}
-          onChange={(event) => set(event.target.value)}
-        />
-      </label>
-      {problemFor(name) && (
-        <p className="problem" id={`${name}-problem`}>
-          {problemFor(name)}
-        </p>
-      )}
-    </div>
-  );
-
   return (
     <form onSubmit={save} noValidate>
-      <p>Saving locks this profile at once. A forgotten password cannot be recovered. The password does not encrypt the database file.</p>
+      <p>Saving locks this profile at once. {PASSWORD_LIMITS}</p>
       {notice}
-      <div className="fields spaced">
-        {input("password", "New password", password, setPassword)}
-        {input("again", "New password again", again, setAgain)}
-        {input("hint", "Password hint", hint, setHint, "text")}
-      </div>
+      <SecretFields secret={secret} onChange={setSecret} problemFor={problemFor} />
       <p className="quiet">Anyone can read the hint. Leaving it blank removes any earlier hint.</p>
       <div className="dialog-buttons">
         <button className="primary" disabled={busy}>

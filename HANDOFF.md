@@ -8,6 +8,8 @@ The app is finished as a local, free prototype, with an interface built around t
   writes the answer itself when nothing can be shown (ADR-0005, PR 32).
 - Home is a folder for the next visit: what to take, what to ask, print it. Results shows one test at a time with a date
   slider. `docs/design/README.md` says how it looks and why, and how a folder is kept without a new table.
+- Everything the Streamlit app did has a place here, compared feature by feature, except its in-app demo mode: the public
+  demo replaces it.
 - `start.command` opens the app in a browser. There is no Mac app, online provider or key.
 - Every mistake met so far is a check in `scripts/verify.sh` or CI. `docs/current_system.md` §11 lists them.
 

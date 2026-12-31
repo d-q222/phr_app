@@ -170,6 +170,21 @@ const steps = {
     }
     await page.setViewportSize(WINDOW);
   },
+  "sorting on a phone keeps your place": async () => {
+    const context = await browser.newContext({ viewport: PHONE, isMobile: true, hasTouch: true, storageState: await page.context().storageState() });
+    const phone = await context.newPage();
+    await phone.goto(`${origin}/#/${alex.id}/medications`);
+    const menu = phone.getByLabel("Sort by");
+    await menu.evaluate((element) => element.scrollIntoView());
+    const place = () => phone.evaluate(() => globalThis.scrollY);
+    const before = await place();
+    check(before > 0, "the phone page is too short to scroll");
+    await menu.selectOption("dose");
+    await button("Reverse the order", phone).waitFor();
+    const after = await place();
+    check(Math.abs(after - before) < 5, `the page moved from ${before} to ${after}`);
+    await context.close();
+  },
   "a new medication is kept, for one person only": async () => {
     await visit(alex.id, "medications");
     await button("Add medication").click();

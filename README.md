@@ -21,7 +21,8 @@ a folder to take to the next visit, charts, and a one-page emergency card.
 - A folder for the next visit: tick what to take, write what to ask or pick a question from the records, and print it.
 - One test at a time, with a slider that shows what was known on any date and what else was recorded around then.
 - An emergency card one click away on every page.
-- Several family profiles, each with an optional password that locks again after 15 quiet minutes.
+- Several family profiles, each with an optional password, set when the profile is made or later, that locks again
+  after 15 quiet minutes.
 - One page for each kind of record, with search, filters, and forms that keep whatever was already written.
 - Charts of labs and home readings. Color and shape show the flag the lab gave. The app never grades a number.
 - Tracked conditions with the records commonly kept for them, attributed to whoever reported them. They are

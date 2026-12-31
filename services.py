@@ -9,6 +9,8 @@ from pathlib import Path
 import db
 from models import is_source_flagged
 
+_CLOCK = re.compile(r"(\d{1,2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?\s*(?:([ap])\.?m\b)?", re.IGNORECASE)
+
 
 def _parse_iso_date(value: object) -> date | None:
     if value is None or str(value).strip() == "":
@@ -25,6 +27,29 @@ def as_number(value: object) -> float | None:
     except (TypeError, ValueError):
         return None
     return number if isfinite(number) else None
+
+
+def day_of(written: object) -> date | None:
+    try:
+        return date.fromisoformat(str(written or "")[:10])
+    except ValueError:
+        return None
+
+
+def moment_of(written: object) -> tuple[date, int] | None:
+    day = day_of(written)
+    if day is None:
+        return None
+    found = _CLOCK.match(str(written)[11:].strip())
+    if not found:
+        return day, 0
+    hour, minute, second = (int(part or 0) for part in found.group(1, 2, 3))
+    half = (found[4] or "").lower()
+    if minute > 59 or second > 59 or hour > (12 if half else 23) or (half and hour == 0):
+        return day, 0
+    if half:
+        hour = hour % 12 + (12 if half == "p" else 0)
+    return day, (hour * 60 + minute) * 60 + second
 
 
 def get_person(person_id: int, db_path: Path | str | None = None) -> dict | None:
@@ -165,32 +190,61 @@ def due_soon_reminders(person_id: int, db_path: Path | str | None = None) -> lis
     return result
 
 
+def _unit_of(reading: dict) -> str:
+    return str(reading.get("unit") or "").strip().casefold()
+
+
+def in_latest_unit(readings: list[dict]) -> list[dict]:
+    readable = [row for row in readings if as_number(row.get("value")) is not None]
+    dated = [(moment, int(row.get("id") or 0), row) for row in readable if (moment := moment_of(row.get("timestamp")))]
+    newest_first = [row for *_, row in sorted(dated, key=lambda item: item[:2], reverse=True)]
+    newest_first += [row for row in readable if moment_of(row.get("timestamp")) is None]
+    return [row for row in newest_first if _unit_of(row) == _unit_of(newest_first[0])]
+
+
+def over_readings(used: list[dict], readings: list[dict]) -> str:
+    others = left_out(used, readings)
+    said = f" ({others} with a different or missing unit left out)" if others else ""
+    return f"over {len(used)} {'reading' if len(used) == 1 else 'readings'}{said}"
+
+
+def left_out(used: list[dict], readings: list[dict]) -> int:
+    return sum(as_number(row.get("value")) is not None for row in readings) - len(used)
+
+
 def wearable_summary(person_id: int, db_path: Path | str | None = None) -> list[dict]:
     db_path = db.DB_PATH if db_path is None else db_path
-    records = list_items("wearable_records", person_id, order_by="timestamp", descending=True, db_path=db_path)
     groups: dict[str, list[dict]] = defaultdict(list)
-    for record in records:
+    for record in list_items("wearable_records", person_id, order_by="timestamp", descending=True, db_path=db_path):
         groups[record["metric_type"]].append(record)
 
     summaries = []
-    for metric_type, values in groups.items():
-        numbers = [number for number in (as_number(record.get("value")) for record in values) if number is not None]
-        if not numbers:
+    for metric_type, records in groups.items():
+        used = in_latest_unit(records)
+        if not used:
             continue
-        latest = values[0]
+        numbers = [float(record["value"]) for record in used]
         summaries.append(
             {
                 "metric_type": metric_type,
-                "latest": latest["value"],
-                "unit": latest.get("unit"),
-                "latest_timestamp": latest["timestamp"],
+                "latest": numbers[0],
+                "unit": used[0].get("unit"),
+                "latest_timestamp": used[0]["timestamp"],
                 "average": round(sum(numbers) / len(numbers), 2),
                 "minimum": min(numbers),
                 "maximum": max(numbers),
                 "count": len(numbers),
+                "left_out": left_out(used, records),
+                "extent": over_readings(used, records),
             }
         )
     return summaries
+
+
+def _summary_line(summary: dict) -> str:
+    unit = f" {summary['unit']}" if summary["unit"] else ""
+    average = f"average {summary['average']:.12g}{unit} {summary['extent']}"
+    return f"- {summary['metric_type']}: latest {summary['latest']:.12g}{unit}, {average}"
 
 
 def _date_filter(field: str, start_date: str | None, end_date: str | None) -> dict:
@@ -316,7 +370,7 @@ def generate_provider_summary(
     if include_wearables:
         lines += ["", "## Recent Wearable Summary"]
         summaries = _as_markdown(wearable_summary(person_id, db_path=db_path))
-        lines += [f"- {s['metric_type']}: latest {s['latest']} {s.get('unit') or ''}, average {s['average']}".strip() for s in summaries] or ["None recorded."]
+        lines += [_summary_line(summary) for summary in summaries] or ["None recorded."]
     lines += ["", "## Patient Notes", person.get("notes") or "None recorded."]
     return "\n".join(lines)
 

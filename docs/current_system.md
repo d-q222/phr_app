@@ -119,7 +119,7 @@ newer app is refused. A new revision carries its own frozen copy of the schema i
 - Addresses are `#/<person id>/<page>`, or `#/family` and `#/settings`.
 - **One page for every record type.** `RECORD_TYPES` in `backend/records.py` is served at
   `GET /api/record-types`. `RecordPage` and `RecordForm` draw lists, filters and forms from it.
-  Labs and wearables add a trend chart, tracked conditions add an overview above, and reminders add
+  Every table sorts by any column. Wearables adds averages, which never mix units. Labs and wearables add a trend chart, tracked conditions add an overview above, and reminders add
   "Mark complete" and "Dismiss".
 - Filters run in the browser. A record whose date cannot be read stays in a date filter.
 - An edit sends only the changed fields.
@@ -129,7 +129,8 @@ newer app is refused. A new revision carries its own frozen copy of the schema i
 - **How a lock clears the screen.** Any 423 reloads the profile list, and a locked profile's page is
   replaced by the password form. While a protected profile is open, the client also asks again each
   minute that it is in use, and once after 15 quiet minutes. Changing person remounts the page.
-- Chat history lives in the Chat page's memory. Leaving the page drops it.
+- Conversations live in the window's memory, one per person (`KeepTalks` in `people.tsx`), so an answer still arrives after
+  leaving the page. Locking a profile, replacing the records or closing the window drops them.
 
 ## 7. Starting it
 

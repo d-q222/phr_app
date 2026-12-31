@@ -48,6 +48,10 @@ DEMO_READ_ONLY = "This public demo uses fictional records and is read-only."
 router = APIRouter(prefix="/api")
 
 
+def _protected_by(new: NewPassword) -> dict:
+    return {"profile_password_enabled": 1, "profile_password_hash": security.hash_password(new.password), "profile_password_hint": new.hint}
+
+
 def _person_out(person: dict, locked: bool) -> PersonOut:
     if locked:
         hint = person.get("profile_password_hint")
@@ -68,11 +72,12 @@ def list_people(request: Request, db_path: DbPath, in_use: bool = True) -> list[
 
 @router.post("/people", status_code=201)
 def create_person(body: PersonIn, db_path: DbPath) -> PersonOut:
-    data = body.model_dump()
+    data = body.model_dump(exclude={"password"})
     refuse(validation.validate_person(data), PERSON_LABELS)
-    person_id = services.create_person(data, db_path=db_path)
+    protection = _protected_by(body.password) if body.password else {}
+    person_id = services.create_person(data | protection, db_path=db_path)
     with db.limit_access({person_id}):
-        return _person_out(services.get_person(person_id, db_path=db_path), locked=False)
+        return _person_out(services.get_person(person_id, db_path=db_path), locked=bool(protection))
 
 
 @router.get("/people/{person_id}")
@@ -107,12 +112,7 @@ def lock_person(request: Request, person: FoundPerson) -> None:
 
 @router.put("/people/{person_id}/password", status_code=204)
 def set_password(body: NewPassword, person: OpenPerson, db_path: DbPath) -> None:
-    protection = {
-        "profile_password_enabled": 1,
-        "profile_password_hash": security.hash_password(body.password),
-        "profile_password_hint": body.hint,
-    }
-    services.update_person(person["id"], protection, db_path=db_path)
+    services.update_person(person["id"], _protected_by(body), db_path=db_path)
 
 
 @router.delete("/people/{person_id}/password", status_code=204)

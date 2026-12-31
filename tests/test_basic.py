@@ -1116,6 +1116,55 @@ def test_json_restore_rejects_semantically_invalid_rows(tmp_path):
         imports_exports.import_json_backup(json.dumps(payload), db_path=db_path)
 
 
+def test_readings_in_another_unit_are_never_averaged_or_compared(tmp_path):
+    db_path = tmp_path / "phr.db"
+    db.init_db(db_path)
+    person_id, other = (services.create_person({"name": name}, db_path=db_path) for name in ("A", "B"))
+    readings = [
+        ("Weight", "2026-03-01", 79, "kg"),
+        ("Weight", "2026-02-01", 80, "KG "),
+        ("Weight", "2026-01-01", 176, "lb"),
+        ("Sleep", "2026-02-01", 7, "hours"),
+        ("Sleep", "2026-01-01", 420, "minutes"),
+    ]
+    for metric, day, value, unit in readings:
+        services.create_item("wearable_records", person_id, {"metric_type": metric, "timestamp": day, "value": value, "unit": unit}, db_path=db_path)
+    services.create_item("wearable_records", other, {"metric_type": "Weight", "timestamp": "2026-04-01", "value": 55, "unit": "kg"}, db_path=db_path)
+
+    weight, sleep = services.wearable_summary(person_id, db_path=db_path)
+    assert (weight["latest"], weight["average"], weight["minimum"], weight["maximum"], weight["count"], weight["left_out"]) == (79, 79.5, 79, 80, 2, 1)
+    assert (sleep["latest"], sleep["average"], sleep["left_out"]) == (7, 7, 1)
+    assert "average 79.5 kg over 2 readings (1 with a different or missing unit left out)" in services.generate_provider_summary(person_id, db_path=db_path)
+
+    report = insights.generate_rule_based_insights({"wearables": services.list_items("wearable_records", person_id, db_path=db_path)})
+    assert "Weight changed by -1 kg from 2026-02-01 to 2026-03-01, over 2 readings (1 with a different or missing unit left out)." in report
+    assert "Average recorded sleep: 7 hours over 1 reading (1 with a different or missing unit left out)." in report
+
+
+@pytest.mark.parametrize(
+    ("times", "changed"),
+    [
+        (["2026-12-01", "2026-11-01", "Last spring"], "-10 lb from 2026-11-01 to 2026-12-01"),
+        (["2026-12-01", "2026-11-01", "9/1/2025"], "-10 lb from 2026-11-01 to 2026-12-01"),
+        (["2026-12-01 8:00 pm", "2026-12-01 10:00 am", "2026-12-01 9:00 am"], "-20 lb from 2026-12-01 to 2026-12-01"),
+        (["2026-12-01 20:00", "2026-12-01T08:00", "2025-12-01T23:00"], "-20 lb from 2025-12-01 to 2026-12-01"),
+        (["2026-12-01 12:30 pm", "2026-12-01 12:30 am", "words"], "-10 lb from 2026-12-01 to 2026-12-01"),
+    ],
+)
+def test_the_latest_reading_is_the_latest_in_time_however_it_was_written(tmp_path, times, changed):
+    db_path = tmp_path / "phr.db"
+    db.init_db(db_path)
+    person_id = services.create_person({"name": "A"}, db_path=db_path)
+    for taken, value in zip(times, (160, 170, 180), strict=True):
+        services.create_item("wearable_records", person_id, {"metric_type": "Weight", "timestamp": taken, "value": value, "unit": "lb"}, db_path=db_path)
+    [weight] = services.wearable_summary(person_id, db_path=db_path)
+    assert (weight["latest"], weight["latest_timestamp"], weight["count"]) == (160, times[0], 3)
+    report = insights.generate_rule_based_insights({"wearables": services.list_items("wearable_records", person_id, db_path=db_path)})
+    assert f"Weight changed by {changed}" in report
+    [*_, last] = visit_services.paired_readings(services.list_items("wearable_records", person_id, db_path=db_path))["Weight", "lb"]
+    assert last[1] == "160"
+
+
 def test_malformed_wearable_values_do_not_crash_summaries():
     context = {"wearables": [{"metric_type": "Steps", "value": "bad"}, {"metric_type": "Weight", "value": "bad"}]}
 

@@ -1,5 +1,5 @@
 import type { HealthRecord, Value } from "../api/client";
-import { clockOf, dayInWords, dayNumber, dayOf, formatDate } from "../format";
+import { dayInWords, dayNumber, dayOf, formatDate, timeOf } from "../format";
 
 export type Records = Record<string, HealthRecord[]>;
 
@@ -42,11 +42,6 @@ export function numberOf(value: Value | undefined): number | null {
   if (typeof value === "number") return Number.isFinite(value) ? value : null;
   const text = String(value ?? "").trim();
   return NUMBER.test(text) && Number.isFinite(Number(text)) ? Number(text) : null;
-}
-
-export function timeOf(value: Value | undefined): number | null {
-  const day = dayOf(value);
-  return day === null ? null : dayNumber(day) + clockOf(value);
 }
 
 const text = (value: Value | undefined) => String(value ?? "").trim();

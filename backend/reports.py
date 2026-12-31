@@ -55,6 +55,23 @@ def emergency_snapshot(person: OpenPerson, db_path: DbPath) -> str:
     return services.generate_emergency_snapshot(person["id"], db_path=db_path)
 
 
+class ReadingSummary(BaseModel):
+    metric_type: str
+    latest: float
+    unit: str | None
+    latest_timestamp: str
+    average: float
+    minimum: float
+    maximum: float
+    count: int
+    left_out: int
+
+
+@router.get(ONE + "/reading-summary")
+def reading_summary(person: OpenPerson, db_path: DbPath) -> list[ReadingSummary]:
+    return [ReadingSummary.model_validate(row) for row in services.wearable_summary(person["id"], db_path=db_path)]
+
+
 class ConditionRecords(BaseModel):
     name: str
     mapped: bool

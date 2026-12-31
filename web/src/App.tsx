@@ -5,8 +5,8 @@ import { Icon } from "./icons";
 import { MAIN_PAGES, PAGES } from "./pages";
 import { Family } from "./pages/Family";
 import { RecordPage } from "./pages/RecordPage";
-import { AppContext, colorOf, Unlock, useApp, type AppData } from "./people";
-import { hrefFor, useRoute } from "./route";
+import { AppContext, colorOf, KeepTalks, Unlock, useApp, type AppData } from "./people";
+import { hrefFor, isAddressEmpty, useRoute } from "./route";
 import { messageOf, Notice, placeOf } from "./ui";
 
 const LOCK_AFTER_MS = 15 * 60_000;
@@ -111,7 +111,9 @@ export function App() {
   if (!context || isReplaced) return <main className="start quiet">Loading</main>;
   return (
     <AppContext value={context}>
-      <Shell key={edition} announcement={announcement} />
+      <KeepTalks key={edition}>
+        <Shell announcement={announcement} />
+      </KeepTalks>
     </AppContext>
   );
 }
@@ -164,7 +166,7 @@ function Shell({ announcement }: { announcement: Announcement | null }) {
   const about = people.find((item) => item.id === announcement?.personId);
   const first = people[0]?.id;
   useEffect(() => {
-    if (route.personId === null && !route.page && first !== undefined) globalThis.location.replace(hrefFor(first, "dashboard"));
+    if (route.personId === null && !route.page && isAddressEmpty() && first !== undefined) globalThis.location.replace(hrefFor(first, "dashboard"));
   }, [route, first]);
   useKeepFocus();
   const [lastOpen, setLastOpen] = useState<number | null>(null);

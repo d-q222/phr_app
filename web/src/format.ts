@@ -54,7 +54,7 @@ export function formatDate(value: Value | undefined): string {
   return `${MONTHS[month - 1]} ${date}, ${year}${time && time !== "00:00" ? ` ${time}` : ""}`;
 }
 
-export function clockOf(value: Value | undefined): number {
+function clockOf(value: Value | undefined): number {
   const match = CLOCK.exec(String(value ?? "").slice(11).trim());
   if (!match) return 0;
   const [hour, minute, second] = [match[1], match[2], match[3] ?? 0].map(Number) as [number, number, number];
@@ -85,4 +85,26 @@ export function keyed<T>(items: T[], textOf: (item: T) => string): [string, T][]
 
 export function isFlagged(flag: Value | undefined): boolean {
   return !UNFLAGGED.has(String(flag ?? "").trim().toLowerCase());
+}
+
+const BOUNDS = ["<", "", ">"];
+
+function amountIn(value: string | number): { number: number; bound: number } | null {
+  const [, bound = "", sign, digits = ""] = /^\s*([<>])?[=~\s]*([+−-])?(\d[\d,]*(?:\.\d+)?|\.\d+)/.exec(String(value).replace("≤", "<").replace("≥", ">")) ?? [];
+  if (!digits) return null;
+  const isGrouped = /^\d{1,3}(,\d{3})+(\.|$)/.test(digits);
+  const size = Number(isGrouped ? digits.replaceAll(",", "") : digits.replace(",", ".").replaceAll(",", ""));
+  return { number: sign === "-" || sign === "−" ? -size : size, bound: BOUNDS.indexOf(bound) };
+}
+
+export function timeOf(value: Value | undefined): number | null {
+  const day = dayOf(value);
+  return day === null ? null : dayNumber(day) + clockOf(value);
+}
+
+export function compareValues(a: string | number, b: string | number): number {
+  const [left, right] = [amountIn(a), amountIn(b)];
+  if (left && right && (left.number !== right.number || left.bound !== right.bound)) return left.number - right.number || left.bound - right.bound;
+  if (!left !== !right) return left ? -1 : 1;
+  return String(a).localeCompare(String(b), undefined, { sensitivity: "base", numeric: true });
 }

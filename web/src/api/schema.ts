@@ -197,6 +197,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/people/{person_id}/reading-summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Reading Summary */
+        get: operations["reading_summary_api_people__person_id__reading_summary_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/people/{person_id}/condition-records": {
         parameters: {
             query?: never;
@@ -895,6 +912,7 @@ export interface components {
             emergency_contact?: string | null;
             /** Notes */
             notes?: string | null;
+            password?: components["schemas"]["NewPassword"] | null;
         };
         /** PersonOut */
         PersonOut: {
@@ -931,6 +949,27 @@ export interface components {
             id: number;
             /** Text */
             text: string;
+        };
+        /** ReadingSummary */
+        ReadingSummary: {
+            /** Metric Type */
+            metric_type: string;
+            /** Latest */
+            latest: number;
+            /** Unit */
+            unit: string | null;
+            /** Latest Timestamp */
+            latest_timestamp: string;
+            /** Average */
+            average: number;
+            /** Minimum */
+            minimum: number;
+            /** Maximum */
+            maximum: number;
+            /** Count */
+            count: number;
+            /** Left Out */
+            left_out: number;
         };
         /** RecordType */
         RecordType: {
@@ -1542,6 +1581,37 @@ export interface operations {
                 };
                 content: {
                     "text/plain": string;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reading_summary_api_people__person_id__reading_summary_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                person_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReadingSummary"][];
                 };
             };
             /** @description Validation Error */

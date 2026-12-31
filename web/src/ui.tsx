@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { ApiError, UNEXPLAINED, type HealthRecord, type Value } from "./api/client";
 import { Flag } from "./flags";
-import { formatDate } from "./format";
+import { compareValues, formatDate, timeOf } from "./format";
 
 export type Loaded<T> = { data: T | null; error: string | null; reload: () => void };
 
@@ -108,8 +108,10 @@ function useCardsWhenTight() {
     const element = box.current;
     if (!element) return;
     const fit = () => {
+      Object.assign(element.style, { minHeight: `${element.offsetHeight}px`, overflow: "hidden" });
       element.classList.remove("cards");
       element.classList.toggle("cards", element.scrollWidth > element.clientWidth + 1);
+      Object.assign(element.style, { minHeight: "", overflow: "" });
     };
     fit();
     if (typeof ResizeObserver === "undefined") return;
@@ -120,38 +122,102 @@ function useCardsWhenTight() {
   return box;
 }
 
-export function Table({ columns, rows, actions }: { columns: Column[]; rows: HealthRecord[]; actions?: (row: HealthRecord) => ReactNode }) {
+type Order = { name: string; isReversed: boolean };
+
+const isDate = ({ kind }: Column) => kind === "date" || kind === "timestamp";
+const isBlank = (value: Value | undefined) => value === null || value === undefined || value === "";
+
+function sorted(rows: HealthRecord[], column: Column | undefined, isReversed: boolean): HealthRecord[] {
+  if (!column) return rows;
+  const direction = isReversed ? -1 : 1;
+  const placeLast = (value: Value | undefined) => (isBlank(value) ? 2 : isDate(column) && timeOf(value) === null ? 1 : 0);
+  return rows.toSorted((a, b) => {
+    const [left, right] = [a[column.name], b[column.name]];
+    const last = placeLast(left);
+    if (last || placeLast(right)) return last - placeLast(right);
+    if (isDate(column)) return ((timeOf(left) ?? 0) - (timeOf(right) ?? 0)) * direction;
+    return compareValues(left as string | number, right as string | number) * direction;
+  });
+}
+
+export function Table({ columns, rows: given, actions, atFirst = Infinity }: { columns: Column[]; rows: HealthRecord[]; actions?: (row: HealthRecord) => ReactNode; atFirst?: number }) {
   const box = useCardsWhenTight();
+  const [order, setOrder] = useState<Order | null>(null);
+  const [showAll, setShowAll] = useState(false);
+  const chosen = columns.find(({ name }) => name === order?.name);
+  const rows = sorted(given, chosen, order?.isReversed ?? false);
+  const shown = showAll ? rows : rows.slice(0, atFirst);
+  const canSort = given.length > 1;
+
+  function sortBy(name: string) {
+    if (order?.name !== name) setOrder({ name, isReversed: false });
+    else setOrder(order.isReversed ? null : { name, isReversed: true });
+  }
+
   return (
     <div ref={box}>
-    <table className="records">
-      <thead>
-        <tr>
-          {columns.map((column) => (
-            <th key={column.name} scope="col" className={column.kind === "number" ? "number" : undefined}>
-              {column.label}
-            </th>
-          ))}
-          {actions && (
-            <th scope="col">
-              <span className="hidden">Actions</span>
-            </th>
-          )}
-        </tr>
-      </thead>
-      <tbody>
-        {rows.map((row, index) => (
-          <tr key={String(row.id ?? index)}>
-            {columns.map((column) => (
-              <td key={column.name} data-label={column.label} className={classOf(column)}>
-                <Cell column={column} value={row[column.name]} />
-              </td>
-            ))}
-            {actions && <td className="actions">{actions(row)}</td>}
+      {canSort && (
+        <div className="sort-by no-print">
+          <label>
+            Sort by
+            <select value={chosen?.name ?? ""} onChange={(event) => setOrder(event.target.value ? { name: event.target.value, isReversed: false } : null)}>
+              <option value="">As listed</option>
+              {columns.map((column) => (
+                <option key={column.name} value={column.name}>
+                  {column.label}
+                </option>
+              ))}
+            </select>
+          </label>
+          {chosen && order && <button onClick={() => setOrder({ ...order, isReversed: !order.isReversed })}>Reverse the order</button>}
+        </div>
+      )}
+      <table className="records">
+        <thead>
+          <tr>
+            {columns.map((column) => {
+              const direction = column !== chosen ? undefined : order?.isReversed ? "descending" : "ascending";
+              return (
+                <th key={column.name} scope="col" className={column.kind === "number" ? "number" : undefined} aria-sort={direction}>
+                  {canSort ? (
+                    <button className="sort" onClick={() => sortBy(column.name)}>
+                      {column.label}
+                      <svg viewBox="0 0 10 14" aria-hidden="true">
+                        <path className={direction === "ascending" ? "on" : undefined} d="M5 1 9 6H1Z" />
+                        <path className={direction === "descending" ? "on" : undefined} d="M5 13 1 8h8Z" />
+                      </svg>
+                    </button>
+                  ) : (
+                    column.label
+                  )}
+                </th>
+              );
+            })}
+            {actions && (
+              <th scope="col">
+                <span className="hidden">Actions</span>
+              </th>
+            )}
           </tr>
-        ))}
-      </tbody>
-    </table>
+        </thead>
+        <tbody>
+          {shown.map((row, index) => (
+            <tr key={String(row.id ?? index)}>
+              {columns.map((column) => (
+                <td key={column.name} data-label={column.label} className={classOf(column)}>
+                  <Cell column={column} value={row[column.name]} />
+                </td>
+              ))}
+              {actions && <td className="actions">{actions(row)}</td>}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {shown.length < rows.length && (
+        <button className="show-all" onClick={() => setShowAll(true)}>
+          Show all {rows.length}
+        </button>
+      )}
     </div>
   );
 }
