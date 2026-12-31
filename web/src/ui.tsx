@@ -81,7 +81,7 @@ export function Notice({ tone = "plain", children }: { tone?: "plain" | "problem
 
 export const PageIcon = createContext<IconName | undefined>(undefined);
 
-export function PageTitle({ title, children }: { title: string; children?: ReactNode }) {
+export function PageTitle({ title, action, children }: { title: string; action?: ReactNode; children?: ReactNode }) {
   const icon = useContext(PageIcon);
   return (
     <header className="page-title">
@@ -90,9 +90,20 @@ export function PageTitle({ title, children }: { title: string; children?: React
         <h1>{title}</h1>
         {children && <p>{children}</p>}
       </div>
+      {action}
     </header>
   );
 }
+
+type PickProps = { name?: string; icon?: IconName; checked: boolean; onChange: (checked: boolean) => void; children: string };
+
+export const Pick = ({ name, icon, checked, onChange, children }: PickProps) => (
+  <label className="pick">
+    <input type={name ? "radio" : "checkbox"} name={name} checked={checked} onChange={(event) => onChange(event.target.checked)} />
+    {icon && <Icon name={icon} />}
+    {children}
+  </label>
+);
 
 export const Mark = ({ icon }: { icon: IconName }) => (
   <span className="mark">

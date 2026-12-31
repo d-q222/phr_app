@@ -1,6 +1,7 @@
 import { useState, type MouseEvent, type ReactNode } from "react";
 import { download, upload, type Person, type Schemas } from "../api/client";
 import { keyed } from "../format";
+import { Icon } from "../icons";
 import { useApp } from "../people";
 import { Dialog, isLocked, LateFailure, messageOf, Notice, PageTitle, useIsShown } from "../ui";
 import "./app-pages.css";
@@ -36,9 +37,9 @@ function Outcome({ result }: { result: Schemas["Imported"] }) {
   );
 }
 
-type ImporterProps = { title: string; button: string; accept: string; path: string; replaceable?: boolean; blocked?: boolean; personId?: number };
+type ImporterProps = { title: string; button: string; accept: string; path: string; replaceable?: boolean; blocked?: boolean; personId?: number; sample?: string };
 
-function Importer({ title, button, accept, path, replaceable, blocked, personId }: ImporterProps) {
+function Importer({ title, button, accept, path, replaceable, blocked, personId, sample }: ImporterProps) {
   const { reloadPeople, recordsReplaced, announce } = useApp();
   const [file, setFile] = useState<File | null>(null);
   const [round, setRound] = useState(0);
@@ -48,6 +49,7 @@ function Importer({ title, button, accept, path, replaceable, blocked, personId 
   const [result, setResult] = useState<Schemas["Imported"] | null>(null);
   const [failure, setFailure] = useState<ReactNode>(null);
   const isShown = useIsShown();
+  const heading = `${title[0]?.toUpperCase()}${title.slice(1)}`;
 
   async function run() {
     if (!file) return;
@@ -73,8 +75,8 @@ function Importer({ title, button, accept, path, replaceable, blocked, personId 
   }
 
   return (
-    <div className="importer" role="group" aria-label={title}>
-      <h3>{title}</h3>
+    <div className="importer" role="group" aria-label={heading}>
+      <h3>{heading}</h3>
       {result && <Outcome result={result} />}
       {failure}
       <label>
@@ -90,6 +92,11 @@ function Importer({ title, button, accept, path, replaceable, blocked, personId 
       <button disabled={blocked || busy || !file} onClick={() => (replace ? setConfirming(true) : run())}>
         {busy ? "Importing" : button}
       </button>
+      {sample && (
+        <a className="small" href={sample} download>
+          {`Download sample ${title}`}
+        </a>
+      )}
       {confirming && (
         <Dialog title="Replace everything already here?" onClose={() => setConfirming(false)}>
           <p>Every profile and all of their records in this app are deleted, then the file is imported. Anything not in the file is lost. It cannot be undone.</p>
@@ -127,16 +134,20 @@ function Download({ href, children }: { href: string; children: ReactNode }) {
 }
 
 function Exports({ base, who }: { base: string; who: string }) {
-  const links: [href: string, label: string][] = [
-    [`${base}/fhir?version=R4`, `Export FHIR R4 for ${who}`],
-    [`${base}/fhir?version=R5`, `Export FHIR R5 for ${who}`],
-    [`${base}/backup`, `Export JSON backup for ${who}`],
+  const links: [href: string, label: string, about: string][] = [
+    [`${base}/backup`, `Export JSON backup for ${who}`, "To restore in this app"],
+    [`${base}/fhir?version=R4`, `Export FHIR R4 for ${who}`, "For most hospitals and health apps"],
+    [`${base}/fhir?version=R5`, `Export FHIR R5 for ${who}`, "The newer format"],
   ];
   return (
-    <ul className="downloads">
-      {links.map(([href, label]) => (
+    <ul className="importer downloads">
+      {links.map(([href, label, about]) => (
         <li key={href}>
-          <Download href={href}>{label}</Download>
+          <Icon name="document" />
+          <div>
+            <Download href={href}>{label}</Download>
+            <p className="quiet small">{about}</p>
+          </div>
         </li>
       ))}
     </ul>
@@ -152,37 +163,15 @@ export function Files({ person }: { person: Person }) {
       {!demo && (
         <section aria-label="Import CSV">
           <h2>Import CSV for {person.name}</h2>
-          <Importer title="Labs CSV" button="Import labs" accept=".csv,text/csv" path={`/api/people/${person.id}/import/labs`} personId={person.id} />
-          <Importer title="Wearables CSV" button="Import wearables" accept=".csv,text/csv" path={`/api/people/${person.id}/import/wearables`} personId={person.id} />
+          <Importer title="labs CSV" button="Import labs" accept=".csv,text/csv" path={`/api/people/${person.id}/import/labs`} sample="/api/samples/labs" personId={person.id} />
+          <Importer title="wearables CSV" button="Import wearables" accept=".csv,text/csv" path={`/api/people/${person.id}/import/wearables`} sample="/api/samples/wearables" personId={person.id} />
         </section>
       )}
-      <section aria-label="Sample files">
-        <h2>Sample CSV files</h2>
-        <ul className="downloads">
-          <li>
-            <a href="/api/samples/labs" download>
-              Download sample labs CSV
-            </a>
-          </li>
-          <li>
-            <a href="/api/samples/wearables" download>
-              Download sample wearables CSV
-            </a>
-          </li>
-        </ul>
-      </section>
       <section aria-label="Export">
-        <h2>Export</h2>
+        <h2>Save a copy</h2>
         <Exports base={`/api/people/${person.id}/export`} who={person.name} />
         {locked ? (
-          <>
-            <p className="quiet">{EVERYONE_LOCKED}</p>
-            <p className="examples">
-              <button disabled>Export FHIR R4 for everyone</button>
-              <button disabled>Export FHIR R5 for everyone</button>
-              <button disabled>Export JSON backup for everyone</button>
-            </p>
-          </>
+          <p className="importer quiet">{EVERYONE_LOCKED}</p>
         ) : (
           <Exports base="/api/export" who="everyone" />
         )}

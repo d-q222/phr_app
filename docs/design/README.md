@@ -17,6 +17,9 @@ prototypes stay here as the ideas it came from, not as its look, with the fictio
 - One main thing per page, and one filled button. Home leads with the visit, then what is due, then flags, then changes.
 - Each kind of record has its own drawn icon, on its folder in All records and beside its page's title.
 - A current flag is bold. An earlier one is still there, quieter, with the newest result beside it.
+- A filter says what it does in its own words ("Any time", "Search labs") and fills with color while it is in use. Date
+  boxes appear only after "Choose dates".
+- Every choice changes something. A health insight is a different report for each choice, with flags drawn as everywhere.
 - Bright whatever the computer is set to. Dark is a choice at the foot of every page, and the browser remembers it.
 - Colors, sizes and spacing are the variables at the top of `web/src/styles.css`. The walkthrough measures the contrast of
   the text on every page, in all six person colors, bright and dark.

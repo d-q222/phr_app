@@ -1,6 +1,7 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, test, vi } from "vitest";
+import { daysBefore, today } from "../format";
 import { AI, ALEX, ANSWER, fakeApi, LOCKED, MEDICATIONS, openApp, refusal, type Sent } from "../test-app";
 
 afterEach(() => {
@@ -31,15 +32,16 @@ test("a summary shows no links or images and waits for a sensible date range", a
   openApp("#/1/provider-summary");
   expect(await screen.findByRole("heading", { name: "Provider Summary" })).toBeInTheDocument();
   expect(document.querySelector(".report a, .report img, .report b")).toBeNull();
-  fireEvent.change(screen.getByLabelText("Start date"), { target: { value: "2026-02-01" } });
+  await userEvent.selectOptions(screen.getByLabelText("Dates"), "Choose dates");
+  fireEvent.change(screen.getByLabelText("From"), { target: { value: "2026-02-01" } });
   await waitFor(() => expect(sent.at(-1)?.path).toContain("start=2026-02-01"));
   const before = sent.length;
-  fireEvent.change(screen.getByLabelText("End date"), { target: { value: "2026-01-01" } });
-  expect(await screen.findByText("The end date is before the start date.")).toBeInTheDocument();
-  fireEvent.change(screen.getByLabelText("End date"), { target: { value: "0202-01-01" } });
+  fireEvent.change(screen.getByLabelText("To"), { target: { value: "2026-01-01" } });
+  expect(await screen.findByText("The last day is before the first.")).toBeInTheDocument();
+  fireEvent.change(screen.getByLabelText("To"), { target: { value: "0202-01-01" } });
   expect(sent.length).toBe(before);
-  fireEvent.change(screen.getByLabelText("End date"), { target: { value: "" } });
-  await userEvent.click(screen.getByLabelText("Include labs"));
+  fireEvent.change(screen.getByLabelText("To"), { target: { value: "" } });
+  await userEvent.click(screen.getByLabelText("Lab results"));
   await waitFor(() => expect(sent.at(-1)?.path).toContain("labs=false"));
 });
 
@@ -60,20 +62,30 @@ test("a summary can be printed and downloaded", async () => {
   expect(name).toBe("emergency_snapshot.md");
 });
 
-test("a report keeps the settings it was made with, and an AI one shows its records", async () => {
-  const sent = fakeApi({ [INSIGHTS]: ({ body }: Sent) => ((body as { use_ai: boolean }).use_ai ? { report: "From the model.", ai: ANSWER } : { report: "All recorded.", ai: null }) });
+test("each choice has its own report, and an AI one keeps saying what it was about", async () => {
+  const line = { name: "LDL", detail: "106 mg/dL", date: "2026-03-01", flag: "High", note: "40 lower than the first." };
+  const answer = ({ body }: Sent) => {
+    const { focus, use_ai } = body as { focus: string; use_ai: boolean };
+    const groups = !use_ai && focus === "Lab results" ? [{ heading: "Flagged by the lab", lines: [line] }] : [];
+    return { groups, warning: focus === "Symptoms" ? "Seek care." : null, disclaimer: "Not a diagnosis.", ai: use_ai ? ANSWER : null };
+  };
+  const sent = fakeApi({ [INSIGHTS]: answer });
   openApp("#/1/insights");
-  await screen.findByRole("button", { name: "Make an AI report" });
-  await click("Make a rule-based report");
-  expect(await screen.findByText("All recorded.")).toBeInTheDocument();
-  expect(posts(sent, "insights")[0]?.body).toMatchObject({ use_ai: false });
-  await userEvent.selectOptions(screen.getByLabelText("Focus area"), "Lab trends");
-  expect(screen.getByText("The settings above have changed since this report was made.")).toBeInTheDocument();
-  expect(screen.getByText(/Focus area: General overview\./)).toBeInTheDocument();
+  expect(await screen.findByText("Nothing is recorded for this.")).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("radio", { name: "Lab results" }));
+  const [row] = await within(screen.getByRole("region", { name: "Report" })).findAllByRole("listitem");
+  expect(row).toHaveTextContent("LDL106 mg/dLHighMarch 1");
+  await userEvent.selectOptions(screen.getByLabelText("Dates"), "Choose dates");
+  fireEvent.change(screen.getByLabelText("From"), { target: { value: "2026-02-01" } });
   await click("Make an AI report");
-  expect(await screen.findByText("From the model.")).toBeInTheDocument();
-  expect(screen.getByText("Records used (1)")).toBeInTheDocument();
-  expect(posts(sent, "insights")[1]?.body).toMatchObject({ use_ai: true, focus_area: "Lab trends" });
+  expect(await screen.findByText("Penicillin is recorded as an allergy.")).toBeInTheDocument();
+  expect(posts(sent, "insights").at(-1)?.body).toEqual({ start: "2026-02-01", end: null, focus: "Lab results", use_ai: true });
+  await userEvent.click(screen.getByRole("radio", { name: "Medicines" }));
+  expect(screen.queryByLabelText("Dates")).toBeNull();
+  expect(posts(sent, "insights").at(-1)?.body).toEqual({ start: null, end: null, focus: "Medicines", use_ai: false });
+  expect(screen.getByText("Lab results, from Feb 1, 2026.")).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("radio", { name: "Symptoms" }));
+  expect(await screen.findByText("Seek care.")).toBeInTheDocument();
 });
 
 test("a failed question is kept with nothing left in history, and an answer lists its records", async () => {
@@ -311,10 +323,29 @@ test("a locked profile offers only Open", async () => {
   expect(row.queryByRole("button")).toBeNull();
 });
 
+test("records can be narrowed by words, by kind and by time, and all brought back", async () => {
+  const row = (id: number, name: string, status: string, start_date: string) => ({ id, name, status, start_date });
+  const rows = [row(1, "Old", "Stopped", daysBefore(400)), row(2, "Recent", "Active", daysBefore(10)), row(3, "Today", "Stopped", today()), row(4, "Ahead", "Active", daysBefore(-10))];
+  fakeApi({ "GET /api/people/1/records/medications": rows });
+  openApp("#/1/medications");
+  const shown = () => screen.getAllByRole("row").slice(1).map((item) => within(item).getAllByRole("cell")[0]?.textContent);
+  const dates = await screen.findByLabelText("Dates");
+  await userEvent.selectOptions(dates, "Last 30 days");
+  expect(shown()).toEqual(["Recent", "Today"]);
+  await userEvent.selectOptions(dates, "From today on");
+  expect(shown()).toEqual(["Today", "Ahead"]);
+  await userEvent.selectOptions(screen.getByLabelText("Medication status"), "Active");
+  expect(shown()).toEqual(["Ahead"]);
+  await click("Clear filters");
+  expect(shown()).toEqual(["Old", "Recent", "Today", "Ahead"]);
+  await userEvent.type(screen.getByLabelText("Search medications"), "rec");
+  expect(shown()).toEqual(["Recent"]);
+});
+
 test("locked people disable every all-profile action", async () => {
   fakeApi({ "GET /api/people": [ALEX, LOCKED] });
   openApp("#/1/files");
-  expect(await screen.findByRole("button", { name: "Export JSON backup for everyone" })).toBeDisabled();
+  expect(within(await screen.findByRole("region", { name: "Export" })).getByText(/^Unlock every locked profile first/)).toBeInTheDocument();
   expect(screen.queryByRole("link", { name: /for everyone/ })).toBeNull();
   for (const name of ["FHIR bundle", "JSON backup"]) {
     const group = within(screen.getByRole("group", { name }));

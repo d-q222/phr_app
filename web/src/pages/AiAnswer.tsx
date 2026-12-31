@@ -17,11 +17,11 @@ export function AiStatus() {
   );
 }
 
-export function AiAnswer({ answer, personId, text = answer.text }: { answer: Answer; personId: number; text?: string }) {
+export function AiAnswer({ answer, personId }: { answer: Answer; personId: number }) {
   const leftOut = answer.left_out === 1 ? "1 sentence was" : `${answer.left_out} sentences were`;
   return (
     <>
-      <Report>{text}</Report>
+      <Report>{answer.text}</Report>
       <p className="quiet">
         {answer.written_by === "app" ? "The app wrote this answer from the records." : "Written by the local model. Every sentence was checked against the records."}
         {answer.left_out > 0 && ` ${leftOut} left out because the records do not say that.`}

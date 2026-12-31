@@ -1,76 +1,58 @@
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { api, send, type Person, type Schemas } from "../api/client";
-import { formatDate } from "../format";
+import { dayInWords, formatDate, keyed } from "../format";
+import { Flag } from "../flags";
+import { Icon, type IconName } from "../icons";
 import { useApp } from "../people";
-import { DateRange, Report, useDateRange } from "../Report";
-import { messageOf, Notice, PageTitle } from "../ui";
+import { Period, useDateRange } from "../Report";
+import { hrefFor } from "../route";
+import { Load, messageOf, Notice, PageTitle, Pick, useLoad } from "../ui";
 import { AiAnswer, AiStatus } from "./AiAnswer";
 import "./app-pages.css";
 
-type Focus = Schemas["InsightRequest"]["focus_area"];
-const FOCUS_AREAS: Focus[] = [
-  "General overview",
-  "Medication adherence",
-  "Lab trends",
-  "Activity and sleep",
-  "Weight trend",
-  "Symptoms by body system",
-  "Doctor visit preparation",
-  "Follow-up reminders",
+type Focus = Schemas["InsightRequest"]["focus"];
+type Choice = { focus: Focus; icon: IconName; hasDates?: boolean; page?: string; open?: string };
+const EVERYTHING: Choice = { focus: "Everything", icon: "records", hasDates: true };
+const CHOICES: Choice[] = [
+  EVERYTHING,
+  { focus: "Lab results", icon: "labs", hasDates: true, page: "results", open: "See them on a chart" },
+  { focus: "Medicines", icon: "medicines", page: "medicines", open: "Open medicines" },
+  { focus: "Symptoms", icon: "timeline", hasDates: true, page: "health_entries", open: "Open the health timeline" },
+  { focus: "Activity and sleep", icon: "wearables", hasDates: true, page: "results", open: "See them on a chart" },
+  { focus: "Weight", icon: "results", hasDates: true, page: "results", open: "See it on a chart" },
+  { focus: "Next visit", icon: "visits", page: "visits", open: "Open the visit folder" },
+  { focus: "To do", icon: "reminders", page: "reminders", open: "Open reminders" },
 ];
-const PARTS = [
-  ["medications", "medications"],
-  ["allergies", "allergies"],
-  ["labs", "labs"],
-  ["health_entries", "health timeline"],
-  ["appointments", "appointments"],
-  ["reminders", "reminders"],
-  ["wearables", "wearables"],
-] as const;
-const ALL_PARTS: Schemas["InsightRequest"]["include"] = {
-  medications: true,
-  allergies: true,
-  labs: true,
-  health_entries: true,
-  appointments: true,
-  reminders: true,
-  wearables: true,
-};
 
-type Made = Schemas["InsightReport"] & { settings: string; kind: string };
+type Written = { answer: Schemas["AiAnswer"]; disclaimer: string; about: string };
 
 export function Insights({ person }: { person: Person }) {
   const { ai } = useApp();
   const range = useDateRange();
-  const [include, setInclude] = useState(ALL_PARTS);
-  const [focus, setFocus] = useState<Focus>("General overview");
-  const [made, setMade] = useState<Made | null>(null);
+  const [chosen, setChosen] = useState(EVERYTHING);
+  const [written, setWritten] = useState<Written | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const { start, end } = range;
-  const included = PARTS.filter(([name]) => include[name]).map(([, label]) => label);
-  const settings = [
-    `Focus area: ${focus}.`,
-    `Start date: ${start ? formatDate(start) : "none"}.`,
-    `End date: ${end ? formatDate(end) : "none"}.`,
-    `Included: ${included.join(", ") || "nothing"}.`,
-  ].join(" ");
+  const { focus, hasDates, page, open } = chosen;
+  const ready = !hasDates || range.ready;
+  const [start, end] = hasDates && range.ready ? [range.start, range.end] : [null, null];
+  const ask = useCallback(
+    (use_ai: boolean) => send(api.POST("/api/people/{person_id}/insights", { params: { path: { person_id: person.id } }, body: { start, end, focus, use_ai } })),
+    [person.id, start, end, focus],
+  );
+  const load = useCallback(() => ask(false), [ask]);
+  const report = useLoad(load);
+  const dates = [start && `from ${formatDate(start)}`, end && `to ${formatDate(end)}`].filter(Boolean).join(" ");
+  const about = ai.replay ? "Everything recorded" : [focus, dates].filter(Boolean).join(", ");
 
-  async function make(useAi: boolean) {
-    if (busy || !range.ready) return;
+  async function write() {
     setBusy(true);
-    setMade(null);
+    setWritten(null);
     setError(null);
     try {
-      const report = await send(
-        api.POST("/api/people/{person_id}/insights", {
-          params: { path: { person_id: person.id } },
-          body: { start, end, focus_area: focus, include, use_ai: useAi },
-        }),
-      );
-      const kind = !useAi ? "Rule-based report" : ai.replay ? "Recorded sample AI report" : "AI report";
-      setMade({ ...report, settings, kind });
+      const { ai: answer, disclaimer } = await ask(true);
+      if (answer) setWritten({ answer, disclaimer, about });
     } catch (failure) {
       setError(messageOf(failure));
     }
@@ -79,51 +61,85 @@ export function Insights({ person }: { person: Person }) {
 
   return (
     <>
-      <PageTitle title="Health insights">A report drawn from these records. It is not a diagnosis.</PageTitle>
-      <DateRange range={range} />
-      <fieldset className="checks">
-        <legend>What to include</legend>
-        {PARTS.map(([name, label]) => (
-          <label key={name} className="check">
-            <input type="checkbox" checked={include[name]} onChange={(event) => setInclude({ ...include, [name]: event.target.checked })} />
-            Include {label}
-          </label>
+      <PageTitle title="Health insights">Pick what to look at. The app writes a report from these records. It is not a diagnosis.</PageTitle>
+      <fieldset className="picks picks-even">
+        <legend>What do you want to look at?</legend>
+        {CHOICES.map((choice) => (
+          <Pick key={choice.focus} name="focus" icon={choice.icon} checked={choice === chosen} onChange={() => setChosen(choice)}>
+            {choice.focus}
+          </Pick>
         ))}
       </fieldset>
-      <div className="toolbar spaced">
-        <label>
-          Focus area
-          <select value={focus} onChange={(event) => setFocus(event.target.value as Focus)}>
-            {FOCUS_AREAS.map((area) => (
-              <option key={area}>{area}</option>
-            ))}
-          </select>
-        </label>
-        <button className="primary" disabled={busy || !range.ready} onClick={() => make(false)}>
-          Make a rule-based report
+      <section className="insight" aria-label="Report">
+        <div className="toolbar">
+          <h2>{focus}</h2>
+          {hasDates && <Period range={range} />}
+          {page && open && (
+            <a className="button" href={hrefFor(person.id, page)}>
+              {open}
+              <Icon name="forward" />
+            </a>
+          )}
+        </div>
+        {ready ? (
+          <Load from={report} what="The report">
+            {({ groups, warning, disclaimer }) => (
+              <>
+                {warning && <Notice>{warning}</Notice>}
+                {groups.length === 0 && <p className="empty">Nothing is recorded for this{dates && ` ${dates}`}.</p>}
+                {groups.map((group) => (
+                  <Lines key={group.heading} group={group} />
+                ))}
+                <p className="quiet small">{disclaimer}</p>
+              </>
+            )}
+          </Load>
+        ) : (
+          <p className="quiet">Finish the dates to see the report.</p>
+        )}
+      </section>
+      <section aria-label="AI report" className="aside">
+        <h2>{ai.replay ? "Read a sample AI report" : "Have the AI model write one"}</h2>
+        <p>{ai.replay ? "The sample covers everything recorded." : "It covers the same choice, in sentences. Every sentence is checked against the records."}</p>
+        <button disabled={busy || !ready} onClick={write}>
+          {busy ? "Writing" : "Make an AI report"}
         </button>
-      </div>
-      <section aria-label="AI report">
-        <h2>AI report</h2>
         <AiStatus />
-        <button disabled={busy || !range.ready} onClick={() => make(true)}>
-          Make an AI report
-        </button>
       </section>
       <section aria-live="polite">
-        {busy && <p className="quiet">Making the report</p>}
         {error && <Notice tone="problem">The report could not be made. {error}</Notice>}
-        {made && (
-          <>
-            <h2>{made.kind}</h2>
-            {made.settings !== settings && <Notice>The settings above have changed since this report was made.</Notice>}
-            <p className="quiet">{made.settings}</p>
-            <div className="document">
-              {made.ai ? <AiAnswer answer={made.ai} personId={person.id} text={made.report} /> : <Report>{made.report}</Report>}
-            </div>
-          </>
+        {written && (
+          <div className="document">
+            <h2>{ai.replay ? "Recorded sample AI report" : "AI report"}</h2>
+            <p className="quiet">{written.about}.</p>
+            <AiAnswer answer={written.answer} personId={person.id} />
+            <p className="quiet small">{written.disclaimer}</p>
+          </div>
         )}
       </section>
     </>
+  );
+}
+
+function Lines({ group }: { group: Schemas["Group"] }) {
+  return (
+    <div className={group.heading === "At a glance" ? "ledger glance" : "ledger"}>
+      <h3>{group.heading}</h3>
+      <ul>
+        {keyed(group.lines, (line) => `${line.name} ${line.detail} ${line.date}`).map(([key, line]) => (
+          <li key={key}>
+            {line.name ? <strong>{line.name}</strong> : <span>{line.detail}</span>}
+            {(line.name || line.date) && (
+              <p className="value">
+                {line.name && <b>{line.detail}</b>}
+                <Flag flag={line.flag} />
+                {line.date && <small>{dayInWords(line.date)}</small>}
+              </p>
+            )}
+            {line.note && <p className="quiet">{line.note}</p>}
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }

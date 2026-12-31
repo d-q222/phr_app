@@ -134,7 +134,11 @@ def tracked_conditions(person_id: int, db_path: Path | str | None = None) -> lis
 
 def latest_labs(person_id: int, db_path: Path | str | None = None) -> list[dict]:
     db_path = db.DB_PATH if db_path is None else db_path
-    labs = list_items("lab_results", person_id, order_by="id", descending=True, db_path=db_path)
+    return newest_of_each_test(list_items("lab_results", person_id, db_path=db_path))
+
+
+def newest_of_each_test(rows: list[dict]) -> list[dict]:
+    labs = sorted(rows, key=lambda lab: int(lab.get("id") or 0), reverse=True)
     undated = [lab for lab in labs if db.dayless(lab.get("lab_date"))]
     dated = [lab for lab in labs if not db.dayless(lab.get("lab_date"))]
     latest_by_test = {}
@@ -214,8 +218,12 @@ def left_out(used: list[dict], readings: list[dict]) -> int:
 
 def wearable_summary(person_id: int, db_path: Path | str | None = None) -> list[dict]:
     db_path = db.DB_PATH if db_path is None else db_path
+    return summaries_of(list_items("wearable_records", person_id, order_by="timestamp", descending=True, db_path=db_path))
+
+
+def summaries_of(readings: list[dict]) -> list[dict]:
     groups: dict[str, list[dict]] = defaultdict(list)
-    for record in list_items("wearable_records", person_id, order_by="timestamp", descending=True, db_path=db_path):
+    for record in readings:
         groups[record["metric_type"]].append(record)
 
     summaries = []

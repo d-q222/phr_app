@@ -114,15 +114,8 @@ def test_person_medication_active_filter_lab_latest_password_reminder_insights_b
     )
     assert services.overdue_reminders(person_id, db_path=db_path)[0]["title"] == "Repeat test"
 
-    context = insights.collect_health_context(
-        person_id,
-        None,
-        [section for section in insights.SECTIONS if section not in {"appointments", "wearables"}],
-        db_path=db_path,
-    )
-    report = insights.generate_rule_based_insights(context)
-    assert "Health Insights Report" in report
-    assert insights.DISCLAIMER in report
+    [overdue] = insights.report(person_id, "To do", db_path=db_path)["groups"]
+    assert (overdue["heading"], [line["name"] for line in overdue["lines"]]) == ("Overdue", ["Repeat test"])
 
     backup = imports_exports.export_json_backup(db_path=db_path)
     assert '"people"' in backup
@@ -1136,19 +1129,23 @@ def test_readings_in_another_unit_are_never_averaged_or_compared(tmp_path):
     assert (sleep["latest"], sleep["average"], sleep["left_out"]) == (7, 7, 1)
     assert "average 79.5 kg over 2 readings (1 with a different or missing unit left out)" in services.generate_provider_summary(person_id, db_path=db_path)
 
-    report = insights.generate_rule_based_insights({"wearables": services.list_items("wearable_records", person_id, db_path=db_path)})
-    assert "Weight changed by -1 kg from 2026-02-01 to 2026-03-01, over 2 readings (1 with a different or missing unit left out)." in report
-    assert "Average recorded sleep: 7 hours over 1 reading (1 with a different or missing unit left out)." in report
+    weight_note, sleep_note = (
+        insights.report(person_id, focus, db_path=db_path)["groups"][0]["lines"][0]["note"] for focus in ("Weight", "Activity and sleep")
+    )
+    assert weight_note == (
+        "Average 79.5 kg over 2 readings (1 with a different or missing unit left out). From 79 to 80. 1 kg lower than the first, on February 1, 2026."
+    )
+    assert sleep_note == "Average 7 hours over 1 reading (1 with a different or missing unit left out)."
 
 
 @pytest.mark.parametrize(
     ("times", "changed"),
     [
-        (["2026-12-01", "2026-11-01", "Last spring"], "-10 lb from 2026-11-01 to 2026-12-01"),
-        (["2026-12-01", "2026-11-01", "9/1/2025"], "-10 lb from 2026-11-01 to 2026-12-01"),
-        (["2026-12-01 8:00 pm", "2026-12-01 10:00 am", "2026-12-01 9:00 am"], "-20 lb from 2026-12-01 to 2026-12-01"),
-        (["2026-12-01 20:00", "2026-12-01T08:00", "2025-12-01T23:00"], "-20 lb from 2025-12-01 to 2026-12-01"),
-        (["2026-12-01 12:30 pm", "2026-12-01 12:30 am", "words"], "-10 lb from 2026-12-01 to 2026-12-01"),
+        (["2026-12-01", "2026-11-01", "Last spring"], "10 lb lower than the first, on November 1, 2026"),
+        (["2026-12-01", "2026-11-01", "9/1/2025"], "10 lb lower than the first, on November 1, 2026"),
+        (["2026-12-01 8:00 pm", "2026-12-01 10:00 am", "2026-12-01 9:00 am"], "20 lb lower than the first, on December 1, 2026"),
+        (["2026-12-01 20:00", "2026-12-01T08:00", "2025-12-01T23:00"], "20 lb lower than the first, on December 1, 2025"),
+        (["2026-12-01 12:30 pm", "2026-12-01 12:30 am", "words"], "10 lb lower than the first, on December 1, 2026"),
     ],
 )
 def test_the_latest_reading_is_the_latest_in_time_however_it_was_written(tmp_path, times, changed):
@@ -1159,16 +1156,16 @@ def test_the_latest_reading_is_the_latest_in_time_however_it_was_written(tmp_pat
         services.create_item("wearable_records", person_id, {"metric_type": "Weight", "timestamp": taken, "value": value, "unit": "lb"}, db_path=db_path)
     [weight] = services.wearable_summary(person_id, db_path=db_path)
     assert (weight["latest"], weight["latest_timestamp"], weight["count"]) == (160, times[0], 3)
-    report = insights.generate_rule_based_insights({"wearables": services.list_items("wearable_records", person_id, db_path=db_path)})
-    assert f"Weight changed by {changed}" in report
+    newest, each = insights.report(person_id, "Weight", db_path=db_path)["groups"]
+    assert newest["lines"][0]["note"].endswith(f"{changed}.")
+    assert each["lines"][0]["detail"] == "160 lb"
     [*_, last] = visit_services.paired_readings(services.list_items("wearable_records", person_id, db_path=db_path))["Weight", "lb"]
     assert last[1] == "160"
 
 
 def test_malformed_wearable_values_do_not_crash_summaries():
-    context = {"wearables": [{"metric_type": "Steps", "value": "bad"}, {"metric_type": "Weight", "value": "bad"}]}
-
-    assert "No strong trends were detected" in insights.generate_rule_based_insights(context)
+    rows = [{"metric_type": "Steps", "value": "bad"}, {"metric_type": "Weight", "value": "bad", "timestamp": "2026-01-01", "id": 1}]
+    assert [insights.REPORTS[focus][0]({"wearables": rows}) for focus in ("Activity and sleep", "Weight")] == [[], []]
 
 
 def test_delete_person_missing_id_raises_and_rolls_back(tmp_path):

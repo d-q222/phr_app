@@ -31,6 +31,7 @@ a folder to take to the next visit, charts, and a one-page emergency card.
 - A provider summary and an emergency snapshot to print or download.
 - Bright colors, or dark ones if you choose them at the foot of a page. Every page fits a phone.
 - Imports from CSV, FHIR R4 and R5 bundles and JSON backups, and exports to FHIR and JSON.
+- Health insights: eight reports the app writes itself, such as lab results, medicines or the next visit.
 - Questions and reports answered from the records, by a free AI model on your own computer or, without one, by
   the app itself. Nothing is sent anywhere and there is no key or account.
 

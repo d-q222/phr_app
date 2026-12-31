@@ -1,7 +1,8 @@
 import { useCallback, useState } from "react";
 import { api, saveFile, send, type Person } from "../api/client";
-import { DateRange, Report, useDateRange } from "../Report";
-import { Load, PageTitle, useLoad } from "../ui";
+import { Icon } from "../icons";
+import { Period, Report, useDateRange } from "../Report";
+import { Load, PageTitle, Pick, useLoad } from "../ui";
 import "./app-pages.css";
 
 function Document({ load, file }: { load: () => Promise<string>; file: string }) {
@@ -9,9 +10,12 @@ function Document({ load, file }: { load: () => Promise<string>; file: string })
   return (
     <Load from={text} what="Records">
       {(markdown) => (
-        <div className="document">
+        <div className="document paper">
           <div className="toolbar no-print">
-            <button onClick={() => window.print()}>Print</button>
+            <button className="primary" onClick={() => window.print()}>
+              <Icon name="print" />
+              Print
+            </button>
             <button onClick={() => saveFile(file, new Blob([markdown], { type: "text/markdown" }))}>Download</button>
           </div>
           <Report>{markdown}</Report>
@@ -22,9 +26,9 @@ function Document({ load, file }: { load: () => Promise<string>; file: string })
 }
 
 const PARTS = [
-  ["labs", "Include labs"],
-  ["timeline", "Include health timeline"],
-  ["wearables", "Include wearables"],
+  ["labs", "Lab results"],
+  ["timeline", "Health timeline"],
+  ["wearables", "Home readings"],
 ] as const;
 
 export function ProviderSummary({ person }: { person: Person }) {
@@ -44,15 +48,14 @@ export function ProviderSummary({ person }: { person: Person }) {
   return (
     <>
       <PageTitle title="Provider summary">A written summary of these records to bring to a visit.</PageTitle>
-      <div className="no-print">
-        <DateRange range={range} />
-        <fieldset className="checks">
-          <legend>What to include</legend>
+      <div className="toolbar no-print">
+        <Period range={range} />
+        <fieldset className="picks">
+          <legend className="hidden">What to include</legend>
           {PARTS.map(([name, label]) => (
-            <label key={name} className="check">
-              <input type="checkbox" checked={include[name]} onChange={(event) => setInclude({ ...include, [name]: event.target.checked })} />
+            <Pick key={name} checked={include[name]} onChange={(isOn) => setInclude({ ...include, [name]: isOn })}>
               {label}
-            </label>
+            </Pick>
           ))}
         </fieldset>
       </div>

@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { HealthRecord } from "../api/client";
 import { FlagShape, KNOWN_FLAGS } from "../flags";
-import { formatDate, keyed } from "../format";
+import { formatDate, keyed, isFlagged } from "../format";
 import { Table, type Column } from "../ui";
 import {
   bySeries,
@@ -245,7 +245,8 @@ export function TrendChart({ points, domain }: { points: Point[]; domain?: [numb
 export function RecordTrend({ points, label }: { points: Point[]; label: string }) {
   const [chosen, setChosen] = useState("");
   const names = [...new Set(points.map((point) => point.record))].toSorted();
-  const selected = names.includes(chosen) ? chosen : names[0];
+  const newest = new Map(points.toSorted((a, b) => a.time - b.time).map((point) => [point.record, point]));
+  const selected = names.includes(chosen) ? chosen : (names.find((name) => isFlagged(newest.get(name)?.flag)) ?? names[0]);
   if (selected === undefined) return null;
   return (
     <>

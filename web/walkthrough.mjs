@@ -178,6 +178,29 @@ const steps = {
       check((await shade()) === (colors === "bright" ? "dark" : "light"), `"${next}" was not remembered`);
     }
   },
+  "each health insight is its own report, for one person": async () => {
+    for (const [person, other] of [[alex, maya], [maya, alex]]) {
+      await visit(person.id, "insights");
+      const seen = new Set();
+      const choices = await page.locator(".pick").allInnerTexts();
+      check(choices.length === 8, `there are ${choices.length} choices`);
+      for (const name of choices) {
+        const [answer] = await Promise.all([page.waitForResponse((response) => response.url().endsWith("/insights")), name === choices[0] ? page.reload() : page.locator(".pick", { hasText: name }).click()]);
+        const { groups } = await answer.json();
+        await page.locator("section.insight h2", { hasText: name }).waitFor();
+        await settled();
+        const report = await page.locator("section.insight").innerText();
+        check(groups.every(({ heading }) => report.includes(heading)), `${name} for ${person.name} is not all shown`);
+        const leaked = onlyIn(other, person).find((words) => report.includes(words));
+        check(!leaked, `${name} for ${person.name} shows "${leaked}", which belongs to ${other.name}`);
+        const found = await page.evaluate((people) => globalThis.hardToRead(people), PERSON_COLORS);
+        check(found.length === 0, `${name} is hard to read:\n${found.slice(0, 8).join("\n")}`);
+        seen.add(report.slice(report.indexOf("\n")));
+        await picture(`insight-${person.id}-${name.split(" ")[0].toLowerCase()}`);
+      }
+      check(seen.size === choices.length, `two choices gave ${person.name} the same report`);
+    }
+  },
   "wide tables stay tables on a computer": async () => {
     for (const id of ["medications", "lab_results", "reminders", "health_entries", "appointments", "wearable_records"]) {
       await visit(alex.id, id);

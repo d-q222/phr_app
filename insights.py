@@ -1,12 +1,14 @@
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Collection
-from datetime import date, timedelta
+from datetime import date
+from typing import Literal
 
 import db
 import services
+import visit_services as visits
 from models import is_source_flagged
+from visit_services import Rows, count_of, group, joined, line
 
 DISCLAIMER = (
     "This report is for organization and education only. It is not a diagnosis or medical advice. "
@@ -28,152 +30,234 @@ RED_FLAG_TERMS = [
     "loss of consciousness",
 ]
 
-
-SECTIONS = ("medications", "allergies", "labs", "health_entries", "appointments", "reminders", "wearables")
-
-
-def collect_health_context(
-    person_id: int,
-    date_range: tuple | None,
-    include: Collection[str] = SECTIONS,
-    db_path=db.DB_PATH,
-) -> dict:
-    start_date, end_date = date_range or (None, None)
-    context = {"person": services.get_person(person_id, db_path=db_path), "date_range": date_range}
-    if "medications" in include:
-        context["medications"] = services.list_items("medications", person_id, order_by="name", descending=False, db_path=db_path)
-    if "allergies" in include:
-        context["allergies"] = services.list_items("allergies", person_id, order_by="allergen", descending=False, db_path=db_path)
-    if "labs" in include:
-        context["labs"] = services.filter_labs(person_id, start_date, end_date, db_path=db_path)
-    if "health_entries" in include:
-        context["health_entries"] = services.filter_health_entries(person_id, start_date, end_date, db_path=db_path)
-    if "appointments" in include:
-        context["appointments"] = services.upcoming_appointments(person_id, db_path=db_path)
-    if "reminders" in include:
-        context["reminders"] = services.list_items("reminders", person_id, order_by="due_date", descending=False, db_path=db_path)
-    if "wearables" in include:
-        filters = {}
-        if start_date:
-            filters["timestamp__gte"] = start_date
-        if end_date:
-            filters["timestamp__lte"] = end_date
-        context["wearables"] = services.list_items("wearable_records", person_id, filters, "timestamp", True, db_path=db_path)
-    return context
+Focus = Literal["Everything", "Lab results", "Medicines", "Activity and sleep", "Weight", "Symptoms", "Next visit", "To do"]
+Context = dict[str, Rows]
+ACTIVITY = {"Steps", "Sleep", "Heart Rate"}
+MOST_CHANGES = 5
+MOST_WEIGHTS = 12
+GAPS = "Missing from the records"
 
 
-def detect_possible_urgent_flags(context: dict) -> list[str]:
-    text_parts = []
-    for collection_name in ["health_entries", "labs", "appointments", "reminders"]:
-        for row in context.get(collection_name, []):
-            text_parts.extend(str(value).lower() for value in row.values() if value is not None)
-    haystack = " ".join(text_parts)
-    return [term for term in RED_FLAG_TERMS if term in haystack]
-
-
-def _amount(number: float, row: dict) -> str:
-    return f"{round(number, 2):.12g} {row.get('unit') or ''}".strip()
-
-
-def _of(context: dict, metric_type: str) -> tuple[list[dict], list[dict]]:
-    rows = [row for row in context.get("wearables", []) if row.get("metric_type") == metric_type]
-    return services.in_latest_unit(rows), rows
-
-
-def _average_metric(context: dict, metric_type: str) -> str | None:
-    used, rows = _of(context, metric_type)
-    return f"{_amount(sum(float(row['value']) for row in used) / len(used), used[0])} {services.over_readings(used, rows)}" if used else None
-
-
-def _weight_change(context: dict) -> str | None:
-    used, rows = _of(context, "Weight")
-    dated = [(moment[0], row) for row in used if (moment := services.moment_of(row.get("timestamp")))]
-    if len(dated) < 2:
-        return None
-    (last_day, last), (first_day, first) = dated[0], dated[-1]
-    return f"{_amount(float(last['value']) - float(first['value']), last)} from {first_day} to {last_day}, {services.over_readings(used, rows)}"
-
-
-def _trends(context: dict, body_counts: Counter, abnormal_count: int) -> list[str]:
-    avg_steps = _average_metric(context, "Steps")
-    avg_sleep = _average_metric(context, "Sleep")
-    weight_delta = _weight_change(context)
-    trends = []
-    if body_counts:
-        system, count = body_counts.most_common(1)[0]
-        trends.append(f"The most frequently recorded body system is {system} ({count} entries).")
-    if avg_steps is not None:
-        trends.append(f"Average recorded steps: {avg_steps}.")
-    if avg_sleep is not None:
-        trends.append(f"Average recorded sleep: {avg_sleep}.")
-    if weight_delta is not None:
-        trends.append(f"Weight changed by {weight_delta}.")
-    if abnormal_count:
-        trends.append(f"{abnormal_count} lab result(s) are marked high, low, abnormal, or critical.")
-    return trends
-
-
-def generate_rule_based_insights(context: dict, focus_area: str | None = None) -> str:
-    medications = context.get("medications", [])
-    reminders = context.get("reminders", [])
-    labs = context.get("labs", [])
-    entries = context.get("health_entries", [])
-    appointments = context.get("appointments", [])
-
-    active_med_count = len([m for m in medications if services.is_active(m)])
-    today = date.today().isoformat()
-    overdue = [r for r in reminders if r.get("due_date", "") < today and r.get("status") not in {"Completed", "Dismissed"}]
-    abnormal = [lab for lab in labs if is_source_flagged(lab.get("flag"))]
-    missing_ranges = [lab for lab in labs if lab.get("reference_low") is None or lab.get("reference_high") is None]
-    body_counts = Counter(e.get("body_system") or "Unspecified" for e in entries)
-    recent_cutoff = (date.today() - timedelta(days=30)).isoformat()
-    recent_symptoms = [e for e in entries if e.get("entry_date", "") >= recent_cutoff]
-    red_flags = detect_possible_urgent_flags(context)
-
-    names = {"health_entries": "health timeline"}
-    missing_data = [names.get(section, section) for section in SECTIONS if not context.get(section)]
-
-    trends = _trends(context, body_counts, len(abnormal))
-    followups = []
-    followups += [f"Review overdue reminder: {r['title']} due {r['due_date']}." for r in overdue]
-    followups += [f"Prepare for appointment: {a['title']} on {a['appointment_date']}." for a in appointments[:5]]
-    if missing_ranges:
-        followups.append(f"Add reference ranges for {len(missing_ranges)} lab result(s) where available.")
-
-    questions = []
-    if abnormal:
-        questions.append("Which abnormal lab results need follow-up, repeat testing, or monitoring?")
-    if active_med_count:
-        questions.append("Are all active medications, doses, and frequencies still current?")
-    if recent_symptoms:
-        questions.append("Do recent symptoms suggest anything that should be tracked more closely before the next visit?")
-    if not questions:
-        questions.append("What health information would be most useful to track before the next appointment?")
-
-    safety_notes = [DISCLAIMER]
-    if red_flags:
-        safety_notes.insert(0, URGENT_WARNING)
-
-    sections = {
-        "1. Overall Summary": [
-            f"Focus area: {focus_area or 'General overview'}.",
-            f"Active medications: {active_med_count}.",
-            f"Overdue reminders: {len(overdue)}.",
-            f"Upcoming appointments: {len(appointments)}.",
-        ],
-        "2. Notable Trends": trends or ["No strong trends were detected from the selected records."],
-        "3. Possible Areas for Improvement": [
-            "Keep medication status and dates current.",
-            "Add notes to symptom entries when context may help a provider.",
-            "Record units and reference ranges for lab results when available.",
-        ],
-        "4. Suggested Questions for Doctor": questions,
-        "5. Data Gaps": [f"Missing or sparse areas: {', '.join(missing_data)}."] if missing_data else ["Selected data areas have at least one record."],
-        "6. Follow-Up Items": followups or ["No overdue reminders or immediate follow-up items were detected."],
-        "7. Safety Notes": safety_notes,
+def collect_health_context(person_id: int, date_range: tuple | None, db_path=db.DB_PATH) -> Context:
+    start, end = date_range or (None, None)
+    coming = visits.upcoming(person_id, db_path)
+    limits = {f"timestamp__{side}": day for side, day in (("gte", start), ("lte", end)) if day}
+    return {
+        "medications": services.list_items("medications", person_id, order_by="name", descending=False, db_path=db_path),
+        "medicine_groups": visits.medicines_sheet(person_id, date.min, db_path)["groups"],
+        "allergies": services.list_items("allergies", person_id, order_by="allergen", descending=False, db_path=db_path),
+        "labs": services.filter_labs(person_id, start, end, db_path=db_path),
+        "health_entries": services.filter_health_entries(person_id, start, end, db_path=db_path),
+        "appointments": coming,
+        "folder": [visits.folder(person_id, coming[0], db_path)] if coming else [],
+        "reminders": services.list_items("reminders", person_id, order_by="due_date", descending=False, db_path=db_path),
+        "to_do": visits.to_do(person_id, db_path),
+        "wearables": services.list_items("wearable_records", person_id, limits, "timestamp", True, db_path=db_path),
     }
 
-    lines = ["# Health Insights Report", ""]
-    for heading, items in sections.items():
-        lines.extend([f"## {heading}", *[f"- {item}" for item in items], ""])
-    return "\n".join(lines).strip()
+
+def has_urgent_words(context: Context) -> bool:
+    rows = [row for name in ("health_entries", "labs", "appointments", "reminders") for row in context[name]]
+    words = " ".join(str(value).lower() for row in rows for value in row.values() if value is not None)
+    return any(term in words for term in RED_FLAG_TERMS)
+
+
+def _moved(difference: float, unit: str, first_day: object) -> str:
+    day = visits.day_text(found) if (found := services.day_of(first_day)) else first_day
+    if not difference:
+        return f"The same as the first, on {day}"
+    return f"{_exact(abs(round(difference, 2)), unit)} {'lower' if difference < 0 else 'higher'} than the first, on {day}"
+
+
+def _sentences(*parts: object) -> str:
+    return " ".join(f"{text.rstrip('.')}." for part in parts if (text := visits.text_of(part)))
+
+
+def _lab_lines(rows: Rows, moved: dict[str, dict] | None = None) -> Rows:
+    lines = []
+    for row in rows:
+        change = (moved or {}).get(visits.text_of(row["test_name"]).casefold())
+        since = _moved(change["difference"], change["unit"], change["first_date"]) if change else ""
+        lines.append(line(row["test_name"], visits.result_text(row), day=row.get("lab_date"), flag=row.get("flag"), note=_sentences(since, row.get("notes"))))
+    return lines
+
+
+def _labs(context: Context) -> tuple[Rows, Rows, Rows]:
+    newest = services.newest_of_each_test(context["labs"])
+    shown = {row["id"] for row in newest}
+    moved = {visits.text_of(change["name"]).casefold(): change for change in visits.changes_in(context["labs"], [])}
+    flagged = [row for row in newest if is_source_flagged(row.get("flag"))]
+    others = [row for row in newest if row not in flagged]
+    earlier = [row for row in context["labs"] if row["id"] not in shown and is_source_flagged(row.get("flag"))]
+    return _lab_lines(flagged, moved), _lab_lines(others, moved), _lab_lines(earlier)
+
+
+def _exact(value: float, unit: object) -> str:
+    return f"{value:,.12g} {visits.text_of(unit)}".strip()
+
+
+def _short(value: float, unit: str) -> str:
+    return f"{round(value, 0 if abs(value) >= 1000 else 1):,.12g} {unit}".strip()
+
+
+def _reading_lines(rows: Rows) -> Rows:
+    lines = []
+    for summary in services.summaries_of(rows):
+        unit = visits.text_of(summary["unit"])
+        same = services.in_latest_unit([row for row in rows if row["metric_type"] == summary["metric_type"]])
+        dated = [row for row in same if services.moment_of(row.get("timestamp"))]
+        change = _moved(float(dated[0]["value"]) - float(dated[-1]["value"]), unit, dated[-1]["timestamp"]) if len(dated) > 1 else ""
+        average = f"Average {_short(summary['average'], unit)}"
+        spread = f"From {_short(summary['minimum'], '')} to {_short(summary['maximum'], '')}" if summary["count"] > 1 else ""
+        lines.append(
+            line(
+                summary["metric_type"],
+                _exact(summary["latest"], unit),
+                day=summary["latest_timestamp"],
+                note=_sentences(f"{average} {summary['extent']}", spread, change),
+            )
+        )
+    return lines
+
+
+def _gaps(context: Context) -> Rows:
+    names = {
+        "medications": "medicines",
+        "allergies": "allergies",
+        "labs": "lab results",
+        "health_entries": "symptoms or notes",
+        "wearables": "home readings",
+        "appointments": "visits ahead",
+    }
+    empty = [name for table, name in names.items() if not context[table]]
+    return [*([line("Nothing recorded", joined(*empty))] if empty else []), *_lab_gaps(context), *_medicine_gaps(context)]
+
+
+def _lab_gaps(context: Context) -> Rows:
+    newest = services.newest_of_each_test(context["labs"])
+    tests = [row["test_name"] for row in newest if row.get("reference_low") is None and row.get("reference_high") is None]
+    return [line("No range from the lab", joined(*tests))] if tests else []
+
+
+def _medicine_gaps(context: Context) -> Rows:
+    names = [row["name"] for row in context["medications"] if services.is_active(row) and not visits.text_of(row.get("dose"))]
+    return [line("No dose", joined(*names))] if names else []
+
+
+def _systems(context: Context) -> Counter:
+    return Counter(row.get("body_system") or "No body system" for row in context["health_entries"])
+
+
+def _everything(context: Context) -> Rows:
+    taking = sum(map(services.is_active, context["medications"]))
+    flagged, others, _ = _labs(context)
+    overdue = sum(row["when"] == "overdue" for row in context["to_do"])
+    kinds = len(services.summaries_of(context["wearables"]))
+    most = [name for name, _ in _systems(context).most_common(2)]
+    next_day = services.day_of(context["appointments"][0]["appointment_date"]) if context["appointments"] else None
+    counts = [
+        line("Medicines", f"{taking} taken now", note=count_of(len(context["allergies"]), "allergy", "allergies")),
+        line("Lab results", count_of(len(flagged) + len(others), "test"), note=f"{len(flagged) or 'None'} flagged by the lab"),
+        line("Home readings", count_of(len(context["wearables"]), "reading"), note=f"Of {count_of(kinds, 'kind')}"),
+        line("Notes", count_of(len(context["health_entries"]), "note"), note=f"Most about {joined(*most)}" if most else ""),
+        line("Visits ahead", count_of(len(context["appointments"]), "visit"), note=f"Next on {visits.day_text(next_day)}" if next_day else ""),
+        line("To do", f"{len(context['to_do']) or 'Nothing'} open", note=f"{overdue} overdue" if overdue else ""),
+    ]
+    changes = [
+        line(
+            change["name"],
+            f"{change['first']} to {change['latest']} {change['unit']}".strip(),
+            day=change["latest_date"],
+            flag=change["flag"],
+            note=f"Over {count_of(change['count'], 'record')} since {visits.day_text(services.day_of(change['first_date']) or date.min)}",
+        )
+        for change in visits.changes_in(context["labs"], context["wearables"])[:MOST_CHANGES]
+    ]
+    return [*group("At a glance", counts), *group("Flagged by the lab", flagged), *group("What has changed", changes), *group(GAPS, _gaps(context))]
+
+
+def _lab_results(context: Context) -> Rows:
+    flagged, others, earlier = _labs(context)
+    return [
+        *group("Flagged by the lab", flagged),
+        *group("Other newest results" if flagged else "Newest result of each test", others),
+        *group("Flagged earlier", earlier),
+        *group(GAPS, _lab_gaps(context)),
+    ]
+
+
+def _medicines(context: Context) -> Rows:
+    groups = context["medicine_groups"]
+    gaps = [*_medicine_gaps(context), line("Doses taken", "The records list each medicine, not each dose")]
+    return [*groups, *group(GAPS, gaps)] if groups else []
+
+
+def _activity(context: Context) -> Rows:
+    return group("Newest reading of each kind", _reading_lines([row for row in context["wearables"] if row.get("metric_type") in ACTIVITY]))
+
+
+def _weight(context: Context) -> Rows:
+    rows = [row for row in context["wearables"] if row.get("metric_type") == "Weight"]
+    dated = [(row, value) for _, row in reversed(visits.dated_rows(rows, "timestamp")) if (value := services.as_number(row.get("value"))) is not None]
+    each = [line("", _exact(value, row.get("unit")), day=row["timestamp"]) for row, value in dated[:MOST_WEIGHTS]]
+    return [*group("Newest weight", _reading_lines(rows)), *(group("Each reading, newest first", each) if len(each) > 1 else [])]
+
+
+def _symptoms(context: Context) -> Rows:
+    entries = context["health_entries"]
+    systems = []
+    for name, count in _systems(context).most_common():
+        found = [services.as_number(row.get("severity")) for row in entries if (row.get("body_system") or "No body system") == name]
+        worst = max((value for value in found if value is not None), default=None)
+        systems.append(line(name, count_of(count, "note"), note=f"Highest severity recorded: {worst:.12g} of 10" if worst is not None else ""))
+    notes = [
+        line(row["title"], f"Severity {row['severity']} of 10" if row.get("severity") else "", day=row["entry_date"], note=row.get("note")) for row in entries
+    ]
+    return [*group("By body system", systems), *group("Newest first", notes)]
+
+
+def _next_visit(context: Context) -> Rows:
+    if not context["appointments"]:
+        return []
+    coming, *later = context["appointments"]
+    [folder] = context["folder"]
+    before = [row for row in context["to_do"] if row["when"] != "undated" and row["due_date"] <= coming["appointment_date"]]
+    asked = [question["text"] for question in folder["questions"]]
+
+    def lines(rows: Rows) -> Rows:
+        return [line(row["title"], joined(row.get("provider"), row.get("location")), day=row["appointment_date"], note=row.get("notes")) for row in rows]
+
+    return [
+        *group("The next visit", lines([coming])),
+        *group("Questions already in the folder", [line("", text) for text in asked]),
+        *group("Questions you could ask", [line("", text) for text in folder["suggestions"]]),
+        *group("To do before it", _to_do_lines(before)),
+        *group("Later visits", lines(later)),
+    ]
+
+
+def _to_do_lines(rows: Rows) -> Rows:
+    return [line(row["title"], row.get("reminder_type") or "", day=row.get("due_date"), note=row.get("notes")) for row in rows]
+
+
+def _to_do(context: Context) -> Rows:
+    headings = {"overdue": "Overdue", "ahead": "Coming up", "undated": "No date"}
+    return [part for when, heading in headings.items() for part in group(heading, _to_do_lines([row for row in context["to_do"] if row["when"] == when]))]
+
+
+REPORTS = {
+    "Everything": (_everything, ("medications", "allergies", "labs", "health_entries", "appointments", "reminders", "wearables")),
+    "Lab results": (_lab_results, ("labs",)),
+    "Medicines": (_medicines, ("medications", "allergies")),
+    "Activity and sleep": (_activity, ("wearables",)),
+    "Weight": (_weight, ("wearables",)),
+    "Symptoms": (_symptoms, ("health_entries",)),
+    "Next visit": (_next_visit, ("appointments", "reminders", "labs", "health_entries", "medications")),
+    "To do": (_to_do, ("reminders",)),
+}
+
+
+def report(person_id: int, focus: Focus, date_range: tuple | None = None, db_path=db.DB_PATH) -> dict:
+    context = collect_health_context(person_id, date_range, db_path=db_path)
+    build, _ = REPORTS[focus]
+    return {"groups": build(context), "warning": URGENT_WARNING if has_urgent_words(context) else None}

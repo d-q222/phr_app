@@ -765,48 +765,20 @@ export interface components {
             /** Skipped */
             skipped: string[];
         };
-        /** Included */
-        Included: {
-            /**
-             * Medications
-             * @default true
-             */
-            medications: boolean;
-            /**
-             * Allergies
-             * @default true
-             */
-            allergies: boolean;
-            /**
-             * Labs
-             * @default true
-             */
-            labs: boolean;
-            /**
-             * Health Entries
-             * @default true
-             */
-            health_entries: boolean;
-            /**
-             * Appointments
-             * @default true
-             */
-            appointments: boolean;
-            /**
-             * Reminders
-             * @default true
-             */
-            reminders: boolean;
-            /**
-             * Wearables
-             * @default true
-             */
-            wearables: boolean;
-        };
         /** InsightReport */
         InsightReport: {
-            /** Report */
-            report: string;
+            /**
+             * Groups
+             * @default []
+             */
+            groups: components["schemas"]["Group"][];
+            /** Warning */
+            warning?: string | null;
+            /**
+             * Disclaimer
+             * @default This report is for organization and education only. It is not a diagnosis or medical advice. Please discuss important findings, symptoms, medication questions, or abnormal results with a qualified healthcare professional.
+             */
+            disclaimer: string;
             ai?: components["schemas"]["AiAnswer"] | null;
         };
         /** InsightRequest */
@@ -816,23 +788,11 @@ export interface components {
             /** End */
             end?: string | null;
             /**
-             * Focus Area
-             * @default General overview
+             * Focus
+             * @default Everything
              * @enum {string}
              */
-            focus_area: "General overview" | "Medication adherence" | "Lab trends" | "Activity and sleep" | "Weight trend" | "Symptoms by body system" | "Doctor visit preparation" | "Follow-up reminders";
-            /**
-             * @default {
-             *       "medications": true,
-             *       "allergies": true,
-             *       "labs": true,
-             *       "health_entries": true,
-             *       "appointments": true,
-             *       "reminders": true,
-             *       "wearables": true
-             *     }
-             */
-            include: components["schemas"]["Included"];
+            focus: "Everything" | "Lab results" | "Medicines" | "Activity and sleep" | "Weight" | "Symptoms" | "Next visit" | "To do";
             /**
              * Use Ai
              * @default false
