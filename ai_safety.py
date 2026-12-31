@@ -2,7 +2,8 @@ from __future__ import annotations
 
 import re
 import unicodedata
-from collections.abc import Collection, Iterable, Sequence
+from collections import Counter
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from datetime import date
 from functools import cache, cached_property
@@ -30,6 +31,9 @@ MARKS_OF = {
 }
 HAPPENED = {"entry", "appointment", "reminder"}
 SERIES = {"lab", "reading"}
+ONLY = {"lab": r"\b(?:lab|test)s?\b", "reading": r"\breadings?\b"}
+SHARED = {"D", "V", "A", "R", "S", "W", "B", "E", "X", "Y", "P", "L", "T", "O", "G", "F", "Q"}
+NOTHING = re.compile(r"(?:no|none|nil|nkda|nka|denies|unknown|not|n/a)\b")
 SYNONYMS = {"hemoglobin a1c": ("a1c", "hba1c"), "ldl cholesterol": ("ldl",), "hdl cholesterol": ("hdl",)}
 MEDICINE_FORM = re.compile(r" (?:inhaler|tablets?|capsules?|auto-injector|injection|er|xr|sr|cream|spray|drops|syrup)$")
 MAX_REPLY_CHARS = 12_000
@@ -59,7 +63,7 @@ LETTERS = {
     "source": "O",
     "part": "G",
 }
-JOINING = "was were is are has had have with and a an the of which its it also"
+JOINING = "was were is are has had have with and a an the of which its it also currently still"
 LINKS = {
     "V": "value result reading measured recorded at as shows showed",
     "D": "on from dated date recorded noted logged entered reported measured taken for scheduled due",
@@ -100,6 +104,7 @@ COMPARISONS = {
     "compared with": "beside",
     "compared to": "beside",
     "then": "later",
+    "finally": "later",
     "to": "to",
 }
 BACKWARD = {"above", "below", "beside"}
@@ -206,7 +211,7 @@ def _whole(phrase: str) -> re.Pattern[str]:
 
 
 def _aliases(kind: str, name: str) -> set[str]:
-    found = {name, re.sub(r"\s*\(.*?\)", "", name)} if kind not in HAPPENED else {name}
+    found = {name}
     if kind == "medication":
         found |= {MEDICINE_FORM.sub("", alias) for alias in found}
     return (found | set(SYNONYMS.get(name, ()))) - {""}
@@ -277,18 +282,21 @@ class Gate:
         text = shown.lower()
         if len(text) > MAX_SENTENCE_CHARS or len(text) != len(shown) or re.search(r"[A-Z]", text):
             raise _Refused("is too long or unclear")
-        if self._is_true_count(text):
-            return Checked(shown[:1].upper() + shown[1:], ())
+        if (rest := self._counted(text)) is not None:
+            return Checked(shown[:1].upper() + shown[1:] + rest, ())
         problem = None
-        for kind, aliases in self.names.items():
-            if any(alias in text and _whole(alias).search(text) for alias in aliases):
+        named = {kind: {alias for alias in aliases if alias in text and _whole(alias).search(text)} for kind, aliases in self.names.items()}
+        for kind, aliases in named.items():
+            if aliases:
+                if kind in SERIES and named["lab"] & named["reading"] and [k for k, words in ONLY.items() if re.search(words, text)] != [kind]:
+                    raise _Refused("does not say whether it means a lab result or a home reading")
                 try:
                     return _Sentence(self, kind, text).checked(shown)
                 except _Refused as found:
                     problem = problem or found
         raise problem or _Refused("names no record")
 
-    def _is_true_count(self, text: str) -> bool:
+    def _counted(self, text: str) -> str | None:
         people = "|".join(re.escape(person.lower()) for person in (*self.people, "the patient"))
         marks = "|".join(MARKS.values())
         for kind, noun in KINDS.items():
@@ -300,13 +308,19 @@ class Gate:
             if not match or kind == "reading":
                 continue
             number = "zero" if match["number"] == "no" else match["number"]
-            wanted = _NUMBER_WORDS.index(number) if number in _NUMBER_WORDS else int(number)
+            wanted = _number(number)
             if not wanted and not match["said"] and "records" not in text:
                 raise _Refused("denies something without saying it is about the records")
-            if len(self._matching(kind, match["mark"], match["flag"] or match["later"])) != wanted:
+            flag = match["flag"] or match["later"]
+            if any(NOTHING.match(record.name.lower()) for record in self.of(kind)):
+                raise _Refused("counts a record that says there is nothing")
+            matching = self._matching(kind, match["mark"], flag)
+            if len(matching) != wanted:
                 raise _Refused("gives a wrong count")
-            return True
-        return False
+            others = [record for record in self._matching(kind, match["mark"], None) if not (flag and record in matching)]
+            warned = Counter(record.warning for record in others if record.warning)
+            return f" ({'; '.join(f'{warning}: {number}' for warning, number in warned.items())})" if warned else ""
+        return None
 
     def _matching(self, kind: str, mark: str | None, flag: str | None) -> list[Record]:
         records = self.of(kind)
@@ -325,13 +339,14 @@ class Gate:
 @dataclass
 class _Clause:
     name: Slot
-    marks: list[tuple[str, bool]] = field(default_factory=list)
+    marks: list[tuple[str, bool, int]] = field(default_factory=list)
     seen: list[dict[str, Slot]] = field(default_factory=lambda: [{}])
     ways: list[str] = field(default_factory=lambda: [""])
     is_said: bool = False
     is_unflagged: bool = False
     is_due: bool = False
     is_past: bool = False
+    is_done: bool = False
 
 
 class _Sentence:
@@ -393,8 +408,12 @@ class _Sentence:
         if self.shape[self.at :] not in {".", "?"} or (self.shape[self.at :] == "?") != (form == "ask" and shown.endswith("?")):
             raise _Refused(f"has a shape that cannot be checked, from: {self.shape[self.at :][:40]}")
         groups = [self._settle(clause, form) for clause in clauses]
-        if opening and form in {"list", "one"}:
-            self._is_complete([slot.mark for slot in opening[1] if slot.mark], groups)
+        self._share(clauses, groups)
+        if opening and form in {"list", "one", "partly", "counted"}:
+            ids = [i for group in groups for i in group[0]]
+            self._is_complete([slot.mark for slot in opening[1] if slot.mark], ids, is_whole=form != "partly")
+            if form == "counted" and _number(opening[0]["number"]) != len(set(ids)):
+                raise _Refused("gives a wrong count")
         ids = sorted({record_id for group in groups for record_id in group[0]})
         warnings = dict.fromkeys(warning for group in groups for warning in group[1])
         text = self._quoted(shown)
@@ -406,7 +425,8 @@ class _Sentence:
             raise _Refused(f"has a shape that cannot be checked, from: {self.shape[self.at :][:40]}")
         match, slots = subject
         clause = _Clause(next(slot for slot in slots if slot.kind == "name"))
-        clause.marks = [(slot.mark, bool(match["early"]) and slot is next(s for s in slots if s.mark)) for slot in slots if slot.mark]
+        is_of_kind = bool(match["early"]) and not re.search(r" (?:for|of|to|called|named):? $", match["noun"] or "")
+        clause.marks = [(slot.mark, is_of_kind and slot is next(s for s in slots if s.mark), 0) for slot in slots if slot.mark]
         clause.seen[0] |= {slot.letter: slot for slot in slots if slot.kind == "date"}
         clause.is_said = bool(match["had"]) or bool(clause.marks and match["noun"])
         start, pending = self.at, ""
@@ -422,14 +442,15 @@ class _Sentence:
             raise _Refused("quotes a note without saying it is one")
         said = self.shape[start : self.at]
         clause.is_due = bool(re.search(r"\b(?:due|scheduled|taken)\b", said))
-        clause.is_past = bool(match["had"]) or bool(re.search(r"\b(?:was|were|had)\b", said))
+        clause.is_past = bool(match["had"] and not re.search(r"\b(?:have|has)\b", match["had"])) or bool(re.search(r"\b(?:was|were|had)\b", said))
+        clause.is_done = bool(re.search(r"\b(?:had|taken|logged|entered|measured|reported|noted|recorded)\b", f"{match['had'] or ''} {said}"))
         return clause
 
     def _add_detail(self, clause: _Clause) -> bool:
         if found := next((taken for detail in self.grammar.details if (taken := self._take(detail))), None):
             slot = found[1][-1]
             if slot.mark:
-                clause.marks.append((slot.mark, False))
+                clause.marks.append((slot.mark, False, len(clause.seen) - 1))
             elif slot.letter in clause.seen[-1]:
                 clause.seen.append({slot.letter: slot})
                 clause.ways.append("")
@@ -453,48 +474,76 @@ class _Sentence:
             self.kind not in SERIES or any("V" not in seen or ("D" not in seen and not way) for seen, way in zip(clause.seen[1:], clause.ways[1:], strict=True))
         ):
             raise _Refused("gives one record two different facts")
-        groups = [self._records_behind(clause, records, seen, is_first=not index) for index, seen in enumerate(clause.seen)]
+        groups = [self._records_behind(clause, records, seen, index) for index, seen in enumerate(clause.seen)]
         for (one, two), way in zip(pairwise(groups), clause.ways[1:], strict=True):
             if way:
                 _compare(one, two, way)
+            if way in BACKWARD:
+                _compare(groups[0], two, way)
         warnings = []
         for group, seen in zip(groups, clause.seen, strict=True):
             if len({record.warning for record in group}) > 1 and "F" not in seen:
                 raise _Refused("could be about more than one record")
             for record in group:
-                if record.warning and clause.is_due and not {"F", "S"} & set(seen):
-                    raise _Refused("calls something due or taken that is not")
-                if clause.is_past and "upcoming" in record.marks and self.kind in HAPPENED:
-                    raise _Refused("tells of something to come as if it had happened")
-                if record.warning and not {"F", "S"} & set(seen):
-                    warnings.append(f"{', '.join(part for part in (record.name, record.day) if part)}: {record.warning}")
+                warnings.extend(self._warnings(clause, record, seen))
         return frozenset(record.id for group in groups for record in group), warnings
 
-    def _records_behind(self, clause: _Clause, records: list[Record], seen: dict[str, Slot], *, is_first: bool) -> list[Record]:
+    def _warnings(self, clause: _Clause, record: Record, seen: dict[str, Slot]) -> Iterable[str]:
+        said = {self.text[seen[letter].start : seen[letter].end] for letter in {"F", "S"} & set(seen)}
+        is_dated = "D" in seen
+        if self.kind in HAPPENED and clause.is_past and "upcoming" in record.marks:
+            raise _Refused("tells of something to come as if it had happened")
+        if self.kind == "reminder" and is_dated and (clause.is_past or clause.is_done) and not re.search(r"\bdue\b", self.shape):
+            raise _Refused("tells of a reminder as if it had been done")
+        if record.warning and not any(word in record.warning.lower() for word in said):
+            if clause.is_due:
+                raise _Refused("calls something due or taken that is not")
+            yield f"{', '.join(part for part in (record.name, record.day) if part)}: {record.warning}"
+        if self.kind == "reminder" and "overdue" in record.marks and not is_dated and all(mark != "overdue" for mark, _, _ in clause.marks):
+            yield f"{record.name}: overdue since {record.day}"
+
+    def _records_behind(self, clause: _Clause, records: list[Record], seen: dict[str, Slot], index: int) -> list[Record]:
         group = [record for record in records if all(record.id in slot.ids for slot in seen.values())]
-        for mark, is_of_kind in clause.marks if is_first else ():
+        relies_on_newest = self.kind in SERIES and "D" not in seen
+        for mark, is_of_kind, at in clause.marks:
+            if at != index:
+                continue
             if mark == "latest":
                 newest = max(record.day for record in (self.gate.of(self.kind) if is_of_kind or self.kind not in SERIES else records))
                 group = [record for record in group if record.day == newest and newest]
+                relies_on_newest = True
             else:
                 group = [record for record in group if mark in record.marks]
-        if self.kind in SERIES and "D" not in seen:
+        if relies_on_newest and self.kind in SERIES:
             newest = max(record.day for record in records)
             group = [record for record in group if record.day == newest]
+            if len({(record.number, record.value_of("value"), record.warning) for record in records if record.day == newest}) > 1:
+                raise _Refused("does not say which of two results from one day is meant")
+        if clause.is_unflagged and self.kind != "lab":
+            raise _Refused("speaks of a flag where there are none")
         if clause.is_unflagged:
             group = [record for record in group if not record.warning and not record.value_of("flag")]
         if not group:
             raise _Refused("gives a fact that does not belong to this record")
         return group
 
-    def _is_complete(self, marks: Sequence[str], groups: Collection[tuple[frozenset[str], list[str]]]) -> None:
+    def _share(self, clauses: Sequence[_Clause], groups: Sequence[tuple[frozenset[str], list[str]]]) -> None:
+        for index, (clause, (ids, _)) in enumerate(zip(clauses, groups, strict=True)):
+            own = {letter for seen in clause.seen for letter in seen}
+            for place, other in enumerate(clauses):
+                for letter, slot in ((letter, slot) for seen in other.seen for letter, slot in seen.items()):
+                    if letter in SHARED - own and (place > index or letter == "D") and not ids <= slot.ids:
+                        raise _Refused("could be read as giving one record's fact to another")
+
+    def _is_complete(self, marks: Sequence[str], ids: Sequence[str], *, is_whole: bool) -> None:
         records = self.gate.of(self.kind)
-        for mark in marks:
+        choices = [{record.id for record in records if all(mark in record.marks for mark in marks)}]
+        if marks == ["latest"]:
             newest = max(record.day for record in records)
-            records = [record for record in records if (record.day == newest if mark == "latest" else mark in record.marks)]
-        named = {self.gate.by_id[i].name.lower() for ids, _ in groups for i in ids}
-        if named != {record.name.lower() for record in records}:
-            raise _Refused("sounds complete but leaves records out")
+            choices.append({record.id for record in records if record.day == newest})
+        named = set(ids)
+        if not any(named == choice or (named <= choice and not is_whole) for choice in choices):
+            raise _Refused("sounds complete but leaves records out, or calls them something they are not")
 
     def _quoted(self, shown: str) -> str:
         for slot in reversed(self.slots):
@@ -529,6 +578,7 @@ def _grammar_of(kind: str) -> _Grammar:
         rf"{prefix}|(?P<ask>(?:(?:you (?:could|can|may want to|might) |consider )?ask(?:ing)? (?:(?:your|the) (?:doctor|clinician|pharmacist|provider) )?(?:about|whether|if|what|when|how often)"
         rf"|what (?:does|do)|should|does) )|(?P<partly>{article}(?:M )?{plural} include(?: the following)?:? )|(?P<list>{article}(?:M )?{plural}(?: on record| recorded| listed)?(?: are:?|:) )"
         rf"|(?P<one>{article}(?:M )?{noun} is:? )"
+        rf"|(?P<counted>(?:(?:you|U) (?:have|has)|there (?:are|is)) (?P<number>\d+|{'|'.join(_NUMBER_WORDS)}) (?:M )?{noun}(?: on record| recorded| listed)?: )"
     )
     join = re.compile(r"(?:[,;] and|[,;]| and)(?: also)? ")
     again = "repeated|checked again|rechecked|" if kind in SERIES else ""
@@ -554,6 +604,10 @@ def _grammar_of(kind: str) -> _Grammar:
         rf"[,:]?(?: (?:was|is|are|were|also))* (?:recorded|listed|on file|noted|logged|reported)(?: as (?:an? )?{noun})?(?: in (?:your|the) records)?"
     )
     return _Grammar(opening, subject, comparison, tuple(details), unflagged, recorded, join, ask_ending)
+
+
+def _number(said: str) -> int:
+    return _NUMBER_WORDS.index(said) if said in _NUMBER_WORDS else int(said)
 
 
 def _add_comparison(clause: _Clause, words: str, value: Slot, pending: str) -> str:

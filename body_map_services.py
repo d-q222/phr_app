@@ -87,8 +87,8 @@ def _stored_ids(value: object, aliases: dict[str, str]) -> tuple[str, ...]:
 
 
 def _stored_mapping(record: dict[str, Any]) -> tuple[tuple[BodyPartId, ...], tuple[BodySystemId, ...]] | None:
-    parts = list(_stored_ids(record.get("body_part"), _PART_ALIASES))
-    systems = list(_stored_ids(record.get("body_system"), _SYSTEM_ALIASES))
+    parts: list[Any] = list(_stored_ids(record.get("body_part"), _PART_ALIASES))
+    systems: list[Any] = list(_stored_ids(record.get("body_system"), _SYSTEM_ALIASES))
     if not parts and not systems:
         return None
 

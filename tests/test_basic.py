@@ -3,6 +3,7 @@ import json
 import sqlite3
 import threading
 import time
+from contextlib import closing
 from datetime import date
 from io import StringIO
 
@@ -42,7 +43,7 @@ def test_database_initializes(tmp_path):
     db_path = tmp_path / "phr.db"
     db.init_db(db_path)
     assert db_path.exists()
-    with sqlite3.connect(db_path) as connection:
+    with closing(sqlite3.connect(db_path)) as connection, connection:
         table_names = {row[0] for row in connection.execute("SELECT name FROM sqlite_master WHERE type = 'table'").fetchall()}
         index_names = {row[0] for row in connection.execute("SELECT name FROM sqlite_master WHERE type = 'index'").fetchall()}
     assert {
@@ -243,7 +244,7 @@ def test_delete_person_rolls_back_every_child_when_parent_delete_fails(tmp_path)
         record_id = services.create_item(table, person_id, payload, db_path=db_path)
         snapshots[table] = db.get_record(table, record_id, db_path=db_path)
 
-    with sqlite3.connect(db_path) as connection:
+    with closing(sqlite3.connect(db_path)) as connection, connection:
         connection.execute(
             """CREATE TRIGGER block_person_delete BEFORE DELETE ON people
             BEGIN SELECT RAISE(ABORT, 'blocked parent delete'); END"""
@@ -540,7 +541,7 @@ def test_blank_and_whitespace_severity_normalize_to_none_for_both_severity_table
 
 def test_a_record_reassigned_or_deleted_elsewhere_fails_closed(tmp_path):
     db_path, alice, bob, bob_record = _two_profiles_with_allergies(tmp_path)
-    with sqlite3.connect(db_path) as other:
+    with closing(sqlite3.connect(db_path)) as other, other:
         other.execute("UPDATE allergies SET person_id = ? WHERE id = ?", (alice, bob_record))
     protected = db.get_record("allergies", bob_record, db_path=db_path)
 
@@ -548,7 +549,7 @@ def test_a_record_reassigned_or_deleted_elsewhere_fails_closed(tmp_path):
         db.update_record("allergies", bob_record, {"allergen": "stale overwrite"}, db_path=db_path, person_id=bob)
     assert db.get_record("allergies", bob_record, db_path=db_path) == protected
 
-    with sqlite3.connect(db_path) as other:
+    with closing(sqlite3.connect(db_path)) as other, other:
         other.execute("DELETE FROM allergies WHERE id = ?", (bob_record,))
     with pytest.raises(db.RecordNotFound):
         db.delete_record("allergies", bob_record, db_path=db_path, person_id=alice)
@@ -1111,21 +1112,6 @@ def test_fhir_patient_note_extension_overrides_the_generic_import_note(tmp_path)
     assert notes["Plain"] == "Imported from FHIR."
 
 
-def _fhir_uploader(test_app):
-    return next(widget for widget in test_app.file_uploader if widget.label == "Import FHIR Bundle")
-
-
-SMALL_BUNDLE = json.dumps(
-    {
-        "resourceType": "Bundle",
-        "entry": [
-            {"resource": {"resourceType": "Patient", "id": "p1", "name": [{"text": "Uploaded Person"}]}},
-            {"resource": {"resourceType": "Condition", "id": "c1", "code": {"text": "Gout"}}},
-        ],
-    }
-).encode()
-
-
 @pytest.mark.parametrize(
     ("label", "payload", "importer"),
     [
@@ -1254,7 +1240,7 @@ def test_non_busy_operational_errors_propagate_untranslated(tmp_path):
     db_path = tmp_path / "phr.db"
     db.init_db(db_path)
     person_id = services.create_person({"name": "Owner"}, db_path=db_path)
-    with sqlite3.connect(db_path) as connection:
+    with closing(sqlite3.connect(db_path)) as connection, connection:
         connection.execute("DROP TABLE wearable_records")
 
     with pytest.raises(sqlite3.OperationalError):
@@ -1288,20 +1274,6 @@ def test_create_record_rejects_person_id_for_unscoped_tables(tmp_path):
     with pytest.raises(ValueError, match="not person-scoped"):
         services.create_item("people", 7, {"name": "Ghost"}, db_path=db_path)
     assert services.list_people(db_path=db_path) == []
-
-
-def _fake_provider_response(raw):
-    class FakeResponse:
-        def __enter__(self):
-            return self
-
-        def __exit__(self, exc_type, exc, tb):
-            return False
-
-        def read(self, amt=None):
-            return raw
-
-    return FakeResponse()
 
 
 @pytest.mark.sqlite_only
@@ -1447,7 +1419,7 @@ def test_json_backup_round_trip_preserves_conditions(tmp_path):
 def test_init_db_adds_conditions_table_to_a_pre_existing_database(tmp_path):
     db_path = tmp_path / "phr.db"
     db.init_db(db_path)
-    with sqlite3.connect(db_path) as connection:
+    with closing(sqlite3.connect(db_path)) as connection, connection:
         connection.execute("DROP TABLE conditions")
         connection.commit()
 

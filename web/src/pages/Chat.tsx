@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { api, send, type Person, type Schemas } from "../api/client";
+import { keyed } from "../format";
 import { useApp } from "../people";
 import { messageOf, Notice, PageTitle } from "../ui";
 import { AiAnswer, AiStatus } from "./AiAnswer";
@@ -45,8 +46,8 @@ export function Chat({ person }: { person: Person }) {
       <PageTitle title="Ask the records">Questions about {person.name}'s records. This conversation is not saved.</PageTitle>
       <AiStatus />
       <div role="log" aria-live="polite" aria-label="Conversation" className="conversation">
-        {turns.map((turn, index) => (
-          <article key={index}>
+        {keyed(turns, (turn) => turn.question).map(([key, turn]) => (
+          <article key={key}>
             <div className="turn turn-user">
               <h3>You</h3>
               <p>{turn.question}</p>

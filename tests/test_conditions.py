@@ -91,19 +91,6 @@ def test_records_for_condition_omits_tables_with_no_matches(db_path):
     assert "wearable_records" not in result
 
 
-DEMO_BUNDLE = Path(__file__).resolve().parent.parent / "demo_data" / "devon_marsh_fhir_bundle.json"
-DETAIL_SECTIONS = [
-    "Measurement trends",
-    "First and most recent",
-    "Source-flag history",
-    "Monitoring cadence",
-    "Variability",
-    "Recorded symptom severity",
-    "All tracked conditions",
-    "Linked records",
-]
-
-
 def test_noted_date_is_not_prefilled_with_today():
     starts_today = {field.name: field.starts_today for kind in RECORD_TYPES if kind.table == "conditions" for field in kind.fields}
 

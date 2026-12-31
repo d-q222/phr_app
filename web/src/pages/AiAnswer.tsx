@@ -11,6 +11,7 @@ export function AiStatus() {
   return (
     <>
       <Notice>{ai.replay ? "These answers are recorded samples from a local model. Each one is checked against the records again as you read it." : ai.privacy_notice}</Notice>
+      <p className="quiet">In an emergency, call 911 or your local emergency number. This app cannot judge your health.</p>
       {ai.problem && <Notice tone="problem">{ai.problem} Until then the app writes each answer itself from the records.</Notice>}
     </>
   );

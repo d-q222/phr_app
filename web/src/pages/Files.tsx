@@ -1,5 +1,6 @@
 import { useState, type MouseEvent, type ReactNode } from "react";
 import { download, upload, type Person, type Schemas } from "../api/client";
+import { keyed } from "../format";
 import { useApp } from "../people";
 import { Dialog, isLocked, LateFailure, messageOf, Notice, PageTitle, useIsShown } from "../ui";
 import "./app-pages.css";
@@ -25,8 +26,8 @@ function Outcome({ result }: { result: Schemas["Imported"] }) {
         <>
           <p>Skipped: {result.skipped.length}</p>
           <ul>
-            {result.skipped.map((reason, index) => (
-              <li key={index}>{reason}</li>
+            {keyed(result.skipped, String).map(([key, reason]) => (
+              <li key={key}>{reason}</li>
             ))}
           </ul>
         </>
@@ -49,12 +50,13 @@ function Importer({ title, button, accept, path, replaceable, blocked, personId 
   const isShown = useIsShown();
 
   async function run() {
+    if (!file) return;
     setConfirming(false);
     setBusy(true);
     setResult(null);
     setFailure(null);
     try {
-      const imported = await upload(replace ? `${path}?clear_existing=true` : path, file!);
+      const imported = await upload(replace ? `${path}?clear_existing=true` : path, file);
       if (replaceable || !isShown()) announce(<Outcome result={imported} />, personId);
       else setResult(imported);
       setFile(null);
@@ -125,7 +127,7 @@ function Download({ href, children }: { href: string; children: ReactNode }) {
 }
 
 function Exports({ base, who }: { base: string; who: string }) {
-  const links = [
+  const links: [href: string, label: string][] = [
     [`${base}/fhir?version=R4`, `Export FHIR R4 for ${who}`],
     [`${base}/fhir?version=R5`, `Export FHIR R5 for ${who}`],
     [`${base}/backup`, `Export JSON backup for ${who}`],
@@ -134,7 +136,7 @@ function Exports({ base, who }: { base: string; who: string }) {
     <ul className="downloads">
       {links.map(([href, label]) => (
         <li key={href}>
-          <Download href={href!}>{label}</Download>
+          <Download href={href}>{label}</Download>
         </li>
       ))}
     </ul>

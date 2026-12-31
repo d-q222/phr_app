@@ -5,8 +5,9 @@ import { RecordPage } from "./RecordPage";
 
 function Measured({ person, table, intro }: { person: Person; table: string; intro: string }) {
   const { recordTypes } = useApp();
-  const type = recordTypes.find((item) => item.table === table)!;
-  return <RecordPage personId={person.id} type={type} intro={intro} extras={(rows) => <TrendPicker table={table} rows={rows} />} />;
+  const type = recordTypes.find((item) => item.table === table);
+  if (!type) return null;
+  return <RecordPage personId={person.id} type={type} intro={intro} renderExtras={(rows) => <TrendPicker table={table} rows={rows} />} />;
 }
 
 export function Labs({ person }: { person: Person }) {

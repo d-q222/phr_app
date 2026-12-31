@@ -28,7 +28,6 @@
     "/api/people": {
       "get": {
         "summary": "List People",
-        "description": "Every profile. ``in_use=false`` only looks, so a page nobody is using does not hold a profile open.",
         "operationId": "list_people_api_people_get",
         "parameters": [
           {
@@ -316,7 +315,6 @@
     "/api/people/{person_id}/password": {
       "put": {
         "summary": "Set Password",
-        "description": "Set or change the password. The profile is then locked in every browser, this one included.",
         "operationId": "set_password_api_people__person_id__password_put",
         "parameters": [
           {
@@ -597,7 +595,6 @@
     "/api/people/{person_id}/records/{table}/{record_id}": {
       "patch": {
         "summary": "Edit Record",
-        "description": "Change the fields sent and no others.",
         "operationId": "edit_record_api_people__person_id__records__table___record_id__patch",
         "parameters": [
           {
@@ -1962,8 +1959,7 @@
           "mapped",
           "records"
         ],
-        "title": "ConditionRecords",
-        "description": "A tracked condition and the records commonly kept for it. ``mapped`` is false when this app\nknows no such records, which is different from knowing them and finding none."
+        "title": "ConditionRecords"
       },
       "Dashboard": {
         "properties": {
@@ -2304,8 +2300,7 @@
           "counts",
           "skipped"
         ],
-        "title": "Imported",
-        "description": "What an import did. ``counts`` is null for a backup restore, which does not count its records."
+        "title": "Imported"
       },
       "Included": {
         "properties": {
@@ -2545,8 +2540,7 @@
           }
         },
         "type": "object",
-        "title": "PersonEdit",
-        "description": "Only the fields sent are changed."
+        "title": "PersonEdit"
       },
       "PersonIn": {
         "properties": {
@@ -2708,8 +2702,7 @@
           "id",
           "name"
         ],
-        "title": "PersonOut",
-        "description": "A profile. A locked one carries only what is needed to unlock it."
+        "title": "PersonOut"
       },
       "RecordType": {
         "properties": {

@@ -4,23 +4,24 @@ import { formatDate, isFlagged } from "./format";
 
 export type Loaded<T> = { data: T | null; error: string | null; reload: () => void };
 
-export function useLoad<T>(load: () => Promise<T>, dependencies: unknown[]): Loaded<T> {
-  const [state, setState] = useState<{ data: T | null; error: string | null }>({ data: null, error: null });
-  const latest = useRef(0);
-  const run = useCallback(load, dependencies);
+export function useLoad<T>(load: () => Promise<T>): Loaded<T> {
+  const [state, setState] = useState<{ from: () => Promise<T>; data: T | null; error: string | null } | null>(null);
+  const latest = useRef({ turn: 0 });
   const reload = useCallback(() => {
-    const turn = ++latest.current;
-    run().then(
-      (data) => turn === latest.current && setState({ data, error: null }),
-      (error: unknown) => turn === latest.current && setState({ data: null, error: messageOf(error) }),
+    const counter = latest.current;
+    const turn = ++counter.turn;
+    load().then(
+      (data) => turn === counter.turn && setState({ from: load, data, error: null }),
+      (error: unknown) => turn === counter.turn && setState({ from: load, data: null, error: messageOf(error) }),
     );
-  }, [run]);
+  }, [load]);
   useEffect(() => {
-    setState({ data: null, error: null });
+    const counter = latest.current;
     reload();
-    return () => void latest.current++;
+    return () => void counter.turn++;
   }, [reload]);
-  return { ...state, reload };
+  const current = state?.from === load ? state : null;
+  return { data: current?.data ?? null, error: current?.error ?? null, reload };
 }
 
 export const isLocked = (error: unknown) => error instanceof ApiError && error.status === 423;
@@ -85,14 +86,14 @@ export function PageTitle({ title, children }: { title: string; children?: React
   );
 }
 
-export function Flag({ flag }: { flag: Value | undefined }) {
+function Flag({ flag }: { flag: Value | undefined }) {
   if (!flag) return null;
   return <span className={isFlagged(flag) ? "flag flag-raised" : "flag"}>{flag}</span>;
 }
 
 export type Column = { name: string; label: string; kind?: string };
 
-export function Cell({ column, value }: { column: Column; value: Value | undefined }) {
+function Cell({ column, value }: { column: Column; value: Value | undefined }) {
   if (value === null || value === undefined || value === "") return <span className="blank">Not recorded</span>;
   if (column.name === "flag") return <Flag flag={value} />;
   if (column.kind === "date" || column.kind === "timestamp") return <>{formatDate(value)}</>;
@@ -108,7 +109,8 @@ function classOf({ kind }: Column) {
 function useCardsWhenTight() {
   const box = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
-    const element = box.current!;
+    const element = box.current;
+    if (!element) return;
     const fit = () => {
       element.classList.remove("cards");
       element.classList.toggle("cards", element.scrollWidth > element.clientWidth + 1);

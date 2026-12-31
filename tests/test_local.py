@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 import re
+import select
 import signal
 import subprocess
 import sys
@@ -11,7 +12,7 @@ import httpx2 as httpx
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
-PATHS = ("/", "/api/health", "/api/people", "/api/docs", "/api/openapi.json")
+PATHS = ("/", "/api/health", "/api/people", "/api/openapi.json")
 
 
 @pytest.fixture
@@ -20,10 +21,14 @@ def address(tmp_path):
     code = f"import pathlib, backend.local as local; local.WEB_DIR = pathlib.Path({str(tmp_path)!r}); local.main()"
     env = {**os.environ, "PHR_DB_PATH": str(tmp_path / "phr.db"), "PHR_OPEN_BROWSER": "0"}
     with subprocess.Popen([sys.executable, "-c", code], cwd=ROOT, env=env, stdout=subprocess.PIPE, text=True) as process:
-        process.stdout.readline()
-        yield re.search(r"http://\S+", process.stdout.readline())[0]
-        process.send_signal(signal.SIGINT)
-        process.wait(timeout=20)
+        try:
+            assert select.select([process.stdout], [], [], 20)[0], "the app did not say it was open"
+            process.stdout.readline()
+            yield re.search(r"http://\S+", process.stdout.readline())[0]
+            process.send_signal(signal.SIGINT)
+            process.wait(timeout=20)
+        finally:
+            process.kill()
 
 
 def test_only_the_browser_it_opened_is_answered(address):

@@ -28,10 +28,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /**
-         * List People
-         * @description Every profile. ``in_use=false`` only looks, so a page nobody is using does not hold a profile open.
-         */
+        /** List People */
         get: operations["list_people_api_people_get"];
         put?: never;
         /** Create Person */
@@ -103,10 +100,7 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /**
-         * Set Password
-         * @description Set or change the password. The profile is then locked in every browser, this one included.
-         */
+        /** Set Password */
         put: operations["set_password_api_people__person_id__password_put"];
         post?: never;
         /** Remove Password */
@@ -165,10 +159,7 @@ export interface paths {
         delete: operations["delete_record_api_people__person_id__records__table___record_id__delete"];
         options?: never;
         head?: never;
-        /**
-         * Edit Record
-         * @description Change the fields sent and no others.
-         */
+        /** Edit Record */
         patch: operations["edit_record_api_people__person_id__records__table___record_id__patch"];
         trace?: never;
     };
@@ -551,11 +542,7 @@ export interface components {
              */
             history: components["schemas"]["Turn"][];
         };
-        /**
-         * ConditionRecords
-         * @description A tracked condition and the records commonly kept for it. ``mapped`` is false when this app
-         *     knows no such records, which is different from knowing them and finding none.
-         */
+        /** ConditionRecords */
         ConditionRecords: {
             /** Name */
             name: string;
@@ -648,10 +635,7 @@ export interface components {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
         };
-        /**
-         * Imported
-         * @description What an import did. ``counts`` is null for a backup restore, which does not count its records.
-         */
+        /** Imported */
         Imported: {
             /** Counts */
             counts: {
@@ -746,10 +730,7 @@ export interface components {
             /** Password */
             password: string;
         };
-        /**
-         * PersonEdit
-         * @description Only the fields sent are changed.
-         */
+        /** PersonEdit */
         PersonEdit: {
             /** Name */
             name?: string | null;
@@ -779,10 +760,7 @@ export interface components {
             /** Notes */
             notes?: string | null;
         };
-        /**
-         * PersonOut
-         * @description A profile. A locked one carries only what is needed to unlock it.
-         */
+        /** PersonOut */
         PersonOut: {
             /** Id */
             id: number;

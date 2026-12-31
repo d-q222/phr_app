@@ -6,7 +6,7 @@
       "version": "24"
     }
   },
-  "updateContentCommand": "pip3 install --user -r requirements.txt && npm ci --prefix web",
+  "updateContentCommand": "pip3 install --user -r requirements-dev.txt && npm ci --prefix web",
   "forwardPorts": [
     5173,
     8000

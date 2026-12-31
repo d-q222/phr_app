@@ -1,3 +1,4 @@
+import { useCallback } from "react";
 import { api, send, type HealthRecord, type Person } from "../api/client";
 import { formatDate } from "../format";
 import { hrefFor } from "../route";
@@ -38,7 +39,8 @@ function Rows({ columns, rows, none }: { columns: Column[]; rows: HealthRecord[]
 }
 
 export function Dashboard({ person }: { person: Person }) {
-  const dashboard = useLoad(() => send(api.GET("/api/people/{person_id}/dashboard", { params: { path: { person_id: person.id } } })), [person.id]);
+  const load = useCallback(() => send(api.GET("/api/people/{person_id}/dashboard", { params: { path: { person_id: person.id } } })), [person.id]);
+  const dashboard = useLoad(load);
   const facts = [
     ["Date of birth", formatDate(person.date_of_birth)],
     ["Sex", person.sex],

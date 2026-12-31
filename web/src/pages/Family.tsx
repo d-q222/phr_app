@@ -174,6 +174,8 @@ function Confirm({ children, yes, no, action, onDone, onCancel }: { children: Re
 
 type Open = { kind: "add" } | { kind: "edit" | "password" | "remove-password" | "delete"; person: Person };
 
+const pathOf = (person: Person) => ({ params: { path: { person_id: person.id } } });
+
 export function Family() {
   const { people, demo, reloadPeople, announce } = useApp();
   const [asked, setOpen] = useState<Open | null>(null);
@@ -207,7 +209,6 @@ export function Family() {
       </>
     );
 
-  const path = (person: Person) => ({ params: { path: { person_id: person.id } } });
   return (
     <>
       <PageTitle title="Profiles">{demo ? "The demo's fictional family. Profiles cannot be changed." : "Everyone whose records are kept here."}</PageTitle>
@@ -272,7 +273,7 @@ export function Family() {
           <Confirm
             yes="Remove password"
             no="Keep password"
-            action={() => send(api.DELETE("/api/people/{person_id}/password", path(open.person)))}
+            action={() => send(api.DELETE("/api/people/{person_id}/password", pathOf(open.person)))}
             onDone={() => done(`Password removed for ${open.person.name}.`, open)}
             onCancel={close}
           >
@@ -285,7 +286,7 @@ export function Family() {
           <Confirm
             yes={`Delete ${open.person.name} and all records`}
             no="Keep profile"
-            action={() => send(api.DELETE("/api/people/{person_id}", path(open.person)))}
+            action={() => send(api.DELETE("/api/people/{person_id}", pathOf(open.person)))}
             onDone={() => done(`${open.person.name} and all their records were deleted.`, open)}
             onCancel={close}
           >

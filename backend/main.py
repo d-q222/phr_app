@@ -31,6 +31,17 @@ from backend.schemas import NewPassword, Password, PersonEdit, PersonIn, PersonO
 
 READ_METHODS = {"GET", "HEAD", "OPTIONS"}
 DEMO_REPORTS = ("/insights", "/chat")
+SECURITY_HEADERS = {
+    "Content-Security-Policy": (
+        "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; object-src 'none'; "
+        "base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+    ),
+    "Cross-Origin-Opener-Policy": "same-origin",
+    "Permissions-Policy": "camera=(), geolocation=(), microphone=()",
+    "Referrer-Policy": "no-referrer",
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+}
 OPEN_PATH = "/api/open"
 DEMO_READ_ONLY = "This public demo uses fictional records and is read-only."
 
@@ -147,7 +158,7 @@ class Opened:
 
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or load_settings()
-    app = FastAPI(title="Family Health Record API", docs_url="/api/docs", redoc_url=None, openapi_url="/api/openapi.json")
+    app = FastAPI(title="Family Health Record API", docs_url=None, redoc_url=None, openapi_url="/api/openapi.json")
     app.state.settings = settings
     app.state.sessions = Sessions()
     if settings.launch_token:
@@ -158,16 +169,17 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.middleware("http")
     async def guard(request: Request, call_next):
+        is_write = request.method not in READ_METHODS
+        refusal = None
         if settings.launch_token and request.url.path != OPEN_PATH and not opened.holds(request):
-            return JSONResponse({"detail": "Open this from the Family Health Record app"}, status_code=403)
-        if request.method not in READ_METHODS:
-            if settings.demo and not request.url.path.endswith(DEMO_REPORTS):
-                return JSONResponse({"detail": DEMO_READ_ONLY}, status_code=403)
-            if _is_from_another_site(request):
-                return JSONResponse({"detail": "Requests from other sites are refused"}, status_code=403)
+            refusal = "Open this from the Family Health Record app"
+        elif is_write and settings.demo and not request.url.path.endswith(DEMO_REPORTS):
+            refusal = DEMO_READ_ONLY
+        elif is_write and _is_from_another_site(request):
+            refusal = "Requests from other sites are refused"
         with db.limit_access(()):
-            response = await call_next(request)
-        response.headers["Cache-Control"] = "no-store"
+            response = JSONResponse({"detail": refusal}, status_code=403) if refusal else await call_next(request)
+        response.headers.update({"Cache-Control": "no-store", **SECURITY_HEADERS})
         return response
 
     if not settings.demo:

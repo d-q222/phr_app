@@ -34,7 +34,7 @@ from sqlalchemy.exc import DataError, DBAPIError, IntegrityError
 from sqlalchemy.pool import NullPool
 
 from backend import typed_values
-from backend.models import MODELS
+from backend.models import MODELS, Base
 
 APP_DIR = Path(__file__).resolve().parent
 DATA_DIR = APP_DIR / "data"
@@ -58,7 +58,7 @@ class DatabaseBusyError(RuntimeError):
     pass
 
 
-_TABLE = {model.__tablename__: model.__table__ for model in MODELS}
+_TABLE = {model.__tablename__: Base.metadata.tables[model.__tablename__] for model in MODELS}
 TABLES = list(_TABLE)
 TABLE_COLUMNS = {name: [column.name for column in table.columns if column.name not in {"id", "unreadable_values"}] for name, table in _TABLE.items()}
 
@@ -110,7 +110,7 @@ def _native_errors() -> Iterator[None]:
     try:
         yield
     except (DBAPIError, sqlite3.Error) as exc:
-        original = exc.orig if isinstance(exc, DBAPIError) else exc
+        original = (exc.orig or exc) if isinstance(exc, DBAPIError) else exc
         code = (getattr(original, "sqlite_errorcode", 0) or 0) & 0xFF
         if code in {sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED} or getattr(original, "sqlstate", "") == "55P03":
             raise DatabaseBusyError("The health record database is busy. Wait a moment and try again.") from original
@@ -179,13 +179,22 @@ def write_transaction(db_path: Path | str | None = None):
         open_paths.discard(resolved)
 
 
+def _keep_private(path: Path) -> None:
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    path.touch(mode=0o600)
+    private = {path: 0o600, path.parent / "backups": 0o700} | ({DATA_DIR: 0o700} if path.resolve().parent == DATA_DIR.resolve() else {})
+    for found, mode in private.items():
+        if found.exists() and found.stat().st_mode & 0o077:
+            found.chmod(mode)
+
+
 def init_db(db_path: Path | str | None = None) -> Path | str:
     from backend import upgrade
 
     resolved = _resolve_db_path(db_path)
     if not is_url(resolved):
         resolved = Path(resolved)
-        resolved.parent.mkdir(parents=True, exist_ok=True)
+        _keep_private(resolved)
     with get_connection(resolved) as connection:
         if upgrade.is_current(connection):
             return resolved
@@ -228,7 +237,7 @@ def _storable(name: str, data: dict, keep_blank: Iterable[str] = ()) -> tuple[di
 
 def _insert(connection: Connection, name: str, values: dict, set_aside: dict) -> int:
     row = values | {"unreadable_values": typed_values.pack(set_aside)}
-    return int(connection.execute(insert(_TABLE[name]).values(row)).inserted_primary_key[0])
+    return int(connection.execute(insert(_TABLE[name]).values(row).returning(_TABLE[name].c.id)).scalar_one())
 
 
 def _update(connection: Connection, name: str, where: list, values: dict, set_aside: dict) -> bool:

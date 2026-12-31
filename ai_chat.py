@@ -25,16 +25,16 @@ EXAMPLE_QUESTIONS = [
 ]
 RULES = """You answer a question about one person's own health records, using only the records listed.
 Write 1 to 8 short sentences, one per line. A strict program compares every sentence with the records and deletes any it cannot check, so use only sentences like these, with real names and values copied exactly:
-- LDL Cholesterol was 106 mg/dL on 2026-01-05, flagged High.
-- LDL Cholesterol was 106 mg/dL on 2026-01-05, down from 118 mg/dL on 2025-11-24.
+- Zinc was 61 ug/dL on 2019-02-03, flagged Low.
+- Zinc was 61 ug/dL on 2019-02-03, down from 74 ug/dL on 2018-10-12.
 - You are currently taking Metformin 500 mg twice daily.
 - Atorvastatin has a dose of 20 mg and status Stopped.
 - Penicillin is recorded as an allergy, with the reaction hives.
-- The appointment "Follow-up visit" is on 2026-02-01 with Dr. Lee.
+- The appointment "Follow-up visit" is on 2019-04-01 with Dr. Lee.
 - The reminder "Book eye exam" is overdue.
-- The note for Potassium says "...the whole note...".
+- The note for Zinc says "...the whole note...".
 - There are no overdue reminders recorded.
-- Ask your doctor whether the LDL Cholesterol result should be repeated.
+- Ask your doctor whether the Zinc result should be repeated.
 Every sentence names its record. No explanations, causes, opinions, reassurance, predictions, advice or general medical knowledge. Leave out anything that is not recorded.
 """
 KIND_LABELS = {"lab": "lab result", "entry": "health entry", "reading": "home reading"}
@@ -230,15 +230,18 @@ def _lab_records(rows: Sequence[dict]) -> Iterable[Record]:
 
 
 def _medication_records(rows: Iterable[dict]) -> Iterable[Record]:
+    today = date.today().isoformat()
     for row in rows:
-        is_active = services.is_active(row)
         status = row.get("status") or "Unknown"
         dates = {"started": row.get("start_date"), "ended": row.get("end_date")}
+        warning = "" if services.is_active(row) else f"recorded as {status}"
+        if not warning and dates["ended"] and str(dates["ended"]) < today:
+            warning = f"its end date was {dates['ended']}"
+        if not warning and dates["started"] and str(dates["started"]) > today:
+            warning = f"its start date is {dates['started']}"
         facts = _facts(dose=row.get("dose"), frequency=row.get("frequency"), status=status, reason=row.get("reason"), **dates)
-        marks = frozenset({"active"}) if is_active else frozenset()
-        yield Record(
-            f"medication{row['id']}", "medication", row["name"], facts, "", marks, row.get("notes") or "", None, "" if is_active else f"recorded as {status}"
-        )
+        marks = frozenset() if warning else frozenset({"active"})
+        yield Record(f"medication{row['id']}", "medication", row["name"], facts, "", marks, row.get("notes") or "", None, warning)
 
 
 def _dated_records(kind: str, rows: Iterable[dict], column: str) -> Iterable[Record]:
@@ -257,6 +260,8 @@ def _dated_records(kind: str, rows: Iterable[dict], column: str) -> Iterable[Rec
         shown_status = None if status in {"Upcoming", "Overdue"} else status
         facts = _facts(provider=row.get("provider"), location=row.get("location"), type=row.get("reminder_type"), status=shown_status)
         warning = "" if is_open else f"recorded as {status}"
+        if kind == "appointment" and is_open and day and day < today:
+            warning = "its date has passed and it is not marked as done"
         yield Record(f"{kind}{row['id']}", kind, row["title"], (*facts, *undated), day, frozenset(marks), row.get("notes") or "", None, warning)
 
 
@@ -422,10 +427,9 @@ def _coverage(gate: Gate, used: set[str]) -> str:
 
 
 def _source(record: Record) -> Source | None:
-    prefix, number = re.fullmatch(r"(\D+)(\d+)", record.id).groups()
-    if prefix == "average":
+    if record.id.startswith("average"):
         return None
-    return Source(TABLES[record.kind], int(number), f"{record.name}, {record.day}" if record.day else record.name)
+    return Source(TABLES[record.kind], int(record.id.lstrip("abcdefghijklmnopqrstuvwxyz")), f"{record.name}, {record.day}" if record.day else record.name)
 
 
 def _notices(question: str) -> list[str]:
@@ -447,18 +451,25 @@ def gate_for(person: dict, question: str, records: Sequence[Record]) -> Gate:
     return Gate(records, tuple(dict.fromkeys([name, *name.split()[:1]])) if name else (), question)
 
 
+def messages_for(question: str, records: Sequence[Record], history: Sequence[dict] = ()) -> list[dict]:
+    listed = "\n".join(map(describe, _listed(records)))
+    earlier = [{"role": turn["role"], "content": turn["content"]} for turn in history[-4:]]
+    return [{"role": "system", "content": RULES}, *earlier, {"role": "user", "content": f"Records:\n{listed}\n\nQuestion: {question}"}]
+
+
+def report_question(focus: str) -> str:
+    return f"Write a short report on these records. Focus: {focus}."
+
+
 def ask(person: dict, question: str, records: Sequence[Record], history: Sequence[dict] = ()) -> Answer:
     if not records:
         return Answer("\n\n".join([*_notices(question), "No health records match this yet. Add some, then ask again."]), "app")
-    listed = "\n".join(map(describe, _listed(records)))
-    earlier = [{"role": turn["role"], "content": turn["content"]} for turn in history[-4:]]
-    messages = [{"role": "system", "content": RULES}, *earlier, {"role": "user", "content": f"Records:\n{listed}\n\nQuestion: {question}"}]
     try:
-        reply, problem = ai_config.complete(messages), None
+        reply, problem = ai_config.complete(messages_for(question, records, history)), None
     except ai_config.AIUnavailable as error:
         reply, problem = None, str(error)
     return check_reply(gate_for(person, question, records), reply, problem)
 
 
 def report(person: dict, focus: str, records: Sequence[Record]) -> Answer:
-    return ask(person, f"Write a short report on these records. Focus: {focus}.", records)
+    return ask(person, report_question(focus), records)

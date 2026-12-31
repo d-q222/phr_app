@@ -352,3 +352,122 @@ def test_thousands_of_records_are_checked_quickly():
     started = time.monotonic()
     assert lines("labs", *records, reply="Marker7 assay7 was 7 u on 2026-01-01.").written_by == "model"
     assert time.monotonic() - started < 2
+
+
+def _day(days):
+    return (date.today() + timedelta(days=days)).isoformat()
+
+
+def _gate_of(*records):
+    return Gate(records, ("Alex",))
+
+
+def _labs(*rows):
+    return list(
+        ai_chat._lab_records(
+            [
+                {"id": i, "test_name": n, "result_value": v, "numeric_value": float(v), "unit": u, "flag": f, "lab_date": d}
+                for i, (n, v, u, f, d) in enumerate(rows)
+            ]
+        )
+    )
+
+
+def _readings(*rows):
+    return list(ai_chat._reading_records([{"id": i, "metric_type": n, "value": v, "unit": u, "timestamp": t} for i, (n, v, u, t) in enumerate(rows)]))
+
+
+def _medicines(*rows):
+    return list(ai_chat._medication_records([{"id": i, "status": "Active", **row} for i, row in enumerate(rows)]))
+
+
+def _visits(*rows):
+    return list(
+        ai_chat._dated_records(
+            "appointment",
+            [{"id": i, "title": n, "appointment_date": d, "status": "Scheduled", "provider": "Dr. Lee"} for i, (n, d) in enumerate(rows)],
+            "appointment_date",
+        )
+    )
+
+
+TWO_DAYS = _labs(
+    ("Vitamin D", "36", "ng/mL", "Normal", _day(-1)),
+    ("Vitamin D", "31", "ng/mL", "Normal", _day(-36)),
+    ("Potassium", "4.7", "mmol/L", "Normal", _day(-20)),
+    ("Potassium", "6.2", "mmol/L", "Critical", _day(-21)),
+)
+PRESSURES = _readings(
+    ("Blood Pressure Systolic", 184, "mmHg", f"{_day(-1)}T21:00:00"),
+    ("Blood Pressure Diastolic", 112, "mmHg", f"{_day(-1)}T21:00:00"),
+    ("Blood Pressure Systolic", 122, "mmHg", f"{_day(-1)}T08:00:00"),
+    ("Blood Pressure Diastolic", 78, "mmHg", f"{_day(-1)}T08:00:00"),
+)
+TEMPERATURES = _readings(
+    ("Temperature", 98.1, "F", f"{_day(-1)}T08:00:00"), ("Temperature", 99.2, "F", f"{_day(-15)}T08:00:00"), ("Temperature", 98.4, "F", f"{_day(-19)}T08:00:00")
+)
+THERAPY = _visits(("Physical therapy", _day(3)), ("Physical therapy", _day(30)))
+THYROID = _medicines({"name": "Levothyroxine", "dose": "50 mcg"}, {"name": "Levothyroxine", "dose": "25 mcg"})
+MISLEADING = [
+    (TWO_DAYS, f"On {_day(-1)}, Vitamin D was 36 ng/mL and Potassium was 4.7 mmol/L."),
+    (TWO_DAYS, f"Vitamin D was 36 ng/mL and Potassium was 4.7 mmol/L on {_day(-20)}."),
+    (
+        _medicines({"name": "Epinephrine", "dose": "0.3 mg"}, {"name": "Cetirizine", "frequency": "Once daily"}),
+        "You are taking Epinephrine 0.3 mg and Cetirizine once daily.",
+    ),
+    (THERAPY, f"Your next appointment is Physical therapy on {_day(30)}."),
+    (THYROID, "Your active medications are Levothyroxine 25 mcg."),
+    (TWO_DAYS, f"Your latest lab results are Vitamin D 31 ng/mL on {_day(-36)} and Potassium 4.7 mmol/L on {_day(-20)}."),
+    (TWO_DAYS, f"Your latest lab results include Potassium 6.2 mmol/L on {_day(-21)}, flagged Critical."),
+    (RECORDS, "Your active medications include Atorvastatin, stopped."),
+    (RECORDS, "Your upcoming reminders include Schedule eye exam."),
+    ([Record("condition1", "condition", "Colon cancer (family history)")], "Colon cancer is recorded as a condition."),
+    ([Record("allergy1", "allergy", "Penicillin (outgrown)")], "You are allergic to penicillin."),
+    (PRESSURES, "Your latest blood pressure is 122/78 mmHg."),
+    (_labs(("Potassium", "6.2", "mmol/L", "Critical", _day(-1)), ("Potassium", "4.1", "mmol/L", "Normal", _day(-1))), "Your latest potassium was 4.1 mmol/L."),
+    (
+        [*_labs(("Glucose", "412", "mg/dL", "Critical", _day(-1))), *_readings(("Glucose", 96, "mg/dL", f"{_day(-40)}T08:00:00"))],
+        "The most recent glucose result is 96 mg/dL.",
+    ),
+    ([*_labs(("Glucose", "412", "mg/dL", "Critical", _day(-1))), *_readings(("Glucose", 96, "mg/dL", f"{_day(-40)}T08:00:00"))], "Glucose is not flagged."),
+    (TWO_DAYS, f"Vitamin D was 36 ng/mL on {_day(-1)} and 31 ng/mL on {_day(-36)}, which is the latest."),
+    (RECORDS, "Schedule eye exam was taken on 2026-03-01."),
+    (RECORDS, "You logged Schedule eye exam on 2026-03-01."),
+    (TEMPERATURES, f"Temperature was 98.1 F on {_day(-1)}, lower than 99.2 F on {_day(-15)} and higher than 98.4 F on {_day(-19)}."),
+    (_medicines({"name": "Prednisone", "start_date": _day(-60), "end_date": _day(-50)}), "You are currently taking Prednisone."),
+    (_medicines({"name": "Warfarin", "start_date": _day(20)}), "You are taking Warfarin."),
+    ([Record("allergy1", "allergy", "No known drug allergies")], "You have one allergy."),
+    (RECORDS, "You have three active medications: Metformin and Lisinopril."),
+]
+
+
+@pytest.mark.parametrize(("records", "sentence"), MISLEADING)
+def test_sentences_that_mislead_by_their_wording_are_refused(records, sentence):
+    assert _gate_of(*records).review(sentence).kept == ()
+
+
+CORRECTED = [
+    (RECORDS, "You have three medications.", "recorded as Stopped: 1"),
+    (_labs(("Potassium", "6.2", "mmol/L", "Critical", _day(-1))), "There are no high results recorded.", "flagged it Critical: 1"),
+    (_visits(("Eye exam", _day(-60))), "Your Eye exam is scheduled with Dr. Lee.", "not marked as done"),
+    (RECORDS, "Schedule eye exam is recorded as a reminder.", "overdue since 2026-03-01"),
+]
+
+
+@pytest.mark.parametrize(("records", "sentence", "added"), CORRECTED)
+def test_what_a_sentence_leaves_out_is_added_back(records, sentence, added):
+    assert added in _gate_of(*records).review(sentence).kept[0].text
+
+
+NATURAL = [
+    (THERAPY, f"You have a Physical therapy visit on {_day(3)} with Dr. Lee."),
+    (TWO_DAYS, "Your most recent result for Potassium was 4.7 mmol/L."),
+    (RECORDS, "You have two allergies: Penicillin and Latex."),
+    (_medicines({"name": "Cetirizine", "status": "Paused"}), "Cetirizine is currently paused."),
+]
+
+
+@pytest.mark.parametrize(("records", "sentence"), NATURAL)
+def test_plain_true_sentences_are_not_lost(records, sentence):
+    review = _gate_of(*records).review(sentence)
+    assert len(review.kept) == 1, review.refused

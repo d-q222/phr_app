@@ -33,7 +33,7 @@ export function whenLocked(listener: () => void) {
   onLocked = listener;
 }
 
-export function errorFrom(status: number, body: unknown): ApiError {
+function errorFrom(status: number, body: unknown): ApiError {
   const detail = (body as { detail?: unknown } | undefined)?.detail;
   if (typeof detail === "string") return new ApiError(status, detail);
   if (Array.isArray(detail)) {

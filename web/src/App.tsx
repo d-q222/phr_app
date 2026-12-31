@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { api, send, whenLocked, type Person } from "./api/client";
 import { PAGES, RECORD_INTROS, type PageId } from "./pages";
+import { Family } from "./pages/Family";
 import { RecordPage } from "./pages/RecordPage";
 import { AppContext, colorOf, Unlock, useApp, type AppData } from "./people";
 import { goTo, hrefFor, useRoute } from "./route";
@@ -11,6 +12,24 @@ const CHECK_EVERY_MS = 60_000;
 
 type Announcement = { message: ReactNode; personId: number | null };
 
+function trackRequests() {
+  let asked = 0;
+  let answered = 0;
+  let replaced = Infinity;
+  return {
+    ask: () => ++asked,
+    isLatest: (turn: number) => turn === asked,
+    isNews: (turn: number) => turn > answered && Boolean((answered = turn)),
+    isReplacing: () => replaced < Infinity,
+    replaceFromNext: () => void (replaced = asked + 1),
+    finishReplacing: (turn: number) => {
+      if (turn < replaced) return false;
+      replaced = Infinity;
+      return true;
+    },
+  };
+}
+
 export function App() {
   const [data, setData] = useState<Pick<AppData, "people" | "recordTypes" | "ai" | "demo"> | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -20,33 +39,32 @@ export function App() {
     setAnnouncement(null);
   const [isReplaced, setIsReplaced] = useState(false);
   const [edition, setEdition] = useState(0);
-  const replaced = useRef(Infinity);
+  const [requests] = useState(trackRequests);
 
-  const asked = useRef(0);
-  const answered = useRef(0);
-  const loadPeople = useCallback((inUse: boolean, mayFail = false) => {
-    const turn = ++asked.current;
-    const isNews = () => turn > answered.current && Boolean((answered.current = turn));
-    send(api.GET("/api/people", { params: { query: { in_use: inUse } } })).then(
-      (people) => {
-        if (!isNews()) return;
-        setData((current) => current && { ...current, people });
-        if (turn < replaced.current) return;
-        replaced.current = Infinity;
-        setIsReplaced(false);
-        setEdition((current) => current + 1);
-      },
-      (failure: unknown) => {
-        const mustSay = !mayFail || replaced.current < Infinity;
-        if (mustSay && turn === asked.current) setError(messageOf(failure));
-      },
-    );
-  }, []);
+  const loadPeople = useCallback(
+    async (inUse: boolean, mayFail = false) => {
+      const turn = requests.ask();
+      let people;
+      try {
+        people = await send(api.GET("/api/people", { params: { query: { in_use: inUse } } }));
+      } catch (failure) {
+        const mustSay = !mayFail || requests.isReplacing();
+        if (mustSay && requests.isLatest(turn)) setError(messageOf(failure));
+        return;
+      }
+      if (!requests.isNews(turn)) return;
+      setData((current) => current && { ...current, people });
+      if (!requests.finishReplacing(turn)) return;
+      setIsReplaced(false);
+      setEdition((current) => current + 1);
+    },
+    [requests],
+  );
   const startAgain = useCallback(() => {
-    replaced.current = asked.current + 1;
+    requests.replaceFromNext();
     setIsReplaced(true);
     loadPeople(true);
-  }, [loadPeople]);
+  }, [requests, loadPeople]);
   const hear = useCallback(
     (news: unknown) => {
       if (news !== "replaced") return loadPeople(false);
@@ -101,7 +119,7 @@ function useOtherTabs(hear: (news: unknown) => void): (news: "people" | "replace
   useEffect(() => {
     if (typeof BroadcastChannel === "undefined") return;
     const open = (channel.current = new BroadcastChannel("people-changed"));
-    open.onmessage = (event) => hear(event.data);
+    open.addEventListener("message", (event) => hear(event.data));
     return () => open.close();
   }, [hear]);
   return useCallback((news) => channel.current?.postMessage(news), []);
@@ -242,7 +260,8 @@ function PageMenu({ target, isOpen, page }: { target?: Person; isOpen: boolean; 
         <select
           value={page}
           onChange={(event) => {
-            const chosen = PAGES.find((item) => item.id === event.target.value)!;
+            const chosen = PAGES.find((item) => item.id === event.target.value);
+            if (!chosen) return;
             goTo(chosen.aboutPerson && target ? target.id : null, chosen.id);
           }}
         >
@@ -262,18 +281,16 @@ function CurrentPage({ person, page, unknownPerson }: { person?: Person; page: s
   const known = PAGES.find((item) => item.id === page);
   if (unknownPerson || (page && !known)) return <Notice tone="problem">There is no such page. Choose a person or a page from the menu.</Notice>;
   if (known && !known.aboutPerson) {
-    const Page = known.component!;
-    return <Page />;
+    const Page = known.component;
+    return Page ? <Page /> : null;
   }
-  if (!person) {
-    const Family = PAGES.find((item) => item.id === "family")!.component!;
-    return <Family />;
-  }
+  if (!person) return <Family />;
   if (person.locked) return <Unlock person={person} />;
   if (known?.personComponent) {
     const Page = known.personComponent;
     return <Page person={person} />;
   }
-  const type = recordTypes.find((item) => item.table === page)!;
+  const type = recordTypes.find((item) => item.table === page);
+  if (!type) return null;
   return <RecordPage key={page} personId={person.id} type={type} intro={RECORD_INTROS[page as PageId] ?? ""} />;
 }

@@ -2,7 +2,7 @@
 
 The routes, parameters and shapes are generated from the code. Do not write them out here.
 
-- Running server: `/api/docs` (page) and `/api/openapi.json`.
+- Running server: `/api/openapi.json`.
 - Committed copy: `web/openapi.json`, written by `scripts/export_openapi.py`.
 - Client types: `web/src/api/schema.ts`. Regenerate both with `npm run --prefix web api:types`.
 

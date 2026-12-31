@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from datetime import date, datetime
+
 from alembic import op
 from sqlalchemy import text
 
@@ -225,7 +227,7 @@ CREATE INDEX idx_conditions_person_name ON conditions (person_id, condition_name
 
 
 def _stored(value: object) -> object:
-    return value.isoformat() if hasattr(value, "isoformat") else value
+    return value.isoformat() if isinstance(value, (date, datetime)) else value
 
 
 def upgrade() -> None:

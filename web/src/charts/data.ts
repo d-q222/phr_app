@@ -3,7 +3,7 @@ import { clockOf, dayNumber, dayOf, formatDate } from "../format";
 
 export type Records = Record<string, HealthRecord[]>;
 
-export const DATE_FIELDS: Record<string, string> = {
+const DATE_FIELDS: Record<string, string> = {
   lab_results: "lab_date",
   medications: "start_date",
   wearable_records: "timestamp",
@@ -57,9 +57,11 @@ export function trendPoints(records: Records): Point[] {
   const points: Point[] = [];
   for (const [table, rows] of Object.entries(records)) {
     const valueField = VALUE_FIELDS[table];
-    if (!valueField) continue;
+    const dateField = DATE_FIELDS[table];
+    const nameField = NAME_FIELDS[table];
+    if (!valueField || !dateField || !nameField) continue;
     for (const row of rows) {
-      const date = row[DATE_FIELDS[table]!];
+      const date = row[dateField];
       const time = timeOf(date);
       const value = numberOf(row[valueField]);
       if (time === null || value === null) continue;
@@ -67,7 +69,7 @@ export function trendPoints(records: Records): Point[] {
         date: String(date),
         time,
         value,
-        record: text(row[NAME_FIELDS[table]!]),
+        record: text(row[nameField]),
         unit: text(row.unit),
         flag: table === "lab_results" ? text(row.flag) : "",
         table,
@@ -77,7 +79,7 @@ export function trendPoints(records: Records): Point[] {
       });
     }
   }
-  return points.sort(inOrder);
+  return points.toSorted(inOrder);
 }
 
 export function missingNumbers(table: string, rows: HealthRecord[]): number {
@@ -94,16 +96,20 @@ export function undatedCount(records: Records): number {
 
 export function latestDay(records: Records): string | null {
   const days = Object.entries(records).flatMap(([table, rows]) => rows.map((row) => dayOf(row[DATE_FIELDS[table] ?? ""])));
-  return days.filter((day) => day !== null).sort().at(-1) ?? null;
+  return days.filter((day) => day !== null).toSorted().at(-1) ?? null;
 }
 
-export function bySeries(points: Point[]): Point[][] {
-  const groups = new Map<string, Point[]>();
+export type Series = [Point, ...Point[]];
+
+export function bySeries(points: Point[]): Series[] {
+  const groups = new Map<string, Series>();
   for (const point of points) {
     const key = JSON.stringify([point.record, point.unit]);
-    groups.set(key, [...(groups.get(key) ?? []), point]);
+    const group = groups.get(key);
+    if (group) group.push(point);
+    else groups.set(key, [point]);
   }
-  return [...groups.keys()].sort().map((key) => groups.get(key)!);
+  return [...groups].toSorted(([a], [b]) => (a < b ? -1 : 1)).map(([, group]) => group);
 }
 
 export type Mark = { record: string; date: string; time: number; flag: string };
@@ -111,15 +117,17 @@ export type Mark = { record: string; date: string; time: number; flag: string };
 export function flagHistory(records: Records): Mark[] {
   const marks: Mark[] = [];
   for (const [table, rows] of Object.entries(records)) {
-    if (!DATE_FIELDS[table]) continue;
+    const dateField = DATE_FIELDS[table];
+    const nameField = NAME_FIELDS[table];
+    if (!dateField || !nameField) continue;
     for (const row of rows) {
-      const date = row[DATE_FIELDS[table]];
+      const date = row[dateField];
       const time = timeOf(date);
       if (time === null) continue;
-      marks.push({ record: text(row[NAME_FIELDS[table]!]), date: String(date), time, flag: table === "lab_results" ? text(row.flag) : "" });
+      marks.push({ record: text(row[nameField]), date: String(date), time, flag: table === "lab_results" ? text(row.flag) : "" });
     }
   }
-  return marks.sort((a, b) => a.time - b.time || a.record.localeCompare(b.record));
+  return marks.toSorted((a, b) => a.time - b.time || a.record.localeCompare(b.record));
 }
 
 export type MonthCount = { month: string; type: string; count: number };
@@ -128,17 +136,17 @@ export function monthlyCounts(records: Records): MonthCount[] {
   const counts = new Map<string, MonthCount>();
   for (const [table, rows] of Object.entries(records)) {
     const field = DATE_FIELDS[table];
-    if (!field) continue;
+    const type = TABLE_LABELS[table];
+    if (!field || !type) continue;
     for (const row of rows) {
       const month = dayOf(row[field])?.slice(0, 7);
       if (!month) continue;
-      const type = TABLE_LABELS[table]!;
       const found = counts.get(`${month} ${type}`);
       if (found) found.count += 1;
       else counts.set(`${month} ${type}`, { month, type, count: 1 });
     }
   }
-  return [...counts.values()].sort((a, b) => a.month.localeCompare(b.month) || a.type.localeCompare(b.type));
+  return [...counts.values()].toSorted((a, b) => a.month.localeCompare(b.month) || a.type.localeCompare(b.type));
 }
 
 export type FirstLatest = { record: string; unit: string; first: Point; latest: Point; change: number | null; results: number };
@@ -151,11 +159,12 @@ function roundLike(value: number, readings: number[], extra = 0): number {
 }
 
 export function firstLatest(points: Point[]): FirstLatest[] {
-  const names = [...new Set(points.map((point) => point.record))].sort();
-  return names.map((record) => {
-    const group = points.filter((point) => point.record === record).sort(inOrder);
-    const first = group[0]!;
-    const latest = group.at(-1)!;
+  const names = [...new Set(points.map((point) => point.record))].toSorted();
+  return names.flatMap((record) => {
+    const group = points.filter((point) => point.record === record).toSorted(inOrder);
+    const first = group[0];
+    const latest = group.at(-1);
+    if (!first || !latest) return [];
     const comparable = new Set(group.map((point) => point.unit)).size <= 1;
     return {
       record,
@@ -196,7 +205,7 @@ export function valueRanges(points: Point[], period: Period): Range[] {
     buckets.set(start, [...(buckets.get(start) ?? []), point.value]);
   }
   return [...buckets]
-    .sort(([a], [b]) => a - b)
+    .toSorted(([a], [b]) => a - b)
     .map(([start, values]) => ({
       start,
       minimum: Math.min(...values),
@@ -209,10 +218,10 @@ export function rangePeriod(points: Point[]): Period | null {
   return PERIODS.find((period) => valueRanges(points, period).length < points.length) ?? null;
 }
 
-export function seriesWithRange(points: Point[]): Point[][] {
+export function seriesWithRange(points: Point[]): Series[] {
   return bySeries(points)
     .filter((series) => rangePeriod(series) !== null)
-    .sort((a, b) => b.length - a.length);
+    .toSorted((a, b) => b.length - a.length);
 }
 
 export type Span = { name: string; start: number; end: number; status: string; openEnded: boolean; startLabel: string; endLabel: string };
@@ -233,7 +242,7 @@ export function medicationSpans(rows: HealthRecord[], asOf: string): Span[] {
       endLabel: end !== null ? formatDate(row.end_date) : text(row.end_date) ? `End date could not be read: ${text(row.end_date)}` : "No end date recorded",
     });
   }
-  return spans.sort((a, b) => a.start - b.start || a.name.localeCompare(b.name));
+  return spans.toSorted((a, b) => a.start - b.start || a.name.localeCompare(b.name));
 }
 
 export type Severity = { date: string; time: number; severity: number; title: string; bodyPart: string; note: string };
@@ -246,7 +255,7 @@ export function severityPoints(rows: HealthRecord[]): Severity[] {
     if (time === null || severity === null || !Number.isInteger(severity) || severity < 1 || severity > 10) continue;
     points.push({ date: String(row.entry_date), time, severity, title: text(row.title), bodyPart: text(row.body_part), note: text(row.note) });
   }
-  return points.sort((a, b) => a.time - b.time);
+  return points.toSorted((a, b) => a.time - b.time);
 }
 
 export function uncharted(rows: HealthRecord[]): number {

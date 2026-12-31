@@ -34,7 +34,7 @@ def _config(connection: Connection | None = None) -> Config:
 @lru_cache(maxsize=1)
 def _revisions() -> tuple[str, frozenset[str]]:
     script = ScriptDirectory.from_config(_config())
-    return script.get_current_head(), frozenset(revision.revision for revision in script.walk_revisions())
+    return str(script.get_current_head()), frozenset(revision.revision for revision in script.walk_revisions())
 
 
 def is_current(connection: Connection) -> bool:
@@ -66,7 +66,7 @@ def _records(connection: sqlite3.Connection) -> dict[str, dict[int, dict]]:
 
 def _back_up(path: Path, head: str) -> Path:
     folder = path.parent / "backups"
-    folder.mkdir(exist_ok=True)
+    folder.mkdir(mode=0o700, exist_ok=True)
     stem = f"{path.stem}-{datetime.now():%Y%m%d-%H%M%S}-before-{head}"
     partial = folder / f"{path.stem}.partial"
     partial.unlink(missing_ok=True)
@@ -135,7 +135,7 @@ def upgrade_file(path: Path, busy_timeout_ms: int) -> Path | None:
             connection.commit()
             return backup
         except Exception as error:
-            connection.connection.driver_connection.rollback()
+            connection.connection.rollback()
             if backup and Path(f"{path}-journal").exists():
                 raise UpgradeError(
                     f"The upgrade could not finish, perhaps because the disk is full. Make room and open the app again. A full copy is in {backup}."

@@ -11,8 +11,8 @@ if ! "$PYTHON_BIN" -c 'import sys; raise SystemExit(sys.version_info < (3, 12))'
   echo 'ERROR: Python 3.12+ is required. Recreate .venv with: python3.12 -m venv .venv' >&2
   exit 1
 fi
-if ! "$PYTHON_BIN" -c 'import ruff, xdist, alembic' 2>/dev/null; then
-  echo "ERROR: missing packages. Run: $PYTHON_BIN -m pip install -r requirements.txt" >&2
+if ! "$PYTHON_BIN" -c 'import alembic, ruff, ty, vulture, xdist; import importlib.metadata as m; m.version("shellcheck-py"); m.version("actionlint-py")' 2>/dev/null; then
+  echo "ERROR: missing packages. Run: $PYTHON_BIN -m pip install -r requirements-dev.txt" >&2
   exit 1
 fi
 
@@ -26,9 +26,24 @@ check() {
   NAMES+=("$name") PIDS+=("$!")
 }
 
+all_of() {
+  local pids=() pid failed=0 command
+  for command in "$@"; do bash -c "$command" & pids+=("$!"); done
+  for pid in "${pids[@]}"; do wait "$pid" || failed=1; done
+  return "$failed"
+}
+
 lint() {
-  "$PYTHON_BIN" -m ruff check .
-  "$PYTHON_BIN" -m compileall -q -x '(^|/)(\.venv|\.git|\.claude|node_modules|\.pytest_cache|data)(/|$)' .
+  local bin; bin="$(dirname "$PYTHON_BIN")"
+  all_of \
+    "'$PYTHON_BIN' -m ruff check -q ." \
+    "'$PYTHON_BIN' -m ruff format -q --check . || { echo 'Run: ruff format .'; exit 1; }" \
+    "'$PYTHON_BIN' -m ty check -q --python '$PYTHON_BIN' --output-format concise" \
+    "'$PYTHON_BIN' -m vulture" \
+    "'$PYTHON_BIN' scripts/check_project.py" \
+    "git ls-files -z '*.sh' '*.command' | xargs -0 '$bin/shellcheck' --exclude=SC2329" \
+    "'$bin/actionlint' -shellcheck= -pyflakes=" \
+    "! command -v uv >/dev/null || ./scripts/lock.sh --check"
 }
 
 tests() { "$PYTHON_BIN" -m pytest -q --tb=short "$@"; }
@@ -45,17 +60,17 @@ postgres_tests() {
 }
 
 web() {
-  local node; node="$(ls -d "${NVM_DIR:-$HOME/.nvm}"/versions/node/v24.* 2>/dev/null | tail -1)"
+  local node; node="$(find "${NVM_DIR:-$HOME/.nvm}/versions/node" -maxdepth 1 -name 'v24.*' 2>/dev/null | sort -V | tail -1)"
   [[ -n "$node" ]] && PATH="$node/bin:$PATH"
   cd web
   [[ -d node_modules ]] || npm ci --silent
-  local pids=()
-  npx tsc --noEmit & pids+=("$!")
-  npx vite build --logLevel warn & pids+=("$!")
-  npx vitest run --silent & pids+=("$!")
-  ( cd .. && "$PYTHON_BIN" -m scripts.export_openapi --check ) & pids+=("$!")
-  local failed=0 pid; for pid in "${pids[@]}"; do wait "$pid" || failed=1; done
-  return "$failed"
+  all_of \
+    'npx tsc --noEmit' \
+    'npx oxlint --quiet --deny-warnings' \
+    'npx knip --no-progress' \
+    'npx vite build --logLevel warn' \
+    'npx vitest run --silent' \
+    "cd .. && '$PYTHON_BIN' -m scripts.export_openapi --check"
 }
 
 check lint lint

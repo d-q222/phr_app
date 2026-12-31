@@ -1,8 +1,8 @@
-import { useState, type ReactNode, type SVGProps } from "react";
+import { useCallback, useState, type ReactNode, type SVGProps } from "react";
 import { api, send, type HealthRecord, type Person, type Schemas } from "../api/client";
 import type { paths } from "../api/schema";
 import { MissingNumbers, RecordTrend, SeverityChart, Undated } from "../charts/Charts";
-import { missingNumbers, severityPoints, trendPoints, uncharted, undatedCount, type Records } from "../charts/data";
+import { missingNumbers, severityPoints, trendPoints, uncharted, undatedCount } from "../charts/data";
 import { formatDate } from "../format";
 import { Load, PageTitle, Table, useLoad, type Column } from "../ui";
 
@@ -10,8 +10,10 @@ type Part = Schemas["BodyPart"];
 type BodyRecord = Schemas["BodyRecord"];
 type PartId = paths["/api/people/{person_id}/body-map/{part}"]["get"]["parameters"]["path"]["part"];
 
+const loadParts = () => send(api.GET("/api/body-parts"));
+
 export function BodyMap({ person }: { person: Person }) {
-  const parts = useLoad(() => send(api.GET("/api/body-parts")), []);
+  const parts = useLoad(loadParts);
   const [selected, setSelected] = useState("");
   return (
     <>
@@ -143,7 +145,7 @@ const GROUPS: [string, string[]][] = [
 ];
 const FLAGGED_WORDS = { historical: "Flagged earlier", current: "Flagged in the latest result" };
 
-function chartRecords(records: BodyRecord[]): Records {
+function chartRecords(records: BodyRecord[]): Record<"lab_results" | "wearable_records" | "health_entries", HealthRecord[]> {
   const of = (table: string) => records.filter((record) => record.source_table === table);
   return {
     lab_results: of("lab_results").map((r) => ({ id: r.record_id, test_name: r.name, lab_date: r.date, numeric_value: r.numeric_value, unit: r.unit, flag: r.flag })),
@@ -153,10 +155,11 @@ function chartRecords(records: BodyRecord[]): Records {
 }
 
 function Area({ personId, part }: { personId: number; part: Part }) {
-  const area = useLoad(
+  const load = useCallback(
     () => send(api.GET("/api/people/{person_id}/body-map/{part}", { params: { path: { person_id: personId, part: part.id as PartId } } })),
     [personId, part.id],
   );
+  const area = useLoad(load);
   return (
     <>
       <h2>{part.name}</h2>
@@ -164,11 +167,11 @@ function Area({ personId, part }: { personId: number; part: Part }) {
       <Load from={area} what={`Records for ${part.name}`}>
         {({ status, reason, latest_date, records }) => {
           const charts = chartRecords(records);
-          const entries = charts.health_entries!;
+          const entries = charts.health_entries;
           const severity = severityPoints(entries);
           const offScale = uncharted(entries);
-          const known = GROUPS.flatMap(([, tables]) => tables);
-          const other = [...new Set(records.map((r) => r.source_table).filter((table) => !known.includes(table)))];
+          const known = new Set(GROUPS.flatMap(([, tables]) => tables));
+          const other = [...new Set(records.map((r) => r.source_table).filter((table) => !known.has(table)))];
           return (
             <>
               <section>
@@ -196,11 +199,12 @@ function Area({ personId, part }: { personId: number; part: Part }) {
                 const found = records.filter((r) => tables.includes(r.source_table));
                 if (!found.length) return null;
                 const isAnyFlagged = found.some((r) => r.flagged);
-                const rows = found.map((r) => ({
-                  ...r,
-                  id: `${r.source_table}-${r.record_id}`,
-                  flagged: isAnyFlagged ? (r.flagged ? FLAGGED_WORDS[r.flagged] : "Not flagged") : null,
-                }));
+                const rows = found.map((r) =>
+                  Object.assign({}, r, {
+                    id: `${r.source_table}-${r.record_id}`,
+                    flagged: isAnyFlagged ? (r.flagged ? FLAGGED_WORDS[r.flagged] : "Not flagged") : null,
+                  }),
+                );
                 const used = COLUMNS.filter(({ name }) => rows.some((row) => (row as HealthRecord)[name]));
                 return (
                   <section key={title}>
@@ -211,8 +215,8 @@ function Area({ personId, part }: { personId: number; part: Part }) {
               })}
               <section>
                 <RecordTrend points={trendPoints(charts)} label="Trend record" />
-                <MissingNumbers table="lab_results" count={missingNumbers("lab_results", charts.lab_results!)} />
-                <Undated count={undatedCount({ lab_results: charts.lab_results!, wearable_records: charts.wearable_records! })} />
+                <MissingNumbers table="lab_results" count={missingNumbers("lab_results", charts.lab_results)} />
+                <Undated count={undatedCount({ lab_results: charts.lab_results, wearable_records: charts.wearable_records })} />
               </section>
               {(severity.length > 0 || offScale > 0) && (
                 <section>

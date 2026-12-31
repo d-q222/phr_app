@@ -23,8 +23,9 @@ def main() -> None:
     with socket.create_server(("127.0.0.1", 0)) as listener:
         address = f"http://127.0.0.1:{listener.getsockname()[1]}{OPEN_PATH}?token={token}"
         server = uvicorn.Server(uvicorn.Config(app, log_level="warning", access_log=False))
+        print("Family Health Record is open in your browser. Press Ctrl+C here to close it.", flush=True)
         if os.getenv("PHR_OPEN_BROWSER", "1") == "0" or not webbrowser.open(address):
-            pass
+            print(f"Open this address once: {address}", flush=True)
         server.run(sockets=[listener])
 
 

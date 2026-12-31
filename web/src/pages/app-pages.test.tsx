@@ -144,7 +144,7 @@ test("chat sends its last three exchanges and blocks a second send while waiting
     await userEvent.type(box, `q${turn}{Control>}{Enter}{/Control}`);
     await waitFor(() => expect(box).toHaveValue(""));
   }
-  expect((posts(sent, "chat")[4]?.body as { history: unknown[] }).history).toHaveLength(6);
+  expect((posts(sent, "chat")[4]?.body as { history: unknown[] } | undefined)?.history).toHaveLength(6);
   let release = () => {};
   hold = new Promise((resolve) => (release = resolve));
   await userEvent.type(box, "q6{Control>}{Enter}{/Control}{Control>}{Enter}{/Control}");

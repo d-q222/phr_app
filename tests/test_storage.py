@@ -7,6 +7,7 @@ import sqlite3
 import subprocess
 import sys
 import time
+from contextlib import closing
 from pathlib import Path
 
 import pytest
@@ -49,7 +50,7 @@ MESSY = {
 
 
 def write_old_file(path: Path, tables: dict, skip: tuple[str, ...] = ()) -> Path:
-    with sqlite3.connect(path) as connection:
+    with closing(sqlite3.connect(path)) as connection, connection:
         connection.executescript(OLD_SCHEMA)
         for table, rows in tables.items():
             for row in rows:
@@ -68,13 +69,13 @@ def as_kept(path: Path, table: str) -> list[dict]:
 
 
 def schema_of(path: Path) -> dict:
-    with sqlite3.connect(path) as connection:
+    with closing(sqlite3.connect(path)) as connection, connection:
         rows = connection.execute("SELECT name, sql FROM sqlite_master WHERE sql IS NOT NULL AND name NOT LIKE 'sqlite_%'").fetchall()
     return {name: re.sub(r"\s+", " ", sql).replace("( ", "(").replace(" )", ")").strip() for name, sql in rows}
 
 
 def content_of(path: Path) -> dict:
-    with sqlite3.connect(path) as connection:
+    with closing(sqlite3.connect(path)) as connection, connection:
         return {table: connection.execute(f"SELECT * FROM {table} ORDER BY id").fetchall() for table in db.TABLES}
 
 
@@ -134,7 +135,7 @@ def test_a_file_from_before_conditions_existed_is_upgraded(tmp_path):
 
 def test_a_deleted_records_id_is_not_reused_after_the_upgrade(tmp_path):
     path = write_old_file(tmp_path / "phr.db", MESSY)
-    with sqlite3.connect(path) as connection:
+    with closing(sqlite3.connect(path)) as connection, connection:
         connection.execute("DELETE FROM medications WHERE id = 7")
     db.init_db(path)
     assert services.create_item("medications", 1, {"name": "New"}, db_path=path) == 8
@@ -210,13 +211,13 @@ def test_a_file_left_in_wal_mode_by_a_crash_keeps_its_last_save(tmp_path):
     assert path.with_name("phr.db-wal").exists()
     db.init_db(path)
     assert db.get_record("people", 1, db_path=path)["notes"] == "saved just before the crash"
-    with sqlite3.connect(path) as connection:
+    with closing(sqlite3.connect(path)) as connection, connection:
         assert connection.execute("PRAGMA integrity_check").fetchone() == ("ok",)
 
 
 def test_a_file_in_use_elsewhere_is_left_alone(tmp_path):
     path = write_old_file(tmp_path / "phr.db", MESSY)
-    with sqlite3.connect(path) as other:
+    with closing(sqlite3.connect(path)) as other, other:
         other.execute("UPDATE people SET notes = 'typing' WHERE id = 1")
         with pytest.raises(db.DatabaseBusyError):
             db.init_db(path)
@@ -245,7 +246,7 @@ def test_two_starts_at_once_upgrade_once_and_lose_nothing(tmp_path):
     starts = [subprocess.Popen([*command, f"New {number}"], cwd=ROOT) for number in range(3)]
     assert [process.wait(timeout=60) for process in starts] == [0, 0, 0]
     (backup,) = (tmp_path / "backups").iterdir()
-    with sqlite3.connect(backup) as connection:
+    with closing(sqlite3.connect(backup)) as connection, connection:
         assert "alembic_version" not in upgrade._tables(connection)
     names = {person["name"] for person in db.list_people(db_path=path)}
     assert len(names) == 2_003
@@ -262,7 +263,7 @@ ODD = {
 def test_no_odd_value_or_object_blocks_the_upgrade(tmp_path):
     tables = {table: [MESSY[table][0] | odd] for table, odd in ODD.items()}
     path = write_old_file(tmp_path / "phr.db", tables)
-    with sqlite3.connect(path) as connection:
+    with closing(sqlite3.connect(path)) as connection, connection:
         connection.execute("ALTER TABLE people ADD COLUMN nickname TEXT")
         connection.execute("UPDATE people SET nickname = 'Annie'")
         connection.execute("CREATE TABLE my_notes (note TEXT)")
@@ -274,7 +275,7 @@ def test_no_odd_value_or_object_blocks_the_upgrade(tmp_path):
         assert {key: record[key] for key in odd} == odd
     assert json.loads(imports_exports.export_json_backup(path))["tables"]["lab_results"][0]["flag"] == "H"
     assert db.get_record("people", 1, db_path=path)["nickname"] == "Annie"
-    with sqlite3.connect(path) as connection:
+    with closing(sqlite3.connect(path)) as connection, connection:
         assert connection.execute("SELECT * FROM my_notes").fetchall() == [("keep me",)]
         assert connection.execute("SELECT * FROM names").fetchall() == [("Ana",)]
 
@@ -292,7 +293,7 @@ def test_a_failed_attempt_leaves_no_pile_of_backups(tmp_path, monkeypatch):
 def test_starting_does_not_wait_for_another_windows_write(tmp_path):
     path = tmp_path / "phr.db"
     db.init_db(path)
-    with sqlite3.connect(path) as other:
+    with closing(sqlite3.connect(path)) as other, other:
         other.execute("INSERT INTO people (name, created_at, updated_at) VALUES ('A', '2025-01-01T00:00:00', '2025-01-01T00:00:00')")
         db.init_db(path)
 
@@ -300,7 +301,7 @@ def test_starting_does_not_wait_for_another_windows_write(tmp_path):
 @pytest.mark.sqlite_only
 def test_a_blank_date_written_by_an_older_window_still_reads(tmp_path):
     path, _person, lab = _lab(tmp_path)
-    with sqlite3.connect(path) as connection:
+    with closing(sqlite3.connect(path)) as connection, connection:
         connection.execute("UPDATE lab_results SET lab_date = '', created_at = 'x'")
     assert db.get_record("lab_results", lab, db_path=path)["lab_date"] == ""
     assert len(db.export_all_tables(db_path=path)["lab_results"]) == 1
@@ -308,7 +309,7 @@ def test_a_blank_date_written_by_an_older_window_still_reads(tmp_path):
 
 def test_a_file_from_a_newer_app_is_refused(tmp_path):
     db.init_db(tmp_path / "phr.db")
-    with sqlite3.connect(tmp_path / "phr.db") as connection:
+    with closing(sqlite3.connect(tmp_path / "phr.db")) as connection, connection:
         connection.execute("UPDATE alembic_version SET version_num = '9999'")
     with pytest.raises(upgrade.UpgradeError, match="newer version"):
         db.init_db(tmp_path / "phr.db")
@@ -451,7 +452,7 @@ def test_an_odd_password_flag_never_unlocks_a_restored_profile(tmp_path, flag):
 
 def test_text_saved_as_latin_1_is_kept_and_blocks_nothing(tmp_path):
     path = write_old_file(tmp_path / "phr.db", MESSY)
-    with sqlite3.connect(path) as connection:
+    with closing(sqlite3.connect(path)) as connection, connection:
         connection.execute("UPDATE people SET notes = CAST(x'4a6f73e9' AS TEXT) WHERE id = 1")
     connection.close()
     db.init_db(path)
@@ -484,3 +485,13 @@ def test_the_backup_stays_while_the_file_still_needs_repair(tmp_path, monkeypatc
     with pytest.raises(upgrade.UpgradeError, match="A full copy is in"):
         upgrade.upgrade_file(path, 1_000)
     assert len(list((tmp_path / "backups").glob("*.db"))) == 1
+
+
+@pytest.mark.sqlite_only
+def test_health_files_are_private_to_this_user(tmp_path):
+    path = tmp_path / "new" / "phr.db"
+    db.init_db(path)
+    assert (path.stat().st_mode & 0o777, path.parent.stat().st_mode & 0o777) == (0o600, 0o700)
+    path.chmod(0o644)
+    db.init_db(path)
+    assert path.stat().st_mode & 0o777 == 0o600

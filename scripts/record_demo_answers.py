@@ -25,20 +25,17 @@ def main() -> None:
     chosen = parser.parse_args()
     ai_config.AI_MODEL = chosen.model or ai_config.AI_MODEL
     database = demo.create_demo_database()
-    replies: list[str] = []
-    ask_model = ai_config.complete
-    ai_config.complete = lambda messages: replies.append(ask_model(messages)) or replies[-1]
     recorded = json.loads(chosen.output.read_text()) if chosen.output.exists() else {}
     for person_id in chosen.person or (1, 2):
-        person = services.get_person(person_id, db_path=database)
+        person = services.get_person(person_id, db_path=database) or {}
         records = ai_chat.records_of(person_id, database)
-        for question in (*ai_chat.EXAMPLE_QUESTIONS, "report"):
+        for name in (*ai_chat.EXAMPLE_QUESTIONS, "report"):
             started = time.monotonic()
-            answer = ai_chat.report(person, "General overview", records) if question == "report" else ai_chat.ask(person, question, records)
-            if answer.problem:
-                raise SystemExit(answer.problem)
-            recorded.setdefault(str(person_id), {})[question] = _as_first_written(replies[-1])
-            print(f"{time.monotonic() - started:5.1f}s  {answer.written_by:5}  {answer.left_out} left out  {person_id} {question}", flush=True)
+            question = ai_chat.report_question("General overview") if name == "report" else name
+            reply = ai_config.complete(ai_chat.messages_for(question, records))
+            answer = ai_chat.check_reply(ai_chat.gate_for(person, question, records), reply)
+            recorded.setdefault(str(person_id), {})[name] = _as_first_written(reply)
+            print(f"{time.monotonic() - started:5.1f}s  {answer.written_by:5}  {answer.left_out} left out  {person_id} {name}", flush=True)
     chosen.output.write_text(json.dumps(recorded, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
 

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { api, send, type HealthRecord, type Person, type Schemas } from "../api/client";
 import { FLAG_CAPTION, FlagStrip, MedicationTimeline, MissingNumbers, MonthlyCounts, RangeBands, SeverityChart, Sparkline, TrendChart, Undated } from "../charts/Charts";
 import {
@@ -20,6 +20,7 @@ import {
   undatedCount,
   valueRanges,
   type Point,
+  type Series,
 } from "../charts/data";
 import { formatDate, isFlagged, today } from "../format";
 import { useApp } from "../people";
@@ -38,8 +39,10 @@ const COLUMNS: Record<string, Column[]> = {
 
 export function Conditions({ person }: { person: Person }) {
   const { recordTypes } = useApp();
-  const conditions = useLoad(() => send(api.GET("/api/people/{person_id}/condition-records", { params: { path: { person_id: person.id } } })), [person.id]);
-  const type = recordTypes.find((item) => item.table === "conditions")!;
+  const load = useCallback(() => send(api.GET("/api/people/{person_id}/condition-records", { params: { path: { person_id: person.id } } })), [person.id]);
+  const conditions = useLoad(load);
+  const type = recordTypes.find((item) => item.table === "conditions");
+  if (!type) return null;
   return (
     <>
       <PageTitle title={type.title}>Conditions someone has told this family member about, and the records commonly kept for them.</PageTitle>
@@ -150,7 +153,7 @@ function Count({ label, value }: { label: string; value: string | number }) {
 }
 
 function Trends({ points, medications }: { points: Point[]; medications: HealthRecord[] }) {
-  const names = [...new Set(points.map((point) => point.record))].sort();
+  const names = [...new Set(points.map((point) => point.record))].toSorted();
   const [chosen, setChosen] = useState(names.slice(0, 1));
   const shown = points.filter((point) => chosen.includes(point.record));
   const spans = medicationSpans(medications, today());
@@ -173,7 +176,7 @@ function Trends({ points, medications }: { points: Point[]; medications: HealthR
       ) : (
         <>
           {bySeries(shown).map((series) => (
-            <TrendChart key={`${series[0]!.record} ${series[0]!.unit}`} points={series} domain={domain} />
+            <TrendChart key={`${series[0].record} ${series[0].unit}`} points={series} domain={domain} />
           ))}
           <MedicationTimeline spans={spans} domain={domain} />
           {undatedStarts > 0 && <p className="quiet">{`Not on the timeline: ${undatedStarts} medication ${undatedStarts === 1 ? "record" : "records"} with no readable start date.`}</p>}
@@ -187,9 +190,10 @@ function Trends({ points, medications }: { points: Point[]; medications: HealthR
 
 const signed = (change: number | null) => (change === null ? "Not compared" : change > 0 ? `+${change}` : String(change));
 
+const shownValue = (point: Point, mixed: boolean) => (mixed ? `${point.value} ${point.unit || "(no unit)"}` : point.value);
+
 function Changes({ points }: { points: Point[] }) {
   const summaries = firstLatest(points);
-  const value = (point: Point, mixed: boolean) => (mixed ? `${point.value} ${point.unit || "(no unit)"}` : point.value);
   return (
     <section>
       <h2>First and latest</h2>
@@ -208,9 +212,9 @@ function Changes({ points }: { points: Point[] }) {
           id: item.record,
           record: item.record,
           unit: item.unit,
-          first: value(item.first, item.change === null),
+          first: shownValue(item.first, item.change === null),
           firstFlag: item.first.flag || "Not flagged",
-          latest: value(item.latest, item.change === null),
+          latest: shownValue(item.latest, item.change === null),
           latestFlag: item.latest.flag || "Not flagged",
           change: signed(item.change),
           results: item.results,
@@ -221,25 +225,28 @@ function Changes({ points }: { points: Point[] }) {
   );
 }
 
+const seriesName = ([{ record, unit }]: Series) => `${record} (${unit || "no unit recorded"})`;
+
 function Variability({ points }: { points: Point[] }) {
   const dense = seriesWithRange(points);
   const [chosen, setChosen] = useState("");
-  if (!dense.length) return null;
-  const key = (series: Point[]) => `${series[0]!.record} (${series[0]!.unit || "no unit recorded"})`;
-  const series = dense.find((item) => key(item) === chosen) ?? dense[0]!;
-  const period = rangePeriod(series)!;
+  const series = dense.find((item) => seriesName(item) === chosen) ?? dense[0];
+  if (!series) return null;
+  const period = rangePeriod(series);
+  if (!period) return null;
+  const [{ record, unit }] = series;
   return (
     <section>
       <h2>Variability</h2>
       <label className="chart-select">
         Spread of
-        <select value={key(series)} onChange={(event) => setChosen(event.target.value)}>
+        <select value={seriesName(series)} onChange={(event) => setChosen(event.target.value)}>
           {dense.map((item) => (
-            <option key={key(item)}>{key(item)}</option>
+            <option key={seriesName(item)}>{seriesName(item)}</option>
           ))}
         </select>
       </label>
-      <RangeBands ranges={valueRanges(series, period)} period={period} record={series[0]!.record} unit={series[0]!.unit} />
+      <RangeBands ranges={valueRanges(series, period)} period={period} record={record} unit={unit} />
       <p className="quiet">{`The shaded band runs from each ${period}'s lowest to highest reading. The line is that ${period}'s mean.`}</p>
     </section>
   );
@@ -254,7 +261,7 @@ function Others({ conditions }: { conditions: Condition[] }) {
       <h2>Other tracked conditions</h2>
       <div className="sparklines">
         {lines.map((line) => (
-          <Sparkline key={`${line.name} ${line.series[0]!.unit}`} title={line.name} points={line.series} domain={domain} />
+          <Sparkline key={`${line.name} ${line.series[0].unit}`} title={line.name} points={line.series} domain={domain} />
         ))}
       </div>
       <p className="quiet">One commonly followed measurement per condition, each on its own scale. A condition appears here only when its records include that measurement.</p>
@@ -267,17 +274,16 @@ function Linked({ records }: { records: Condition["records"] }) {
     <section>
       <h2>Linked records</h2>
       <p className="quiet">Record types commonly tracked for this condition, grouped by type. Listing a record here does not mean it was recorded for this condition.</p>
-      {Object.entries(records)
-        .filter(([table, rows]) => COLUMNS[table] && rows.length > 0)
-        .map(([table, rows]) => (
+      {Object.entries(records).flatMap(([table, rows]) => {
+        const columns = COLUMNS[table];
+        if (!columns || rows.length === 0) return [];
+        return [
           <div key={table}>
             <h3>{TABLE_LABELS[table]}</h3>
-            <Table
-              columns={COLUMNS[table]!}
-              rows={table === "lab_results" ? rows.map((row) => ({ ...row, result_value: row.result_value || row.numeric_value! })) : rows}
-            />
-          </div>
-        ))}
+            <Table columns={columns} rows={table === "lab_results" ? rows.map((row) => ({ ...row, result_value: row.result_value || (row.numeric_value ?? null) })) : rows} />
+          </div>,
+        ];
+      })}
     </section>
   );
 }

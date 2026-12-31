@@ -1,5 +1,5 @@
 import { useState, type SyntheticEvent } from "react";
-import Markdown from "react-markdown";
+import Markdown, { type Components } from "react-markdown";
 import { Notice } from "./ui";
 
 function keepBrackets(this: { data: () => object }) {
@@ -7,10 +7,12 @@ function keepBrackets(this: { data: () => object }) {
   (data.micromarkExtensions ??= []).push({ disable: { null: ["definition", "labelEnd"] } });
 }
 
+const COMPONENTS: Components = { a: ({ children }) => <>{children}</>, img: ({ alt }) => <>{alt}</> };
+
 export function Report({ children }: { children: string }) {
   return (
     <div className="report">
-      <Markdown remarkPlugins={[keepBrackets]} components={{ a: ({ children }) => <>{children}</>, img: ({ alt }) => <>{alt}</> }}>{children}</Markdown>
+      <Markdown remarkPlugins={[keepBrackets]} components={COMPONENTS}>{children}</Markdown>
     </div>
   );
 }
@@ -26,24 +28,25 @@ export function useDateRange() {
   return { from, to, setFrom, setTo, isBackwards, ready: !isBackwards && !isPartial, start: from.value || null, end: to.value || null };
 }
 
-export function DateRange({ range }: { range: ReturnType<typeof useDateRange> }) {
-  const input = (label: string, day: Day, set: (day: Day) => void) => {
-    const read = (event: SyntheticEvent<HTMLInputElement>) => {
-      const { value, validity } = event.currentTarget;
-      set({ value, partial: validity.badInput });
-    };
-    return (
-      <label>
-        {label}
-        <input type="date" value={day.value} onChange={read} onKeyUp={read} onBlur={read} />
-      </label>
-    );
+function DayInput({ label, day, set }: { label: string; day: Day; set: (day: Day) => void }) {
+  const read = (event: SyntheticEvent<HTMLInputElement>) => {
+    const { value, validity } = event.currentTarget;
+    set({ value, partial: validity.badInput });
   };
+  return (
+    <label>
+      {label}
+      <input type="date" value={day.value} onChange={read} onKeyUp={read} onBlur={read} />
+    </label>
+  );
+}
+
+export function DateRange({ range }: { range: ReturnType<typeof useDateRange> }) {
   return (
     <>
       <div className="toolbar">
-        {input("Start date", range.from, range.setFrom)}
-        {input("End date", range.to, range.setTo)}
+        <DayInput label="Start date" day={range.from} set={range.setFrom} />
+        <DayInput label="End date" day={range.to} set={range.setTo} />
       </div>
       {range.isBackwards && <Notice tone="problem">The end date is before the start date.</Notice>}
     </>

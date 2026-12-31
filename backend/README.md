@@ -23,7 +23,7 @@ Run it from the repository root:
 .venv/bin/uvicorn backend.asgi:app --reload
 ```
 
-The API docs are at <http://127.0.0.1:8000/api/docs>. This opens `data/phr.db`; set `PHR_DB_PATH` for
+The API's description is at <http://127.0.0.1:8000/api/openapi.json>. This opens `data/phr.db`; set `PHR_DB_PATH` for
 another file, or `PHR_DEMO=1` for the fictional family.
 
 Test it:

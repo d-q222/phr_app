@@ -116,11 +116,6 @@ def latest_labs(person_id: int, db_path: Path | str | None = None) -> list[dict]
     return [*latest_by_test.values(), *undated]
 
 
-def abnormal_labs(person_id: int, db_path: Path | str | None = None) -> list[dict]:
-    db_path = db.DB_PATH if db_path is None else db_path
-    return [lab for lab in latest_labs(person_id, db_path=db_path) if is_source_flagged(lab.get("flag"))]
-
-
 def recent_health_entries(person_id: int, limit: int = 5, db_path: Path | str | None = None) -> list[dict]:
     db_path = db.DB_PATH if db_path is None else db_path
     return list_items("health_entries", person_id, order_by="entry_date", descending=True, limit=limit, db_path=db_path)
@@ -268,18 +263,6 @@ def filter_labs(
     if flag:
         filters["flag"] = flag
     return list_items("lab_results", person_id, filters, "lab_date", True, db_path=db_path)
-
-
-def medication_filters(person_id: int, status: str | None = None, db_path: Path | str | None = None) -> list[dict]:
-    db_path = db.DB_PATH if db_path is None else db_path
-    filters = {"status": status} if status else {}
-    return list_items("medications", person_id, filters, "name", False, db_path=db_path)
-
-
-def reminder_filters(person_id: int, status: str | None = None, db_path: Path | str | None = None) -> list[dict]:
-    db_path = db.DB_PATH if db_path is None else db_path
-    filters = {"status": status} if status else {}
-    return list_items("reminders", person_id, filters, "due_date", False, db_path=db_path)
 
 
 def _condition_lines(person_id: int, db_path: Path | str | None = None) -> list[str]:

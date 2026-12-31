@@ -207,14 +207,6 @@ def import_fhir_bundle(payload_text: str, clear_existing: bool = False, db_path:
     return fhir.import_bundle(payload_text, clear_existing=clear_existing, db_path=db_path)
 
 
-def provider_summary_markdown(person_id: int, **kwargs) -> str:
-    return services.generate_provider_summary(person_id, **kwargs)
-
-
-def emergency_snapshot_markdown(person_id: int, **kwargs) -> str:
-    return services.generate_emergency_snapshot(person_id, **kwargs)
-
-
 def sample_labs_csv() -> str:
     return "test_name,result_value,numeric_value,unit,reference_low,reference_high,flag,lab_date,notes\nHemoglobin A1c,5.6,5.6,%,4.0,5.6,Normal,2026-04-28,\n"
 

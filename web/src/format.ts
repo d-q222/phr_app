@@ -42,9 +42,19 @@ export function dayNumber(day: string): number {
 }
 
 const UNFLAGGED = new Set([
-  ...["", "normal", "n", "unknown", "negative", "not detected", "within range", "within normal range"],
-  ...["active", "completed", "final", "preliminary", "pending", "corrected"],
+  "", "normal", "n", "unknown", "negative", "not detected", "within range", "within normal range",
+  "active", "completed", "final", "preliminary", "pending", "corrected",
 ]);
+
+export function keyed<T>(items: T[], textOf: (item: T) => string): [string, T][] {
+  const seen = new Map<string, number>();
+  return items.map((item) => {
+    const text = textOf(item);
+    const position = seen.get(text) ?? 0;
+    seen.set(text, position + 1);
+    return [`${position} ${text}`, item];
+  });
+}
 
 export function isFlagged(flag: Value | undefined): boolean {
   return !UNFLAGGED.has(String(flag ?? "").trim().toLowerCase());

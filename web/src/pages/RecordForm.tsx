@@ -105,9 +105,9 @@ export function RecordForm({ personId, type, record, onDone, onClose }: Props) {
     return attempt(() => send(api.PATCH(itemPath, { params: { path: target }, body })), "Changes saved.");
   }
 
-  function remove() {
-    const target = { ...path, record_id: Number(record!.id) };
-    return attempt(() => send(api.DELETE(itemPath, { params: { path: target } })), `${titleOf(type, record!)} deleted.`, "deleted");
+  function remove(saved: HealthRecord) {
+    const target = { ...path, record_id: Number(saved.id) };
+    return attempt(() => send(api.DELETE(itemPath, { params: { path: target } })), `${titleOf(type, saved)} deleted.`, "deleted");
   }
 
   const general = problems.filter((problem) => problem.field === null);
@@ -140,10 +140,10 @@ export function RecordForm({ personId, type, record, onDone, onClose }: Props) {
             </button>
           )}
         </div>
-        {confirming && (
+        {record && confirming && (
           <Notice tone="problem">
             <p>Delete this {type.singular}? It cannot be undone.</p>
-            <button type="button" className="danger" disabled={busy} onClick={remove}>
+            <button type="button" className="danger" disabled={busy} onClick={() => remove(record)}>
               Yes, delete it
             </button>{" "}
             <button type="button" onClick={() => setConfirming(false)}>

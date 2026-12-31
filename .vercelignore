@@ -9,6 +9,7 @@
 !/models.py
 !/ai_chat.py
 !/ai_config.py
+!/ai_notices.py
 !/ai_safety.py
 !/body_map_config.py
 !/body_map_services.py

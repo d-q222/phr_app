@@ -1,0 +1,53 @@
+from __future__ import annotations
+
+import json
+import sys
+import urllib.error
+import urllib.request
+
+DEMO = "https://phr-demo-alpha.vercel.app"
+FAMILY = ["Alex Rivera", "Maya Rivera"]
+NEEDED_HEADERS = {"content-security-policy", "x-content-type-options", "referrer-policy", "strict-transport-security", "x-frame-options"}
+
+
+def call(path: str, body: dict | None = None) -> tuple[int, bytes, set[str]]:
+    data = json.dumps(body).encode() if body is not None else None
+    request = urllib.request.Request(f"{DEMO}{path}", data, {"Content-Type": "application/json", "Origin": DEMO})
+    try:
+        with urllib.request.urlopen(request, timeout=30) as reply:
+            return reply.status, reply.read(), {name.lower() for name in reply.headers}
+    except urllib.error.HTTPError as error:
+        return error.code, error.read(), {name.lower() for name in error.headers}
+
+
+def problems() -> list[str]:
+    found = []
+    status, page, headers = call("/")
+    if status != 200 or b'id="root"' not in page:
+        found.append(f"the page does not open: {status}")
+    if missing := NEEDED_HEADERS - headers:
+        found.append(f"the page is missing {', '.join(sorted(missing))}")
+    status, people, _ = call("/api/people")
+    if status != 200 or [person["name"] for person in json.loads(people)] != FAMILY:
+        return [*found, f"the fictional family is not shown: {status}"]
+    status, health, _ = call("/api/health")
+    if status != 200 or not json.loads(health).get("demo"):
+        found.append("it does not say it is a demo")
+    status, _, _ = call("/api/people", {"name": "Someone"})
+    if status < 400:
+        found.append(f"it let a visitor add a person: {status}")
+    person = json.loads(people)[0]["id"]
+    status, answer, _ = call(f"/api/people/{person}/chat", {"question": "What medications am I currently taking?", "history": []})
+    if status != 200 or "Lisinopril" not in json.loads(answer).get("text", ""):
+        found.append(f"a question is not answered from the records: {status}")
+    return found
+
+
+def main() -> int:
+    found = problems()
+    print("\n".join(found) if found else f"{DEMO} works")
+    return bool(found)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

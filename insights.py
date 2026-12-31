@@ -78,11 +78,9 @@ def _average_metric(context: dict, metric_type: str) -> float | None:
 
 
 def _weight_change(context: dict) -> float | None:
-    weights = [row for row in context.get("wearables", []) if row.get("metric_type") == "Weight" and _safe_float(row.get("value")) is not None]
-    if len(weights) < 2:
-        return None
-    weights = sorted(weights, key=lambda row: row.get("timestamp") or "")
-    return round(_safe_float(weights[-1].get("value")) - _safe_float(weights[0].get("value")), 2)
+    rows = sorted((row for row in context.get("wearables", []) if row.get("metric_type") == "Weight"), key=lambda row: row.get("timestamp") or "")
+    weights = [weight for row in rows if (weight := _safe_float(row.get("value"))) is not None]
+    return round(weights[-1] - weights[0], 2) if len(weights) > 1 else None
 
 
 def _safe_float(value: object) -> float | None:
