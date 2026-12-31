@@ -17,7 +17,8 @@ def call(path: str, body: dict | None = None) -> tuple[int, bytes, set[str]]:
         with urllib.request.urlopen(request, timeout=30) as reply:
             return reply.status, reply.read(), {name.lower() for name in reply.headers}
     except urllib.error.HTTPError as error:
-        return error.code, error.read(), {name.lower() for name in error.headers}
+        with error:
+            return error.code, error.read(), {name.lower() for name in error.headers}
 
 
 def problems() -> list[str]:

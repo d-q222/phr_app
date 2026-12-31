@@ -53,6 +53,8 @@ def _ask_ollama(path: str, body: dict | None, seconds: float) -> dict:
             raise AIUnavailable("The local model sent too much.")
         answer = json.loads(raw)
     except (OSError, http.client.HTTPException) as error:
+        if isinstance(error, urllib.error.HTTPError):
+            error.close()
         raise AIUnavailable("The local model did not answer. Check that Ollama is running.") from error
     except (ValueError, RecursionError) as error:
         raise AIUnavailable("The local model sent something unreadable.") from error

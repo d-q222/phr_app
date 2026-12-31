@@ -24,7 +24,7 @@ ones. Deliberate attacks kept finding false sentences made only of harmless word
 |---|---|
 | Reviewed words, then a search for unsafe claims | Two rounds of attacks found 29 kinds of false or misleading sentence |
 | The model picks record ids and the app writes every sentence | Safe, but the answers read like a table, which the owner did not want |
-| A closed grammar over sentences the model writes | 111 of the 114 sentences in the demo recording are kept. A third attack found 12 more kinds, all refused now |
+| A closed grammar over sentences the model writes | 124 of the 126 sentences in the demo recording are kept. A third attack found 12 more kinds, all refused now |
 
 ## Consequences
 

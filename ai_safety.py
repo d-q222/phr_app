@@ -101,6 +101,8 @@ COMPARISONS = {
     "fell to": "fell",
     "decreased to": "fell",
     "dropped to": "fell",
+    "up to": "rose",
+    "down to": "fell",
     "compared with": "beside",
     "compared to": "beside",
     "then": "later",
