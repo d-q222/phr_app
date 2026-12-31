@@ -12,6 +12,7 @@ import {
   rangePeriod,
   seriesWithRange,
   severityPoints,
+  testsOf,
   trendPoints,
   uncharted,
   undatedCount,
@@ -102,4 +103,18 @@ test("the headline series matches its name regardless of case and punctuation", 
   const records = { lab_results: [lab(1, "2026-01-01", 1, { test_name: " ldl  cholesterol " }), lab(2, "2026-01-01", 2)] };
   expect(headlinePoints({ headline_table: "lab_results", headline_record: "LDL-Cholesterol", records }).map((point) => point.value)).toEqual([1]);
   expect(headlinePoints({ records })).toEqual([]);
+});
+
+test("two pressures written for one day are never mixed into one", () => {
+  const row = (id: number, side: string, value: number, timestamp: string) => ({ id, metric_type: `Blood Pressure ${side}`, value, unit: "mmHg", timestamp });
+  const rows = [
+    row(6, "Diastolic", 84, "2026-12-29"),
+    row(5, "Systolic", 131, "2026-12-29"),
+    row(4, "Diastolic", 76, "2026-12-28"),
+    row(3, "Systolic", 118, "2026-12-28"),
+    row(2, "Diastolic", 95, "2026-12-28"),
+    row(1, "Systolic", 150, "2026-12-28"),
+  ];
+  const shown = Object.fromEntries(testsOf([], rows).map((item) => [item.name, item.readings.map((reading) => reading.text).toSorted()]));
+  expect(shown).toEqual({ "Blood pressure": ["131/84"], "Blood Pressure Systolic": ["118", "150"], "Blood Pressure Diastolic": ["76", "95"] });
 });

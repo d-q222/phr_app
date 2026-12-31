@@ -1,23 +1,25 @@
 # Handoff
 
-The app is finished as a local, free prototype and the demo is live. Next is a brighter interface. Updated 2026-12-30.
+The app is finished as a local, free prototype, with an interface built around the next visit. The demo is live. Updated 2026-12-30.
 
 ## Done
 - React client, FastAPI, SQLite, profile locks, typed schema with safe upgrades (PRs 27 to 31).
 - The AI runs in Ollama on this computer. `ai_safety.py` shows a sentence only when the records prove it, and the app
   writes the answer itself when nothing can be shown (ADR-0005, PR 32).
+- Home is a folder for the next visit: what to take, what to ask, print it. Results shows one test at a time with a date
+  slider. `docs/design/README.md` says how it looks and why, and how a folder is kept without a new table.
 - `start.command` opens the app in a browser. There is no Mac app, online provider or key.
 - Every mistake met so far is a check in `scripts/verify.sh` or CI. `docs/current_system.md` §11 lists them.
 
 ## Next
-- Choose a direction from `docs/design/README.md` and build it in the order given there. A, the folder, is recommended.
+- Let two or three people use it for a real visit and watch where they stop. Nothing else is planned.
 
 ## Know before you start
 - `./scripts/verify.sh` runs everything side by side, one line per check. `./scripts/verify.sh --lint` takes two seconds.
 - Write no comments or docstrings: the build fails on them.
 - After an API change: `npm run --prefix web api:types`. After a package change: `./scripts/lock.sh`.
 - Do not run `./scripts/check_start.sh` and the web tests at once. Both use `web/node_modules`.
-- `npm run --prefix web walkthrough` uses the real app in Chrome on a temporary database, in about 15 seconds, and saves a
+- `npm run --prefix web walkthrough` uses the real app in Chrome on a temporary database, in about 20 seconds, and saves a
   picture of every page. An interface change that renames a button or heading must update its steps in `web/walkthrough.mjs`.
 - Routes take `OpenPerson`. A new route without it fails a test unless it is listed there.
 - `RECORD_TYPES` in `backend/records.py` drives every record page. A new field needs no new page code.

@@ -59,7 +59,7 @@ export function fakeApi(answers: Record<string, Answer>): Sent[] {
       const key = `${request.method} ${pathname}`;
       if (!(key in all)) throw new Error(`No answer for ${key}`);
       const answer = all[key];
-      const value = typeof answer === "function" ? (answer as (sent: Sent) => unknown)(call) : answer;
+      const value = await (typeof answer === "function" ? (answer as (sent: Sent) => unknown)(call) : answer);
       if (value instanceof Response) return value.clone();
       return value === undefined ? new Response(null, { status: 204 }) : Response.json(value);
     }),

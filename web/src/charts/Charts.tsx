@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { HealthRecord } from "../api/client";
+import { FlagShape, KNOWN_FLAGS } from "../flags";
 import { formatDate, keyed } from "../format";
 import { Table, type Column } from "../ui";
 import {
@@ -22,34 +23,11 @@ import "./charts.css";
 export const FLAG_CAPTION =
   "Color and shape show the flag the source recorded, not an assessment by this app. Records with no flag are drawn hollow.";
 
-const UNKNOWN_FLAG: [color: string, shape: string] = ["#5f6f68", "cross"];
-const FLAGS: Record<string, [color: string, shape: string]> = {
-  Normal: ["#12805f", "circle"],
-  High: ["#c47a00", "up"],
-  Low: ["#c47a00", "down"],
-  Abnormal: ["#c47a00", "square"],
-  Critical: ["#c0261a", "diamond"],
-  Unknown: UNKNOWN_FLAG,
-};
 const NOT_FLAGGED = "Not flagged";
 
-function FlagShape({ flag, x, y }: { flag: string; x: number; y: number }) {
-  if (!flag) return <circle cx={x} cy={y} r={4} className="hollow" />;
-  const [color, shape] = FLAGS[flag] ?? UNKNOWN_FLAG;
-  const paths: Record<string, string> = {
-    up: `M${x} ${y - 7}L${x + 7} ${y + 5}H${x - 7}Z`,
-    down: `M${x} ${y + 7}L${x + 7} ${y - 5}H${x - 7}Z`,
-    square: `M${x - 5} ${y - 5}h10v10h-10Z`,
-    diamond: `M${x} ${y - 7}L${x + 7} ${y}L${x} ${y + 7}L${x - 7} ${y}Z`,
-    cross: `M${x - 2} ${y - 6}h4v4h4v4h-4v4h-4v-4h-4v-4h4Z`,
-  };
-  const d = paths[shape];
-  return d ? <path d={d} fill={color} className="mark" data-shape={shape} /> : <circle cx={x} cy={y} r={6} fill={color} className="mark" data-shape={shape} />;
-}
-
 function Legend({ flags }: { flags: string[] }) {
-  const present = Object.keys(FLAGS).filter((flag) => flags.includes(flag));
-  const others = [...new Set(flags.filter((flag) => flag && !(flag in FLAGS)))];
+  const present = KNOWN_FLAGS.filter((flag) => flags.includes(flag));
+  const others = [...new Set(flags.filter((flag) => flag && !KNOWN_FLAGS.includes(flag)))];
   if (!present.length && !others.length) return null;
   return (
     <ul className="chart-legend" aria-label="Source flags">
@@ -65,7 +43,7 @@ function Legend({ flags }: { flags: string[] }) {
   );
 }
 
-function useWidth() {
+export function useWidth() {
   const ref = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(600);
   useLayoutEffect(() => {
@@ -109,18 +87,18 @@ function Figure({ caption, label, height, columns, rows, children, legend }: Fig
   );
 }
 
-const DAY = 86_400_000;
+export const DAY = 86_400_000;
 
-function timeScale(domain: [number, number], left: number, right: number) {
+export function timeScale(domain: [number, number], left: number, right: number) {
   const [from, to] = domain[0] === domain[1] ? [domain[0] - DAY, domain[1] + DAY] : domain;
   return (time: number) => left + ((time - from) / (to - from)) * (right - left);
 }
 
 const dayLabel = (time: number) => formatDate(new Date(time).toISOString().slice(0, 10));
 
-function DateAxis({ domain, left, right, y, label = dayLabel }: { domain: [number, number]; left: number; right: number; y: number; label?: (time: number) => string }) {
+export function DateAxis({ domain, left, right, y, label = dayLabel }: { domain: [number, number]; left: number; right: number; y: number; label?: (time: number) => string }) {
   const [from, to] = domain;
-  const count = from === to ? 1 : Math.max(2, Math.min(6, Math.floor((right - left) / 120) + 1));
+  const count = from === to ? 1 : Math.max(2, Math.min(6, Math.floor((right - left) / 150) + 1));
   const x = timeScale(domain, left, right);
   const ticks = Array.from({ length: count }, (_, index) => (count === 1 ? from : from + ((to - from) * index) / (count - 1)));
   return (
@@ -140,7 +118,7 @@ function DateAxis({ domain, left, right, y, label = dayLabel }: { domain: [numbe
   );
 }
 
-function ticksFor(values: number[]): number[] {
+export function ticksFor(values: number[]): number[] {
   let low = values.reduce((a, b) => Math.min(a, b));
   let high = values.reduce((a, b) => Math.max(a, b));
   if (low === high) {
@@ -156,15 +134,15 @@ function ticksFor(values: number[]): number[] {
   return Array.from({ length: last - first + 1 }, (_, index) => Number(((first + index) * step).toPrecision(12)));
 }
 
-function valueScale(ticks: number[], top: number, bottom: number) {
+export function valueScale(ticks: number[], top: number, bottom: number) {
   const low = Math.min(...ticks);
   const high = Math.max(...ticks);
   return (value: number) => bottom - ((value - low) / (high - low)) * (bottom - top);
 }
 
-const leftFor = (ticks: number[]) => Math.max(...ticks.map((tick) => String(tick).length)) * 8 + 14;
+export const leftFor = (ticks: number[]) => Math.max(...ticks.map((tick) => String(tick).length)) * 8 + 14;
 
-function ValueAxis({ ticks, left, right, y }: { ticks: number[]; left: number; right: number; y: (value: number) => number }) {
+export function ValueAxis({ ticks, left, right, y }: { ticks: number[]; left: number; right: number; y: (value: number) => number }) {
   return (
     <g className="axis">
       {ticks.map((tick) => (
@@ -182,7 +160,7 @@ function ValueAxis({ ticks, left, right, y }: { ticks: number[]; left: number; r
 const unitWords = (unit: string) => unit || "no unit recorded";
 const rangeText = ({ low, high }: Point) => (low === null && high === null ? null : low === null ? `up to ${high}` : high === null ? `from ${low}` : `${low} to ${high}`);
 
-const pointKey = (point: Point) => `${point.table}-${point.id}-${point.date}-${point.value}`;
+export const pointKey = (point: Point) => `${point.table}-${point.id}-${point.date}-${point.value}`;
 
 export function TrendChart({ points, domain }: { points: Point[]; domain?: [number, number] }) {
   const first = points[0];

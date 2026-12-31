@@ -25,10 +25,10 @@ function halfTyped(label: string) {
 test("pages about nobody lead back to the person who was open", async () => {
   fakeApi({ "GET /api/people": [ALEX, MAYA], "GET /api/people/2/records/medications": [] });
   openApp("#/2/medications");
-  await userEvent.click(await screen.findByRole("link", { name: "Profiles" }));
-  expect(await screen.findByText("For Maya Rivera")).toBeInTheDocument();
-  await userEvent.click(screen.getByRole("link", { name: "Medications" }));
-  expect(globalThis.location.hash).toBe("#/2/medications");
+  await userEvent.click(await screen.findByRole("link", { name: "Manage profiles" }));
+  expect(await screen.findByRole("navigation", { name: "Pages for Maya Rivera" })).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("link", { name: "All records" }));
+  expect(globalThis.location.hash).toBe("#/2/all");
 });
 
 test("a dialog about someone closes when their profile locks", async () => {
@@ -265,7 +265,7 @@ test("a late result says whose it is, and goes when that person locks", async ()
 
 test("the first address names a person, so a lock cannot swap in somebody else", async () => {
   let people = [ALEX, MAYA];
-  fakeApi({ "GET /api/people": () => people, "GET /api/people/1/dashboard": refusal(423, "This profile is locked") });
+  fakeApi({ "GET /api/people": () => people, "GET /api/people/1/home": refusal(423, "This profile is locked") });
   openApp("");
   await waitFor(() => expect(globalThis.location.hash).toBe("#/1/dashboard"));
   people = [MAYA, { id: 1, name: "Protected profile", has_password: true, locked: true, relationship: null }] as typeof people;

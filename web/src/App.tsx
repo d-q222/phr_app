@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { api, send, whenLocked, type Person } from "./api/client";
-import { PAGES, RECORD_INTROS, type PageId } from "./pages";
+import { EmergencyCard } from "./EmergencyCard";
+import { Icon } from "./icons";
+import { MAIN_PAGES, PAGES } from "./pages";
 import { Family } from "./pages/Family";
 import { RecordPage } from "./pages/RecordPage";
 import { AppContext, colorOf, Unlock, useApp, type AppData } from "./people";
-import { goTo, hrefFor, useRoute } from "./route";
+import { hrefFor, useRoute } from "./route";
 import { messageOf, Notice, placeOf } from "./ui";
 
 const LOCK_AFTER_MS = 15 * 60_000;
@@ -169,41 +171,52 @@ function Shell({ announcement }: { announcement: Announcement | null }) {
   if (person && person.id !== lastOpen) setLastOpen(person.id);
   const personPage = isAboutPerson && person ? route.page || "dashboard" : "dashboard";
 
+  const page = isAboutPerson ? personPage : route.page;
+  const target = person ?? people.find((item) => item.id === lastOpen) ?? people[0];
+
   return (
     <div className={person ? `app ${colorOf(people, person.id)}` : "app"}>
       <a className="skip" href="#content" onClick={(event) => (event.preventDefault(), document.getElementById("content")?.focus())}>
         Skip to the records
       </a>
-      <header className="top">
-        <p className="app-name">Family Health Record</p>
-        {demo && <p className="demo">Demo with a fictional family. Nothing can be saved.</p>}
-      </header>
-      <nav className="people" aria-label="Family members">
-        {people.map((item) => (
-          <a key={item.id} className={`tab ${colorOf(people, item.id)}`} href={hrefFor(item.id, item === person ? personPage : route.personId === null ? "dashboard" : personPage)} aria-current={item === person ? "true" : undefined}>
-            {nameOf(item)}
+      <header className="side">
+        <div>
+          <p className="app-name">Family Health Record</p>
+          {demo && <p className="demo">A demo with a fictional family. Nothing can be saved.</p>}
+        </div>
+        <nav className="people" aria-label="Family members">
+          {people.map((item) => (
+            <a
+              key={item.id}
+              className={`tab ${colorOf(people, item.id)}`}
+              href={hrefFor(item.id, route.personId === null && item !== person ? "dashboard" : personPage)}
+              aria-current={item === person ? "true" : undefined}
+            >
+              {nameOf(item)}
+            </a>
+          ))}
+          <a className="tab tab-plain" href={hrefFor(null, "family")} aria-current={route.page === "family" ? "true" : undefined}>
+            Manage profiles
           </a>
-        ))}
-        <a className="tab tab-plain" href={hrefFor(null, "family")} aria-current={route.page === "family" ? "true" : undefined}>
-          Manage profiles
-        </a>
-      </nav>
-      <div className="folder">
-        <PageMenu target={person ?? people.find((item) => item.id === lastOpen) ?? people[0]} isOpen={Boolean(person)} page={isAboutPerson ? personPage : route.page} />
-        <main id="content" tabIndex={-1}>
+        </nav>
+        {target && <PageMenu target={target} isOpen={Boolean(person)} page={page} />}
+        {person && !person.locked && <EmergencyCard key={person.id} person={person} />}
+      </header>
+      <div className="stage">
+        <main id="content" tabIndex={-1} data-page={page}>
           {announcement && (
-            <div className="announcement">
+            <div className="announcement no-print">
               {about && <p>For {about.name}</p>}
               {announcement.message}
               <button onClick={() => announce(null)}>Close this message</button>
             </div>
           )}
-          <CurrentPage key={person?.id ?? "none"} person={person} page={isAboutPerson ? personPage : route.page} unknownPerson={route.personId !== null && !person} />
+          <CurrentPage key={person?.id ?? "none"} person={person} page={page} unknownPerson={route.personId !== null && !person} />
         </main>
+        <footer>
+          <p>This app keeps records. It does not diagnose, and it is not for emergencies. If something feels urgent, call your local emergency number.</p>
+        </footer>
       </div>
-      <footer>
-        This app keeps records. It does not diagnose, and it is not for emergencies. If something feels urgent, call your local emergency number.
-      </footer>
     </div>
   );
 }
@@ -230,49 +243,18 @@ function useKeepFocus() {
 
 const nameOf = (person: Person) => (person.locked ? `Locked profile ${person.id}` : person.name);
 
-function PageMenu({ target, isOpen, page }: { target?: Person; isOpen: boolean; page: string }) {
-  const choices = PAGES.filter((item) => !item.aboutPerson || target);
-  const groups = [...new Set(choices.map((item) => item.group))];
-  const href = (item: (typeof PAGES)[number]) => hrefFor(item.aboutPerson && target ? target.id : null, item.id);
+function PageMenu({ target, isOpen, page }: { target: Person; isOpen: boolean; page: string }) {
+  const isMain = MAIN_PAGES.some((item) => item.id === page);
+  const current = (id: string) => (id === page ? "page" : isOpen && !isMain && id === "all" ? "true" : undefined);
   return (
-    <>
-      <nav className="pages" aria-label="Pages">
-        {target && !isOpen && <p className="quiet">For {nameOf(target)}</p>}
-        {groups.map((group) => (
-          <div key={group}>
-            <h2>{group}</h2>
-            <ul>
-              {choices
-                .filter((item) => item.group === group)
-                .map((item) => (
-                  <li key={item.id}>
-                    <a href={href(item)} aria-current={item.id === page ? "page" : undefined}>
-                      {item.title}
-                    </a>
-                  </li>
-                ))}
-            </ul>
-          </div>
-        ))}
-      </nav>
-      <label className="page-picker">
-        Page{target && !isOpen && ` for ${nameOf(target)}`}
-        <select
-          value={page}
-          onChange={(event) => {
-            const chosen = PAGES.find((item) => item.id === event.target.value);
-            if (!chosen) return;
-            goTo(chosen.aboutPerson && target ? target.id : null, chosen.id);
-          }}
-        >
-          {choices.map((item) => (
-            <option key={item.id} value={item.id}>
-              {item.title}
-            </option>
-          ))}
-        </select>
-      </label>
-    </>
+    <nav className="pages" aria-label={isOpen ? "Pages" : `Pages for ${nameOf(target)}`}>
+      {MAIN_PAGES.map((item) => (
+        <a key={item.id} href={hrefFor(target.id, item.id)} aria-current={current(item.id)}>
+          <Icon name={item.icon} />
+          {item.title}
+        </a>
+      ))}
+    </nav>
   );
 }
 
@@ -286,11 +268,19 @@ function CurrentPage({ person, page, unknownPerson }: { person?: Person; page: s
   }
   if (!person) return <Family />;
   if (person.locked) return <Unlock person={person} />;
-  if (known?.personComponent) {
-    const Page = known.personComponent;
-    return <Page person={person} />;
-  }
+  if (!known) return null;
+  const isMain = MAIN_PAGES.some((item) => item.id === known.id);
   const type = recordTypes.find((item) => item.table === page);
-  if (!type) return null;
-  return <RecordPage key={page} personId={person.id} type={type} intro={RECORD_INTROS[page as PageId] ?? ""} />;
+  const Page = known.personComponent;
+  return (
+    <>
+      {!isMain && (
+        <a className="back" href={hrefFor(person.id, "all")}>
+          <Icon name="back" />
+          All records
+        </a>
+      )}
+      {Page ? <Page person={person} /> : type && <RecordPage key={page} personId={person.id} type={type} intro={known.intro} />}
+    </>
+  );
 }

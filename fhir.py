@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import re
 from collections.abc import Sequence
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
 
 import db
@@ -329,7 +329,7 @@ def _medication_statement_resource(medication: dict, version: str) -> dict:
     resource = {
         "resourceType": "MedicationStatement",
         "id": _id("medication", medication),
-        "status": _medication_status_to_fhir(medication.get("status"), version),
+        "status": _medication_status_to_fhir(medication, version),
         "subject": _patient_ref(int(medication["person_id"])),
         "effectivePeriod": _period(medication.get("start_date"), medication.get("end_date")),
         "dosage": [{"text": " ".join(part for part in [medication.get("dose"), medication.get("frequency")] if part)}],
@@ -337,6 +337,8 @@ def _medication_statement_resource(medication: dict, version: str) -> dict:
         "extension": extensions,
     }
     if version == "R5":
+        if medication.get("status"):
+            resource["adherence"] = _adherence(medication["status"])
         resource["medication"] = {"concept": _codeable_text(medication.get("name"))}
         if medication.get("reason"):
             resource["reason"] = [{"concept": _codeable_text(medication["reason"])}]
@@ -472,7 +474,7 @@ def _gender_to_fhir(value: str | None) -> str | None:
     normalized = value.strip().lower()
     if normalized in {"male", "female", "other", "unknown"}:
         return normalized
-    return "unknown"
+    return {"f": "female", "m": "male"}.get(normalized, "unknown")
 
 
 def _gender_from_fhir(value: str | None) -> str | None:
@@ -490,8 +492,44 @@ def _severity_to_fhir(value: str | None) -> str | None:
     return None
 
 
-def _medication_status_to_fhir(value: str | None, version: str) -> str:
-    normalized = (value or "Active").strip().lower()
+_ADHERENCE = {"Active": "taking", "Paused": "on-hold", "Completed": "stopped", "Stopped": "stopped", "Unknown": "unknown"}
+_STATUS_OF_ADHERENCE = {
+    "taking": "Active",
+    "taking-as-directed": "Active",
+    "taking-not-as-directed": "Active",
+    "on-hold": "Paused",
+    "on-hold-as-directed": "Paused",
+    "stopped": "Stopped",
+    "stopped-as-directed": "Stopped",
+    "stopped-not-as-directed": "Stopped",
+    "not-taking": "Stopped",
+    "unknown": "Unknown",
+}
+
+
+def _adherence(status: str) -> dict:
+    written = status if status in _ADHERENCE else "Unknown"
+    return {"code": _codeable_text(written, _coding("http://hl7.org/fhir/CodeSystem/medication-statement-adherence", _ADHERENCE[written]))}
+
+
+def _status_from_adherence(resource: dict, effective_period: dict) -> str | None:
+    if resource.get("status") != "recorded":
+        return None
+    concept = (resource.get("adherence") or {}).get("code") or {}
+    if concept.get("text") in _ADHERENCE:
+        return concept["text"]
+    codes = [coding.get("code") for coding in concept.get("coding") or []]
+    status = next((_STATUS_OF_ADHERENCE[code] for code in codes if code in _STATUS_OF_ADHERENCE), None)
+    return "Completed" if status == "Active" and _has_ended(effective_period) else status
+
+
+def _has_ended(effective_period: dict | None) -> bool:
+    end = str((effective_period or {}).get("end") or "")[:10]
+    return bool(end) and end < date.today().isoformat()[: len(end)]
+
+
+def _medication_status_to_fhir(medication: dict, version: str) -> str:
+    normalized = (medication.get("status") or ("Active" if services.is_active(medication) else "Completed")).strip().lower()
     if version == "R5":
         return "recorded"
     return {
@@ -515,7 +553,7 @@ def _medication_status_from_fhir(value: str | None, effective_period: dict | Non
         "recorded": "Active",
         "draft": "Unknown",
     }.get(normalized, "Unknown")
-    if normalized == "recorded" and effective_period and effective_period.get("end"):
+    if normalized == "recorded" and _has_ended(effective_period):
         return "Completed"
     return mapped
 
@@ -770,7 +808,7 @@ def _medication_from_resource(resource: dict) -> dict:
         "frequency": frequency,
         "start_date": effective.get("start"),
         "end_date": effective.get("end"),
-        "status": _medication_status_from_fhir(resource.get("status"), effective),
+        "status": _status_from_adherence(resource, effective) or _medication_status_from_fhir(resource.get("status"), effective),
         "reason": reason,
         "notes": _append_note(_notes_text(resource.get("note")), _discarded_code(medication)),
     }

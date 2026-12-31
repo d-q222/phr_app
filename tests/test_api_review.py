@@ -79,7 +79,7 @@ def test_a_compact_date_shows_in_its_own_month(home):
     client.post(url(alice, "wearable_records"), json=VALID["wearable_records"] | {"timestamp": "2026-04-30T09:00:00", "value": 4321})
     summary = client.get(f"/api/people/{alice}/provider-summary?start=2026-04-01&end=2026-04-30").text
     assert "Potassium" in summary and "Sodium" in summary and "4321" in summary
-    for page in ("dashboard", "emergency-snapshot"):
+    for page in ("home", "emergency-snapshot"):
         assert client.get(f"/api/people/{alice}/{page}").status_code == 200, page
 
 
@@ -190,8 +190,8 @@ def test_odd_flags_and_due_dates_are_not_reported_as_nothing(home):
     client, alice, bob, db_path = home
     services.create_item("lab_results", alice, {"test_name": "Sodium", "lab_date": "2026-01-01", "flag": "HH"}, db_path=db_path)
     services.create_item("reminders", alice, {"title": "Call", "reminder_type": "Lab", "due_date": "soon"}, db_path=db_path)
-    assert [row["title"] for row in client.get(f"/api/people/{alice}/dashboard").json()["undated_reminders"]] == ["Call"]
-    assert client.get(f"/api/people/{bob}/dashboard").json()["undated_reminders"] == []
+    assert [row["title"] for row in client.get(f"/api/people/{alice}/home").json()["to_do"] if row["when"] == "undated"] == ["Call"]
+    assert client.get(f"/api/people/{bob}/home").json()["to_do"] == []
     assert "Sodium" in client.get(f"/api/people/{alice}/emergency-snapshot").text
 
 

@@ -9,6 +9,7 @@ from pydantic import BaseModel, BeforeValidator
 import models
 import services
 import validation
+import visit_services
 from backend.access import DbPath, OpenPerson
 
 
@@ -265,6 +266,8 @@ def edit_record(table: Table, record_id: RecordId, body: Record, person: OpenPer
     if data.get("result_value", existing.get("result_value")) != existing.get("result_value") and "numeric_value" not in data:
         data["numeric_value"] = validation.number_after_edit(data["result_value"], existing.get("numeric_value"))
     services.update_item(table, person_id=person["id"], record_id=record_id, data=data, db_path=db_path)
+    if table == "appointments" and "appointment_date" in data:
+        visit_services.move_folder(person["id"], existing["appointment_date"], data["appointment_date"], db_path)
     return _own_record(table, record_id, person, db_path)
 
 

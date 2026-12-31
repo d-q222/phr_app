@@ -18,7 +18,9 @@ import insights
 import security
 import services
 import validation
+import visit_services
 from backend.transfer import IMPORT_FAILURES
+from models import MEDICATION_STATUSES
 
 ANSWERED_FAILURES = (*IMPORT_FAILURES, db.RecordRejected, db.DatabaseBusyError)
 
@@ -456,14 +458,14 @@ def test_failed_owner_transfer_stays_out_of_other_profile_surfaces(tmp_path):
 
     assert db.get_record("health_entries", record_id, db_path=db_path) == protected
     alice_surfaces = [
-        json.dumps(services.dashboard_data(alice, db_path=db_path)),
+        json.dumps(visit_services.home(alice, db_path)),
         services.generate_provider_summary(alice, db_path=db_path),
         services.generate_emergency_snapshot(alice, db_path=db_path),
         imports_exports.export_json_backup(db_path=db_path, person_id=alice),
         str(ai_chat.records_of(alice, db_path)),
     ]
     bob_surfaces = [
-        json.dumps(services.dashboard_data(bob, db_path=db_path)),
+        json.dumps(visit_services.home(bob, db_path)),
         services.generate_provider_summary(bob, db_path=db_path),
         services.generate_emergency_snapshot(bob, db_path=db_path),
         imports_exports.export_json_backup(db_path=db_path, person_id=bob),
@@ -693,6 +695,23 @@ def test_fhir_r4_and_r5_export_and_import_round_trip(tmp_path):
     assert services.list_items("appointments", int(imported_person["id"]), db_path=target_db_path)[0]["title"] == "Primary care follow-up"
     assert services.list_items("reminders", int(imported_person["id"]), db_path=target_db_path)[0]["title"] == "Repeat LDL"
     assert services.list_items("wearable_records", int(imported_person["id"]), db_path=target_db_path)[0]["metric_type"] == "Steps"
+
+
+@pytest.mark.parametrize("version", ["R4", "R5"])
+def test_fhir_keeps_every_medication_status_and_sex(tmp_path, version):
+    source, target = tmp_path / "source.db", tmp_path / "target.db"
+    for path in (source, target):
+        db.init_db(path)
+    person_id = services.create_person({"name": "Fictional Person", "sex": "F"}, db_path=source)
+    for status in MEDICATION_STATUSES:
+        services.create_item("medications", person_id, {"name": f"Med {status}", "status": status}, db_path=source)
+
+    fhir.import_bundle(fhir.export_bundle(version, db_path=source), db_path=target)
+
+    [person] = services.list_people(db_path=target)
+    kept = services.list_items("medications", int(person["id"]), db_path=target)
+    assert person["sex"] == "Female"
+    assert {row["name"]: row["status"] for row in kept} == {f"Med {status}": status for status in MEDICATION_STATUSES}
 
 
 def test_fhir_import_skips_bad_patient_references_and_missing_required_fields(tmp_path):
@@ -1360,9 +1379,10 @@ def test_conditions_are_isolated_between_profiles(tmp_path):
     assert alice_names == ["Diabetes"]
     assert bob_names == ["Hypertension"]
 
-    alice_dashboard = services.dashboard_data(alice, db_path=db_path)
-    assert [row["condition_name"] for row in alice_dashboard["conditions"]] == ["Diabetes"]
-    assert "Hypertension" not in json.dumps(alice_dashboard)
+    alice_snapshot = services.generate_emergency_snapshot(alice, db_path=db_path)
+    assert "Diabetes" in alice_snapshot
+    assert "Hypertension" not in alice_snapshot
+    assert "Hypertension" not in json.dumps(visit_services.home(alice, db_path))
 
 
 def test_selected_json_backup_excludes_other_profiles_conditions(tmp_path):
@@ -1766,3 +1786,29 @@ def test_two_threads_importing_get_a_retryable_failure_not_a_traceback(tmp_path)
         assert str(database) not in str(exc)
     with db.write_transaction(database), pytest.raises(RuntimeError, match="already open"), db.write_transaction(database):
         pass
+
+
+@pytest.mark.parametrize(
+    ("more", "status", "active"),
+    [
+        ({"status": "entered-in-error"}, "Unknown", False),
+        ({"status": "recorded", "effectivePeriod": {"end": "2020-01-15"}}, "Completed", False),
+        ({"status": "recorded", "effectivePeriod": {"end": "2999-01-15"}}, "Active", True),
+        ({"status": "recorded"}, "Active", True),
+    ],
+)
+def test_fhir_adherence_never_revives_an_ended_or_withdrawn_medicine(more, status, active):
+    adherence = {"code": {"coding": [{"code": "taking"}]}}
+    found = fhir._medication_from_resource(
+        {"resourceType": "MedicationStatement", "medication": {"concept": {"text": "Warfarin"}}, "adherence": adherence, **more}
+    )
+    assert (found["status"], services.is_active(found)) == (status, active)
+
+
+@pytest.mark.parametrize("version", ["R4", "R5"])
+@pytest.mark.parametrize(("end_date", "active"), [("2020-01-15", False), ("2999-01-15", True), (None, True)])
+def test_fhir_keeps_what_a_blank_status_means(version, end_date, active):
+    medicine = {"id": 1, "person_id": 1, "name": "Prednisone", "status": None, "start_date": "2020-01-01", "end_date": end_date}
+    resource = fhir._medication_statement_resource(medicine, version)
+    assert "adherence" not in resource
+    assert services.is_active(fhir._medication_from_resource(resource)) is active is services.is_active(medicine)

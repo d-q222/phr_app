@@ -3,6 +3,33 @@ import type { Value } from "./api/client";
 const DAY = /^(\d{4})-(\d{2})-(\d{2})(?=$|[T ])/;
 const CLOCK = /^(\d{1,2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?\s*(?:([ap])\.?m\b\.?)?/i;
 const PLAIN_TIME = /^(\d{2}:\d{2})(?::\d{2}(?:\.\d+)?)?\s*(?:Z|[+-]\d{2}:?\d{2})?$/;
+const inWords = (value: string, options: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat("en-US", { timeZone: "UTC", ...options }).format(dayNumber(value));
+
+export function dayInWords(value: Value | undefined): string {
+  const day = dayOf(value);
+  if (!day) return String(value ?? "");
+  return inWords(day, { month: "long", day: "numeric", ...(day.slice(0, 4) !== today().slice(0, 4) && { year: "numeric" }) });
+}
+
+export function weekdayOf(day: string): string {
+  return inWords(day, { weekday: "long" });
+}
+
+export function daysFromNow(count: number): string {
+  if (count === 0) return "today";
+  if (count === 1) return "tomorrow";
+  return count > 0 ? `in ${count} days` : count === -1 ? "yesterday" : `${-count} days ago`;
+}
+
+export function whenIs(day: string, daysAway: number): string {
+  if (daysAway === 0 || daysAway === 1) return daysFromNow(daysAway);
+  return daysAway > 0 && daysAway < 7 ? `on ${weekdayOf(day)}` : `on ${dayInWords(day)}`;
+}
+
+export const grouped = (value: string) => (/^\d{4,}$/.test(value) ? Number(value).toLocaleString("en-US") : value);
+
+export const countOf = (count: number, one: string, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
+
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
 export function today(): string {

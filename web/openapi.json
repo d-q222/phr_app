@@ -769,47 +769,6 @@
         }
       }
     },
-    "/api/people/{person_id}/dashboard": {
-      "get": {
-        "summary": "Dashboard",
-        "operationId": "dashboard_api_people__person_id__dashboard_get",
-        "parameters": [
-          {
-            "name": "person_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "integer",
-              "maximum": 2147483647,
-              "minimum": 1,
-              "title": "Person Id"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Dashboard"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/api/people/{person_id}/provider-summary": {
       "get": {
         "summary": "Provider Summary",
@@ -1566,6 +1525,239 @@
           }
         }
       }
+    },
+    "/api/people/{person_id}/home": {
+      "get": {
+        "summary": "Home",
+        "operationId": "home_api_people__person_id__home_get",
+        "parameters": [
+          {
+            "name": "person_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "maximum": 2147483647,
+              "minimum": 1,
+              "title": "Person Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Home"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/people/{person_id}/visits/{visit_id}": {
+      "get": {
+        "summary": "Visit Folder",
+        "operationId": "visit_folder_api_people__person_id__visits__visit_id__get",
+        "parameters": [
+          {
+            "name": "visit_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "maximum": 2147483647,
+              "minimum": 1,
+              "title": "Visit Id"
+            }
+          },
+          {
+            "name": "person_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "maximum": 2147483647,
+              "minimum": 1,
+              "title": "Person Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Folder"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/people/{person_id}/visits/{visit_id}/sheets/{sheet}": {
+      "put": {
+        "summary": "Pack Sheet",
+        "operationId": "pack_sheet_api_people__person_id__visits__visit_id__sheets__sheet__put",
+        "parameters": [
+          {
+            "name": "sheet",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "enum": [
+                "medicines",
+                "results",
+                "readings",
+                "notes",
+                "visits"
+              ],
+              "type": "string",
+              "title": "Sheet"
+            }
+          },
+          {
+            "name": "visit_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "maximum": 2147483647,
+              "minimum": 1,
+              "title": "Visit Id"
+            }
+          },
+          {
+            "name": "person_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "maximum": 2147483647,
+              "minimum": 1,
+              "title": "Person Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Packed"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Folder"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/people/{person_id}/visits/{visit_id}/questions": {
+      "post": {
+        "summary": "Add Question",
+        "operationId": "add_question_api_people__person_id__visits__visit_id__questions_post",
+        "parameters": [
+          {
+            "name": "visit_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "maximum": 2147483647,
+              "minimum": 1,
+              "title": "Visit Id"
+            }
+          },
+          {
+            "name": "person_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "maximum": 2147483647,
+              "minimum": 1,
+              "title": "Person Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewQuestion"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Folder"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -1870,6 +2062,73 @@
         ],
         "title": "BodyRecord"
       },
+      "Change": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "unit": {
+            "type": "string",
+            "title": "Unit"
+          },
+          "first": {
+            "type": "string",
+            "title": "First"
+          },
+          "first_date": {
+            "type": "string",
+            "title": "First Date"
+          },
+          "latest": {
+            "type": "string",
+            "title": "Latest"
+          },
+          "latest_date": {
+            "type": "string",
+            "title": "Latest Date"
+          },
+          "difference": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Difference"
+          },
+          "count": {
+            "type": "integer",
+            "title": "Count"
+          },
+          "flag": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Flag"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "unit",
+          "first",
+          "first_date",
+          "latest",
+          "latest_date",
+          "difference",
+          "count",
+          "flag"
+        ],
+        "title": "Change"
+      },
       "ChatRequest": {
         "properties": {
           "question": {
@@ -1961,253 +2220,42 @@
         ],
         "title": "ConditionRecords"
       },
-      "Dashboard": {
+      "DayItem": {
         "properties": {
-          "allergies": {
-            "items": {
-              "additionalProperties": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "integer"
-                  },
-                  {
-                    "type": "number"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
-              "type": "object"
-            },
-            "type": "array",
-            "title": "Allergies"
+          "kind": {
+            "type": "string",
+            "enum": [
+              "note",
+              "result",
+              "reading",
+              "visit",
+              "medicine"
+            ],
+            "title": "Kind"
           },
-          "active_medications": {
-            "items": {
-              "additionalProperties": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "integer"
-                  },
-                  {
-                    "type": "number"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
-              "type": "object"
-            },
-            "type": "array",
-            "title": "Active Medications"
+          "text": {
+            "type": "string",
+            "title": "Text"
           },
-          "latest_labs": {
-            "items": {
-              "additionalProperties": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "integer"
-                  },
-                  {
-                    "type": "number"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
+          "flag": {
+            "anyOf": [
+              {
+                "type": "string"
               },
-              "type": "object"
-            },
-            "type": "array",
-            "title": "Latest Labs"
-          },
-          "recent_entries": {
-            "items": {
-              "additionalProperties": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "integer"
-                  },
-                  {
-                    "type": "number"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
-              "type": "object"
-            },
-            "type": "array",
-            "title": "Recent Entries"
-          },
-          "upcoming_appointments": {
-            "items": {
-              "additionalProperties": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "integer"
-                  },
-                  {
-                    "type": "number"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
-              "type": "object"
-            },
-            "type": "array",
-            "title": "Upcoming Appointments"
-          },
-          "overdue_reminders": {
-            "items": {
-              "additionalProperties": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "integer"
-                  },
-                  {
-                    "type": "number"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
-              "type": "object"
-            },
-            "type": "array",
-            "title": "Overdue Reminders"
-          },
-          "due_soon_reminders": {
-            "items": {
-              "additionalProperties": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "integer"
-                  },
-                  {
-                    "type": "number"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
-              "type": "object"
-            },
-            "type": "array",
-            "title": "Due Soon Reminders"
-          },
-          "undated_reminders": {
-            "items": {
-              "additionalProperties": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "integer"
-                  },
-                  {
-                    "type": "number"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
-              "type": "object"
-            },
-            "type": "array",
-            "title": "Undated Reminders"
-          },
-          "wearable_summary": {
-            "items": {
-              "additionalProperties": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "integer"
-                  },
-                  {
-                    "type": "number"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
-              "type": "object"
-            },
-            "type": "array",
-            "title": "Wearable Summary"
-          },
-          "conditions": {
-            "items": {
-              "additionalProperties": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "integer"
-                  },
-                  {
-                    "type": "number"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
-              "type": "object"
-            },
-            "type": "array",
-            "title": "Conditions"
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Flag"
           }
         },
         "type": "object",
         "required": [
-          "allergies",
-          "active_medications",
-          "latest_labs",
-          "recent_entries",
-          "upcoming_appointments",
-          "overdue_reminders",
-          "due_soon_reminders",
-          "undated_reminders",
-          "wearable_summary",
-          "conditions"
+          "kind",
+          "text",
+          "flag"
         ],
-        "title": "Dashboard"
+        "title": "DayItem"
       },
       "Field": {
         "properties": {
@@ -2258,6 +2306,155 @@
         ],
         "title": "Field"
       },
+      "FlaggedTest": {
+        "properties": {
+          "test": {
+            "type": "string",
+            "title": "Test"
+          },
+          "current": {
+            "type": "boolean",
+            "title": "Current"
+          },
+          "flagged": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "type": "object",
+            "title": "Flagged"
+          },
+          "latest": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "type": "object",
+            "title": "Latest"
+          }
+        },
+        "type": "object",
+        "required": [
+          "test",
+          "current",
+          "flagged",
+          "latest"
+        ],
+        "title": "FlaggedTest"
+      },
+      "Folder": {
+        "properties": {
+          "visit": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "type": "object",
+            "title": "Visit"
+          },
+          "days_away": {
+            "type": "integer",
+            "title": "Days Away"
+          },
+          "since": {
+            "type": "string",
+            "title": "Since"
+          },
+          "since_last_visit": {
+            "type": "boolean",
+            "title": "Since Last Visit"
+          },
+          "sheets": {
+            "items": {
+              "$ref": "#/components/schemas/Sheet"
+            },
+            "type": "array",
+            "title": "Sheets"
+          },
+          "questions": {
+            "items": {
+              "$ref": "#/components/schemas/Question"
+            },
+            "type": "array",
+            "title": "Questions"
+          },
+          "suggestions": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Suggestions"
+          }
+        },
+        "type": "object",
+        "required": [
+          "visit",
+          "days_away",
+          "since",
+          "since_last_visit",
+          "sheets",
+          "questions",
+          "suggestions"
+        ],
+        "title": "Folder"
+      },
+      "Group": {
+        "properties": {
+          "heading": {
+            "type": "string",
+            "title": "Heading"
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/Line"
+            },
+            "type": "array",
+            "title": "Lines"
+          }
+        },
+        "type": "object",
+        "required": [
+          "heading",
+          "lines"
+        ],
+        "title": "Group"
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -2270,6 +2467,110 @@
         },
         "type": "object",
         "title": "HTTPValidationError"
+      },
+      "Home": {
+        "properties": {
+          "has_records": {
+            "type": "boolean",
+            "title": "Has Records"
+          },
+          "folder": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Folder"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "later_visits": {
+            "items": {
+              "additionalProperties": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Later Visits"
+          },
+          "left_questions": {
+            "items": {
+              "$ref": "#/components/schemas/LeftQuestions"
+            },
+            "type": "array",
+            "title": "Left Questions"
+          },
+          "to_do": {
+            "items": {
+              "additionalProperties": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "type": "object"
+            },
+            "type": "array",
+            "title": "To Do"
+          },
+          "flags": {
+            "items": {
+              "$ref": "#/components/schemas/FlaggedTest"
+            },
+            "type": "array",
+            "title": "Flags"
+          },
+          "changes": {
+            "items": {
+              "$ref": "#/components/schemas/Change"
+            },
+            "type": "array",
+            "title": "Changes"
+          },
+          "days": {
+            "items": {
+              "$ref": "#/components/schemas/RecordedDay"
+            },
+            "type": "array",
+            "title": "Days"
+          }
+        },
+        "type": "object",
+        "required": [
+          "has_records",
+          "folder",
+          "later_visits",
+          "left_questions",
+          "to_do",
+          "flags",
+          "changes",
+          "days"
+        ],
+        "title": "Home"
       },
       "Imported": {
         "properties": {
@@ -2428,6 +2729,104 @@
         "type": "object",
         "title": "InsightRequest"
       },
+      "LeftQuestions": {
+        "properties": {
+          "visit": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "integer"
+                    },
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Visit"
+          },
+          "questions": {
+            "items": {
+              "$ref": "#/components/schemas/Question"
+            },
+            "type": "array",
+            "title": "Questions"
+          }
+        },
+        "type": "object",
+        "required": [
+          "visit",
+          "questions"
+        ],
+        "title": "LeftQuestions"
+      },
+      "Line": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "detail": {
+            "type": "string",
+            "title": "Detail"
+          },
+          "date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Date"
+          },
+          "flag": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Flag"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "detail",
+          "date",
+          "flag",
+          "note"
+        ],
+        "title": "Line"
+      },
       "NewPassword": {
         "properties": {
           "password": {
@@ -2454,6 +2853,34 @@
           "password"
         ],
         "title": "NewPassword"
+      },
+      "NewQuestion": {
+        "properties": {
+          "text": {
+            "type": "string",
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Text"
+          }
+        },
+        "type": "object",
+        "required": [
+          "text"
+        ],
+        "title": "NewQuestion"
+      },
+      "Packed": {
+        "properties": {
+          "packed": {
+            "type": "boolean",
+            "title": "Packed"
+          }
+        },
+        "type": "object",
+        "required": [
+          "packed"
+        ],
+        "title": "Packed"
       },
       "Password": {
         "properties": {
@@ -2704,6 +3131,24 @@
         ],
         "title": "PersonOut"
       },
+      "Question": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "text"
+        ],
+        "title": "Question"
+      },
       "RecordType": {
         "properties": {
           "table": {
@@ -2754,6 +3199,70 @@
           "fields"
         ],
         "title": "RecordType"
+      },
+      "RecordedDay": {
+        "properties": {
+          "date": {
+            "type": "string",
+            "title": "Date"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/DayItem"
+            },
+            "type": "array",
+            "title": "Items"
+          }
+        },
+        "type": "object",
+        "required": [
+          "date",
+          "items"
+        ],
+        "title": "RecordedDay"
+      },
+      "Sheet": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "enum": [
+              "medicines",
+              "results",
+              "readings",
+              "notes",
+              "visits"
+            ],
+            "title": "Id"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "summary": {
+            "type": "string",
+            "title": "Summary"
+          },
+          "packed": {
+            "type": "boolean",
+            "title": "Packed"
+          },
+          "groups": {
+            "items": {
+              "$ref": "#/components/schemas/Group"
+            },
+            "type": "array",
+            "title": "Groups"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "summary",
+          "packed",
+          "groups"
+        ],
+        "title": "Sheet"
       },
       "Source": {
         "properties": {

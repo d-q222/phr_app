@@ -14,7 +14,7 @@ import db
 import security
 import services
 import validation
-from backend import records, reports, transfer
+from backend import records, reports, transfer, visits
 from backend.access import (
     COOKIE,
     DbPath,
@@ -190,7 +190,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.add_exception_handler(RequestValidationError, _refuse_malformed)
     for error in (OverflowError, UnicodeEncodeError):
         app.add_exception_handler(error, _answer(422, "This text or number cannot be stored. Nothing was changed."))
-    for part in (router, records.router, reports.router, transfer.router):
+    for part in (router, records.router, reports.router, transfer.router, visits.router):
         app.include_router(part)
     if settings.web_dir:
         app.mount("/", StaticFiles(directory=settings.web_dir, html=True))

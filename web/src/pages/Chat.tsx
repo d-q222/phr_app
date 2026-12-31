@@ -44,7 +44,6 @@ export function Chat({ person }: { person: Person }) {
   return (
     <>
       <PageTitle title="Ask the records">Questions about {person.name}'s records. This conversation is not saved.</PageTitle>
-      <AiStatus />
       <div role="log" aria-live="polite" aria-label="Conversation" className="conversation">
         {keyed(turns, (turn) => turn.question).map(([key, turn]) => (
           <article key={key}>
@@ -65,17 +64,7 @@ export function Chat({ person }: { person: Person }) {
           No answer was received. {error} {demo ? "Choose it again." : "Your question is still in the box."}
         </Notice>
       )}
-      <h2 className="examples-title">Example questions</h2>
-      <div className="examples">
-        {ai.example_questions.map((example) => (
-          <button key={example} type="button" disabled={busy} onClick={() => void ask(example)}>
-            {example}
-          </button>
-        ))}
-      </div>
-      {demo ? (
-        <p className="quiet">This public demo answers only the example questions.</p>
-      ) : (
+      {!demo && (
         <form
           onSubmit={(event) => {
             event.preventDefault();
@@ -86,7 +75,7 @@ export function Chat({ person }: { person: Person }) {
             <label>
               <span>Your question</span>
               <textarea
-                rows={3}
+                rows={2}
                 maxLength={4000}
                 value={question}
                 readOnly={busy}
@@ -101,20 +90,32 @@ export function Chat({ person }: { person: Person }) {
             <button className="primary" disabled={!canSend}>
               Send question
             </button>
-            <button
-              type="button"
-              disabled={busy || turns.length === 0}
-              onClick={() => {
-                setTurns([]);
-                setError(null);
-              }}
-            >
-              Clear chat
-            </button>
+            {turns.length > 0 && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => {
+                  setTurns([]);
+                  setError(null);
+                }}
+              >
+                Clear chat
+              </button>
+            )}
+            <span className="quiet">Ctrl or Cmd with Enter also sends.</span>
           </div>
-          <p className="quiet">Ctrl or Cmd with Enter also sends.</p>
         </form>
       )}
+      <h2 className="examples-title">{demo ? "Choose a question" : "Or start with one of these"}</h2>
+      <div className="examples">
+        {ai.example_questions.map((example) => (
+          <button key={example} type="button" disabled={busy} onClick={() => void ask(example)}>
+            {example}
+          </button>
+        ))}
+      </div>
+      {demo && <p className="quiet">This public demo answers only these questions.</p>}
+      <AiStatus />
     </>
   );
 }

@@ -35,9 +35,3 @@ def get_records_for_condition(
         if filtered:
             results[table] = filtered
     return results
-
-
-_PRIMARY_SERIES_FIELDS = {
-    "lab_results": ("lab_date", "numeric_value"),
-    "wearable_records": ("timestamp", "value"),
-}

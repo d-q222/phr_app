@@ -12,6 +12,7 @@ import fhir
 import imports_exports
 import insights
 import services
+import visit_services
 from backend import access, main, records, reports, transfer
 from backend.config import Settings
 from backend.main import SECURITY_HEADERS, create_app
@@ -193,7 +194,7 @@ def test_a_forgotten_check_fails_closed_in_every_helper(tmp_path):
     helpers = [
         lambda: ai_chat.records_of(alice, db_path),
         lambda: insights.collect_health_context(alice, None, db_path=db_path),
-        lambda: services.dashboard_data(alice, db_path=db_path),
+        lambda: visit_services.home(alice, db_path),
         lambda: services.generate_provider_summary(alice, db_path=db_path),
         lambda: services.generate_emergency_snapshot(alice, db_path=db_path),
         lambda: services.list_items("allergies", alice, db_path=db_path),

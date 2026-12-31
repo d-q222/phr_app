@@ -122,6 +122,7 @@ PAID_AI = by_pattern(
     "an online AI provider or key: this app uses only a model on this computer",
 )
 LEFT_OPEN = by_pattern(r"with sqlite3\.connect\(", "this saves but never closes the file; use closing(sqlite3.connect(...))")
+LITERAL_COLOR = by_pattern(r"#[0-9a-fA-F]{3,8}\b|\brgba?\(", "a color outside web/src/styles.css, so dark mode and contrast miss it; use a variable")
 FORBIDDEN_FILES = re.compile(r"\.(?:db|sqlite3?|pem|key|p12)$|(?:^|/)\.env|(?:^|/)secrets\.|^data/|(?:^|/)node_modules/|(?:^|/)dist/")
 
 
@@ -156,6 +157,8 @@ def problems() -> Iterator[str]:
             checks = [comments]
         if name in LIVE_DOCS:
             checks.append(missing_references)
+        if path.suffix == ".css" and name.startswith("web/src/") and name != "web/src/styles.css":
+            checks.append(LITERAL_COLOR)
         for check in checks:
             yield from (f"{name}:{line}: {reason}" for line, reason in check(name, text))
 

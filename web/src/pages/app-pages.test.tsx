@@ -8,19 +8,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-const EMPTY = {
-  allergies: [],
-  active_medications: [],
-  latest_labs: [],
-  recent_entries: [],
-  upcoming_appointments: [],
-  overdue_reminders: [],
-  due_soon_reminders: [],
-  undated_reminders: [],
-  wearable_summary: [],
-  conditions: [],
-};
-const DASHBOARD = "GET /api/people/1/dashboard";
+const HOME = "GET /api/people/1/home";
 const SUMMARY = "GET /api/people/1/provider-summary";
 const CHAT = "POST /api/people/1/chat";
 const INSIGHTS = "POST /api/people/1/insights";
@@ -28,27 +16,11 @@ const text = (body: string) => new Response(body, { headers: { "content-type": "
 const posts = (sent: Sent[], part: string) => sent.filter((call) => call.method !== "GET" && call.path.includes(part));
 const click = (name: string | RegExp) => userEvent.click(screen.getByRole("button", { name }));
 
-test("the dashboard shows the source's flag and marks what is overdue", async () => {
-  fakeApi({
-    [DASHBOARD]: {
-      ...EMPTY,
-      latest_labs: [{ id: 1, test_name: "A1c", result_value: null, numeric_value: 9.9, flag: "High", lab_date: "2026-01-02" }],
-      overdue_reminders: [{ id: 2, title: "Flu shot", due_date: "2026-01-01", status: "Pending" }],
-    },
-  });
-  openApp("#/1/dashboard");
-  expect(await screen.findByText("High")).toHaveClass("flag-raised");
-  expect(screen.getByText("9.9")).toBeInTheDocument();
-  expect(screen.getByRole("heading", { name: "Overdue" })).toBeInTheDocument();
-  expect(screen.getByText("No allergies recorded.")).toBeInTheDocument();
-  expect(screen.getByRole("link", { name: "Latest labs" })).toHaveAttribute("href", "#/1/lab_results");
-});
-
-test("a dashboard or summary that fails never reads as none", async () => {
-  fakeApi({ [DASHBOARD]: refusal(500, "broken"), [SUMMARY]: refusal(503, "The database is busy. Try again.") });
+test("a home page or summary that fails never reads as none", async () => {
+  fakeApi({ [HOME]: refusal(500, "broken"), [SUMMARY]: refusal(503, "The database is busy. Try again.") });
   openApp("#/1/dashboard");
   expect(await screen.findByRole("alert")).toHaveTextContent("This does not mean there are none");
-  expect(screen.queryByText(/No allergies/)).toBeNull();
+  expect(screen.queryByText(/No visit|Nothing/)).toBeNull();
   globalThis.location.hash = "#/1/provider-summary";
   await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("database is busy"));
   expect(screen.queryByRole("button", { name: "Download" })).toBeNull();

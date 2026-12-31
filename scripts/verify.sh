@@ -38,7 +38,7 @@ lint() {
   all_of \
     "'$PYTHON_BIN' -m ruff check -q ." \
     "'$PYTHON_BIN' -m ruff format -q --check . || { echo 'Run: ruff format .'; exit 1; }" \
-    "'$PYTHON_BIN' -m ty check -q --python '$PYTHON_BIN' --output-format concise" \
+    "'$PYTHON_BIN' -m ty check --no-progress --python '$PYTHON_BIN' --output-format concise" \
     "git ls-files -z '*.py' ':!backend/migrations' | xargs -0 '$PYTHON_BIN' -m vulture | { ! grep -v 'unused variable'; }" \
     "'$PYTHON_BIN' scripts/check_project.py" \
     "git ls-files -z '*.sh' '*.command' | xargs -0 '$bin/shellcheck' --exclude=SC2329" \

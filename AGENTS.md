@@ -30,10 +30,12 @@ Keep responsibilities separated:
 
 - `web/`: the React client. `src/pages` holds one file per page; `RecordPage.tsx` draws every kind of
   record from what the API describes. `src/charts` holds chart calculations apart from their drawing.
+  Colors and sizes are the variables at the top of `src/styles.css`; use them, never a literal color.
 - `start.command`, `backend/local.py`: install, build and open the app for one browser.
 - `backend/main.py`: the app factory, request guards, and people, passwords and locks.
 - `backend/access.py`: who may open which profile. Every person-scoped route takes `OpenPerson`.
 - `backend/records.py`: `RECORD_TYPES`, the one description of each kind of record and its form.
+- `backend/visits.py`, `visit_services.py`: Home and the folder for a visit, kept as reminders with no table of its own.
 - `backend/reports.py`, `backend/transfer.py`: reports and AI; files in and out.
 - `backend/models.py`, `backend/upgrade.py`, `backend/migrations/`: the schema and safe upgrades.
 - `backend/demo.py`: the public demo's data.

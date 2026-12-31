@@ -10,6 +10,9 @@ const NO_MODEL = "http://127.0.0.1:9";
 const START_SECONDS = 240;
 const ADDED = "Walkthrough vitamin";
 const NO_MODEL_NOTICE = "Until then the app writes each answer itself";
+const VISIT = "Walkthrough checkup";
+const QUESTION = "Is the new vitamin recorded?";
+const ADDED_ROWS = { medications: 1, appointments: 1, reminders: 2 };
 const PASSWORD = "walkthrough-only";
 const PHONE = { width: 390, height: 844 };
 const WINDOW = { width: 1280, height: 900 };
@@ -85,7 +88,8 @@ async function settled() {
 
 async function visit(personId, id) {
   await page.evaluate((hash) => (globalThis.location.hash = hash), personId ? `#/${personId}/${id}` : `#/${id}`);
-  await page.locator(`nav.pages a[href="#/${personId ? `${personId}/` : ""}${id}"][aria-current="page"]`).waitFor({ state: "attached" });
+  await page.locator(`#content[data-page="${id}"]`).waitFor();
+  if (personId) await page.locator(`.people a[href="#/${personId}/${id}"][aria-current="true"]`).waitFor();
   await settled();
 }
 
@@ -119,8 +123,11 @@ const NAMED_BY = { medications: "name", allergies: "allergen", lab_results: "tes
 const recordsOf = (person) => Object.entries(NAMED_BY).flatMap(([table, field]) => sample[table].filter((row) => row.person_id === person.id && row[field]).map((row) => row[field]));
 const everythingOf = (person) => JSON.stringify([person, ...Object.values(sample).flatMap((rows) => rows.filter((row) => row.person_id === person.id))]);
 const onlyIn = (person, other) => recordsOf(person).filter((words) => !everythingOf(other).includes(words));
-const pageIds = async (personId) =>
-  page.locator("nav.pages a").evaluateAll((links, id) => links.map((link) => link.getAttribute("href").slice(2)).filter((href) => href.startsWith(`${id}/`)).map((href) => href.split("/")[1]), personId);
+async function pageIds(personId) {
+  await visit(personId, "all");
+  return page.locator("nav.pages a, .index a").evaluateAll((links, id) => links.map((link) => link.getAttribute("href").slice(2)).filter((href) => href.startsWith(`${id}/`)).map((href) => href.split("/")[1]), personId);
+}
+const dayFromNow = (days) => new Date(Date.now() + days * 86_400_000).toLocaleDateString("sv");
 
 let saved;
 const steps = {
@@ -138,9 +145,8 @@ const steps = {
   },
   "every page opens for everyone and shows only their records": async () => {
     for (const [person, other] of [[alex, maya], [maya, alex]]) {
-      await visit(person.id, "dashboard");
       const ids = await pageIds(person.id);
-      check(ids.length >= 15, `only ${ids.length} pages are in the menu`);
+      check(ids.length >= 19, `only ${ids.length} pages can be reached`);
       for (const id of ids) {
         await visit(person.id, id);
         check((await page.locator("#content .notice-problem").filter({ hasNotText: NO_MODEL_NOTICE }).count()) === 0, `${id} shows a problem for ${person.name}`);
@@ -160,7 +166,7 @@ const steps = {
     for (const id of await pageIds(maya.id)) {
       await visit(alex.id, id);
       await fits(`${id} on a phone`);
-      if (id === "dashboard" || id === "lab_results") await picture(`phone-${id}`);
+      if (["dashboard", "results", "visits", "lab_results"].includes(id)) await picture(`phone-${id}`);
     }
     await page.setViewportSize(WINDOW);
   },
@@ -171,10 +177,51 @@ const steps = {
     await form.getByLabel("Medication name").fill(ADDED);
     await form.getByLabel("Dose").fill("5 mg");
     await button("Add medication", form).click();
-    await page.getByRole("cell", { name: ADDED, exact: true }).waitFor();
+    await page.locator("td").getByText(ADDED, { exact: true }).waitFor();
     await picture("added-medication");
     await visit(maya.id, "medications");
     check((await page.getByText(ADDED).count()) === 0, `${maya.name} was given it too`);
+  },
+  "a visit's folder keeps what is put in it": async () => {
+    await visit(alex.id, "visits");
+    await button("Add a visit").click();
+    const form = dialog("Add appointment");
+    await form.getByLabel("Title").fill(VISIT);
+    await form.getByLabel("Appointment date").fill(dayFromNow(1));
+    await button("Add appointment", form).click();
+    await page.getByRole("heading", { level: 1, name: `${VISIT} tomorrow` }).waitFor();
+    await page.locator("label", { hasText: "Medicines and allergies" }).click();
+    await page.getByText(/^1 of \d in the folder/).waitFor();
+    await page.getByLabel("Your own question").fill(QUESTION);
+    await button("Add question").click();
+    await page.getByText("Added to the folder.").waitFor();
+    await page.reload();
+    await page.getByText(/^2 of \d in the folder/).waitFor();
+    const paper = page.getByRole("region", { name: "What will be printed" });
+    await paper.getByText(QUESTION).waitFor();
+    await paper.getByText(ADDED).waitFor();
+    await picture("folder");
+    await visit(maya.id, "visits");
+    check((await page.getByText(VISIT).count()) + (await page.getByText(QUESTION).count()) === 0, `${maya.name} was given the visit too`);
+  },
+  "the date slider answers the keyboard and the mouse": async () => {
+    await visit(alex.id, "results");
+    const slider = page.getByRole("slider", { name: "Date" });
+    const now = await slider.getAttribute("aria-valuetext");
+    await slider.press("ArrowLeft");
+    const before = await slider.getAttribute("aria-valuetext");
+    check(before !== now, "the left arrow changed nothing");
+    const box = await slider.boundingBox();
+    await page.mouse.click(box.x + 16, box.y + box.height / 2);
+    check((await slider.getAttribute("aria-valuetext")) !== before, "a click on the slider changed nothing");
+    await picture("slider");
+  },
+  "the emergency card opens over any page": async () => {
+    await button("Emergency card").click();
+    const card = dialog(`Emergency card for ${alex.name}`);
+    await card.getByText(recordsOf(alex).find((name) => sample.allergies.some((row) => row.allergen === name))).first().waitFor();
+    await picture("emergency-card");
+    await button("Close", card).click();
   },
   "without a model, a question is answered from the records": async () => {
     await visit(alex.id, "chat");
@@ -187,7 +234,7 @@ const steps = {
     saved = await backup();
     const before = await tablesOf(saved);
     for (const [table, rows] of Object.entries(sample)) {
-      const expected = rows.length + (table === "medications" ? 1 : 0);
+      const expected = rows.length + (ADDED_ROWS[table] ?? 0);
       check(before[table].length === expected, `the backup has ${before[table].length} ${table}, not ${expected}`);
     }
     await restore(saved);
@@ -195,8 +242,8 @@ const steps = {
     check(JSON.stringify(after) === JSON.stringify(before), "records changed on the way out and back");
   },
   "a password hides a profile on every page": async () => {
-    await visit(null, "family");
     const ids = await pageIds(alex.id);
+    await visit(null, "family");
     await button("Set password", page.getByRole("listitem", { name: maya.name })).click();
     const form = dialog(`Password for ${maya.name}`);
     await form.getByLabel("New password", { exact: true }).fill(PASSWORD);
@@ -217,7 +264,7 @@ const steps = {
     await stopApp();
     await openApp(await startApp());
     await visit(alex.id, "medications");
-    await page.getByRole("cell", { name: ADDED, exact: true }).waitFor();
+    await page.locator("td").getByText(ADDED, { exact: true }).waitFor();
     await visit(maya.id, "medications");
     await page.getByRole("heading", { name: "This profile is locked" }).waitFor();
   },

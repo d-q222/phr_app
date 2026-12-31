@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 from sqlalchemy import Engine, create_engine
-from sqlalchemy.schema import CreateSchema
+from sqlalchemy.schema import CreateSchema, DropSchema
 
 import db
 
@@ -34,7 +34,7 @@ def _is_real_data_path(database: object) -> bool:
     return True
 
 
-_postgres_engines: list[Engine] = []
+_postgres_engines: list[tuple[str, Engine]] = []
 
 
 @cache
@@ -49,7 +49,7 @@ def _postgres_engine(target: str) -> Engine:
         connection.execute(CreateSchema(schema, if_not_exists=True))
     options = f"-csearch_path={schema} -clock_timeout={db.DATABASE_BUSY_TIMEOUT_MS}"
     engine = create_engine(POSTGRES_URL, connect_args={"options": options}, pool_size=1)
-    _postgres_engines.append(engine)
+    _postgres_engines.append((schema, engine))
     return engine
 
 
@@ -73,8 +73,11 @@ def guard_real_database(tmp_path, monkeypatch, request):
 
     monkeypatch.setattr(sqlite3, "connect", guarded_connect)
     yield
-    for engine in _postgres_engines:
+    for _, engine in _postgres_engines:
         engine.dispose()
+    for schema in {schema for schema, _ in _postgres_engines}:
+        with _postgres_admin().begin() as connection:
+            connection.execute(DropSchema(schema, cascade=True))
     _postgres_engines.clear()
     _postgres_engine.cache_clear()
 

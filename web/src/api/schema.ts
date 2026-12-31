@@ -163,23 +163,6 @@ export interface paths {
         patch: operations["edit_record_api_people__person_id__records__table___record_id__patch"];
         trace?: never;
     };
-    "/api/people/{person_id}/dashboard": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Dashboard */
-        get: operations["dashboard_api_people__person_id__dashboard_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/people/{person_id}/provider-summary": {
         parameters: {
             query?: never;
@@ -452,6 +435,74 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/people/{person_id}/home": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Home */
+        get: operations["home_api_people__person_id__home_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/people/{person_id}/visits/{visit_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Visit Folder */
+        get: operations["visit_folder_api_people__person_id__visits__visit_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/people/{person_id}/visits/{visit_id}/sheets/{sheet}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Pack Sheet */
+        put: operations["pack_sheet_api_people__person_id__visits__visit_id__sheets__sheet__put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/people/{person_id}/visits/{visit_id}/questions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Add Question */
+        post: operations["add_question_api_people__person_id__visits__visit_id__questions_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -532,6 +583,27 @@ export interface components {
             /** Flagged */
             flagged: ("current" | "historical") | null;
         };
+        /** Change */
+        Change: {
+            /** Name */
+            name: string;
+            /** Unit */
+            unit: string;
+            /** First */
+            first: string;
+            /** First Date */
+            first_date: string;
+            /** Latest */
+            latest: string;
+            /** Latest Date */
+            latest_date: string;
+            /** Difference */
+            difference: number | null;
+            /** Count */
+            count: number;
+            /** Flag */
+            flag: string | null;
+        };
         /** ChatRequest */
         ChatRequest: {
             /** Question */
@@ -559,48 +631,17 @@ export interface components {
                 }[];
             };
         };
-        /** Dashboard */
-        Dashboard: {
-            /** Allergies */
-            allergies: {
-                [key: string]: string | number | null;
-            }[];
-            /** Active Medications */
-            active_medications: {
-                [key: string]: string | number | null;
-            }[];
-            /** Latest Labs */
-            latest_labs: {
-                [key: string]: string | number | null;
-            }[];
-            /** Recent Entries */
-            recent_entries: {
-                [key: string]: string | number | null;
-            }[];
-            /** Upcoming Appointments */
-            upcoming_appointments: {
-                [key: string]: string | number | null;
-            }[];
-            /** Overdue Reminders */
-            overdue_reminders: {
-                [key: string]: string | number | null;
-            }[];
-            /** Due Soon Reminders */
-            due_soon_reminders: {
-                [key: string]: string | number | null;
-            }[];
-            /** Undated Reminders */
-            undated_reminders: {
-                [key: string]: string | number | null;
-            }[];
-            /** Wearable Summary */
-            wearable_summary: {
-                [key: string]: string | number | null;
-            }[];
-            /** Conditions */
-            conditions: {
-                [key: string]: string | number | null;
-            }[];
+        /** DayItem */
+        DayItem: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "note" | "result" | "reading" | "visit" | "medicine";
+            /** Text */
+            text: string;
+            /** Flag */
+            flag: string | null;
         };
         /** Field */
         Field: {
@@ -630,10 +671,73 @@ export interface components {
              */
             starts_today: boolean;
         };
+        /** FlaggedTest */
+        FlaggedTest: {
+            /** Test */
+            test: string;
+            /** Current */
+            current: boolean;
+            /** Flagged */
+            flagged: {
+                [key: string]: string | number | null;
+            };
+            /** Latest */
+            latest: {
+                [key: string]: string | number | null;
+            };
+        };
+        /** Folder */
+        Folder: {
+            /** Visit */
+            visit: {
+                [key: string]: string | number | null;
+            };
+            /** Days Away */
+            days_away: number;
+            /** Since */
+            since: string;
+            /** Since Last Visit */
+            since_last_visit: boolean;
+            /** Sheets */
+            sheets: components["schemas"]["Sheet"][];
+            /** Questions */
+            questions: components["schemas"]["Question"][];
+            /** Suggestions */
+            suggestions: string[];
+        };
+        /** Group */
+        Group: {
+            /** Heading */
+            heading: string;
+            /** Lines */
+            lines: components["schemas"]["Line"][];
+        };
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
+        };
+        /** Home */
+        Home: {
+            /** Has Records */
+            has_records: boolean;
+            folder: components["schemas"]["Folder"] | null;
+            /** Later Visits */
+            later_visits: {
+                [key: string]: string | number | null;
+            }[];
+            /** Left Questions */
+            left_questions: components["schemas"]["LeftQuestions"][];
+            /** To Do */
+            to_do: {
+                [key: string]: string | number | null;
+            }[];
+            /** Flags */
+            flags: components["schemas"]["FlaggedTest"][];
+            /** Changes */
+            changes: components["schemas"]["Change"][];
+            /** Days */
+            days: components["schemas"]["RecordedDay"][];
         };
         /** Imported */
         Imported: {
@@ -718,12 +822,44 @@ export interface components {
              */
             use_ai: boolean;
         };
+        /** LeftQuestions */
+        LeftQuestions: {
+            /** Visit */
+            visit: {
+                [key: string]: string | number | null;
+            } | null;
+            /** Questions */
+            questions: components["schemas"]["Question"][];
+        };
+        /** Line */
+        Line: {
+            /** Name */
+            name: string;
+            /** Detail */
+            detail: string;
+            /** Date */
+            date: string | null;
+            /** Flag */
+            flag: string | null;
+            /** Note */
+            note: string | null;
+        };
         /** NewPassword */
         NewPassword: {
             /** Password */
             password: string;
             /** Hint */
             hint?: string | null;
+        };
+        /** NewQuestion */
+        NewQuestion: {
+            /** Text */
+            text: string;
+        };
+        /** Packed */
+        Packed: {
+            /** Packed */
+            packed: boolean;
         };
         /** Password */
         Password: {
@@ -789,6 +925,13 @@ export interface components {
             /** Password Hint */
             password_hint?: string | null;
         };
+        /** Question */
+        Question: {
+            /** Id */
+            id: number;
+            /** Text */
+            text: string;
+        };
         /** RecordType */
         RecordType: {
             /**
@@ -806,6 +949,29 @@ export interface components {
             newest_first: boolean;
             /** Fields */
             fields: components["schemas"]["Field"][];
+        };
+        /** RecordedDay */
+        RecordedDay: {
+            /** Date */
+            date: string;
+            /** Items */
+            items: components["schemas"]["DayItem"][];
+        };
+        /** Sheet */
+        Sheet: {
+            /**
+             * Id
+             * @enum {string}
+             */
+            id: "medicines" | "results" | "readings" | "notes" | "visits";
+            /** Title */
+            title: string;
+            /** Summary */
+            summary: string;
+            /** Packed */
+            packed: boolean;
+            /** Groups */
+            groups: components["schemas"]["Group"][];
         };
         /** Source */
         Source: {
@@ -1321,37 +1487,6 @@ export interface operations {
             };
         };
     };
-    dashboard_api_people__person_id__dashboard_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                person_id: number;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Dashboard"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     provider_summary_api_people__person_id__provider_summary_get: {
         parameters: {
             query?: {
@@ -1832,6 +1967,142 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Imported"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    home_api_people__person_id__home_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                person_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Home"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    visit_folder_api_people__person_id__visits__visit_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                visit_id: number;
+                person_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Folder"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    pack_sheet_api_people__person_id__visits__visit_id__sheets__sheet__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                sheet: "medicines" | "results" | "readings" | "notes" | "visits";
+                visit_id: number;
+                person_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Packed"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Folder"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    add_question_api_people__person_id__visits__visit_id__questions_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                visit_id: number;
+                person_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewQuestion"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Folder"];
                 };
             };
             /** @description Validation Error */
