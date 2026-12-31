@@ -32,15 +32,15 @@
   scrollbar-color: var(--edge) transparent;
 }
 :root[data-colors="dark"] { color-scheme: dark; }
-.person-0 { --person: light-dark(#ffc845, #f0b93c); }
-.person-1 { --person: light-dark(#9ccfff, #86bbec); }
-.person-2 { --person: light-dark(#ffab96, #ec9a86); }
+.person-0 { --person: light-dark(#9ccfff, #86bbec); }
+.person-1 { --person: light-dark(#d2bcff, #baa4ec); }
+.person-2 { --person: light-dark(#f6b4d2, #e2a1bf); }
 .person-3 { --person: light-dark(#82ddd3, #6ec6bd); }
-.person-4 { --person: light-dark(#cbbaff, #b4a3ea); }
-.person-5 { --person: light-dark(#cfde62, #b9c855); }
+.person-4 { --person: light-dark(#d8c4a8, #c5b196); }
+.person-5 { --person: light-dark(#ffab96, #ec9a86); }
 .app, .tab, .profiles li {
   --tint: color-mix(in oklab, var(--person) 24%, var(--ground));
-  --frame: light-dark(var(--person), color-mix(in oklab, var(--person) 34%, #10141d));
+  --frame: light-dark(color-mix(in oklab, var(--person) 62%, var(--ground)), color-mix(in oklab, var(--person) 34%, #10141d));
 }
 
 *, *::before, *::after { box-sizing: border-box; }
