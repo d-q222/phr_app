@@ -365,3 +365,14 @@ def test_an_older_pressure_is_not_called_the_newest(home):
     pressure(client, alice, 182, 112, day(-1))
     pressure(client, alice, 176, 108, day(-1))
     assert home_of(client, alice)["changes"] == []
+
+
+def test_dates_in_the_folder_always_carry_their_year(home):
+    client, alice, _, _ = home
+    recent = date.today() - timedelta(days=3)
+    written = f"{recent:%B} {recent.day}, {recent.year}"
+    add(client, alice, "medications", name="Metformin", status="Active", start_date=recent.isoformat())
+    lab(client, alice, "LDL", "160", -3, flag="High")
+    folder = client.get(visit_url(alice, book(client, alice, 5))).json()
+    assert lines_under(sheet_of(folder, "medicines"), "Taking now")[0]["detail"] == f"since {written}"
+    assert f"on {written}, and the lab flagged it High" in " ".join(folder["suggestions"])

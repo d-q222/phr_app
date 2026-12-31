@@ -37,7 +37,7 @@ def _text(value: object) -> str:
 
 
 def _day_text(day: date) -> str:
-    return f"{day:%B} {day.day}" + (f", {day.year}" if day.year != date.today().year else "")
+    return f"{day:%B} {day.day}, {day.year}"
 
 
 def _number(value: float) -> str:
