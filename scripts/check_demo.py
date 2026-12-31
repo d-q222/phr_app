@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 import sys
 import time
 import urllib.error
@@ -27,6 +28,10 @@ def problems() -> list[str]:
     status, page, headers = call("/")
     if status != 200 or b'id="root"' not in page:
         found.append(f"the page does not open: {status}")
+    files = re.findall(r'(?:src|href)="(/assets/[^"]+)"', page.decode())
+    lost = [name for name in files if call(name)[0] != 200]
+    if lost or not files:
+        found.append(f"the page asks for files that are not there: {', '.join(lost) or 'it names none'}")
     if missing := NEEDED_HEADERS - headers:
         found.append(f"the page is missing {', '.join(sorted(missing))}")
     status, people, _ = call("/api/people")

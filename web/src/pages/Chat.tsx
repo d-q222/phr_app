@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useState } from "react";
 import { api, send, type Person, type Schemas } from "../api/client";
 import { keyed } from "../format";
 import { useApp } from "../people";
@@ -17,9 +17,9 @@ export function Chat({ person }: { person: Person }) {
   const [error, setError] = useState<string | null>(null);
   const canSend = !busy && question.trim() !== "";
 
-  async function ask(event?: FormEvent) {
-    event?.preventDefault();
-    if (!canSend) return;
+  async function ask(asked: string) {
+    if (busy || asked.trim() === "") return;
+    setQuestion(asked);
     setBusy(true);
     setError(null);
     try {
@@ -30,10 +30,10 @@ export function Chat({ person }: { person: Person }) {
       const answer = await send(
         api.POST("/api/people/{person_id}/chat", {
           params: { path: { person_id: person.id } },
-          body: { question, history },
+          body: { question: asked, history },
         }),
       );
-      setTurns([...turns, { question, answer }]);
+      setTurns([...turns, { question: asked, answer }]);
       setQuestion("");
     } catch (failure) {
       setError(messageOf(failure));
@@ -60,49 +60,61 @@ export function Chat({ person }: { person: Person }) {
         ))}
         {busy && <p className="quiet">Waiting for an answer</p>}
       </div>
-      {error && <Notice tone="problem">No answer was received. {error} Your question is still in the box.</Notice>}
+      {error && (
+        <Notice tone="problem">
+          No answer was received. {error} {demo ? "Choose it again." : "Your question is still in the box."}
+        </Notice>
+      )}
       <h2 className="examples-title">Example questions</h2>
       <div className="examples">
         {ai.example_questions.map((example) => (
-          <button key={example} type="button" disabled={busy} onClick={() => setQuestion(example)}>
+          <button key={example} type="button" disabled={busy} onClick={() => void ask(example)}>
             {example}
           </button>
         ))}
       </div>
-      <form onSubmit={ask}>
-        {demo && <p className="quiet">This public demo answers only the example questions, so typing is turned off. Choose one above.</p>}
-        <div className="field">
-          <label>
-            <span>Your question</span>
-            <textarea
-              rows={3}
-              maxLength={4000}
-              value={question}
-              readOnly={demo || busy}
-              onChange={(event) => setQuestion(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) void ask(event);
+      {demo ? (
+        <p className="quiet">This public demo answers only the example questions.</p>
+      ) : (
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            void ask(question);
+          }}
+        >
+          <div className="field">
+            <label>
+              <span>Your question</span>
+              <textarea
+                rows={3}
+                maxLength={4000}
+                value={question}
+                readOnly={busy}
+                onChange={(event) => setQuestion(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) void ask(question);
+                }}
+              />
+            </label>
+          </div>
+          <div className="dialog-buttons">
+            <button className="primary" disabled={!canSend}>
+              Send question
+            </button>
+            <button
+              type="button"
+              disabled={busy || turns.length === 0}
+              onClick={() => {
+                setTurns([]);
+                setError(null);
               }}
-            />
-          </label>
-        </div>
-        <div className="dialog-buttons">
-          <button className="primary" disabled={!canSend}>
-            Send question
-          </button>
-          <button
-            type="button"
-            disabled={busy || turns.length === 0}
-            onClick={() => {
-              setTurns([]);
-              setError(null);
-            }}
-          >
-            Clear chat
-          </button>
-        </div>
-        <p className="quiet">Ctrl or Cmd with Enter also sends.</p>
-      </form>
+            >
+              Clear chat
+            </button>
+          </div>
+          <p className="quiet">Ctrl or Cmd with Enter also sends.</p>
+        </form>
+      )}
     </>
   );
 }
