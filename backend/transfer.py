@@ -9,6 +9,7 @@ from pydantic import BaseModel
 
 import apple_health
 import fhir
+import hospital_records
 import imports_exports
 from backend.access import DbPath, OpenPerson, open_everyone
 
@@ -44,6 +45,12 @@ class AppleHealthImported(Imported):
     already_there: int
     first_day: str | None
     last_day: str | None
+
+
+class HealthRecordImported(Imported):
+    added: int
+    already_there: int
+    patient: str | None
 
 
 def _run(importer: Callable[[], dict | None]) -> Imported:
@@ -101,6 +108,11 @@ def sample_csv(kind: Literal["labs", "wearables"]) -> Response:
 @router.post("/people/{person_id}/import/apple-health", openapi_extra=FILE_BODY)
 def import_apple_health(file: UploadedFile, person: OpenPerson, db_path: DbPath) -> AppleHealthImported:
     return AppleHealthImported(**_result(lambda: apple_health.import_export(BytesIO(file), person["id"], db_path=db_path)))
+
+
+@router.post("/people/{person_id}/import/health-record", openapi_extra=FILE_BODY)
+def import_health_record(file: UploadedFile, person: OpenPerson, db_path: DbPath) -> HealthRecordImported:
+    return HealthRecordImported(**_result(lambda: hospital_records.import_file(file, person["id"], db_path=db_path)))
 
 
 @router.post("/people/{person_id}/import/{kind}", openapi_extra=FILE_BODY)

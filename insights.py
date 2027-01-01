@@ -32,7 +32,7 @@ RED_FLAG_TERMS = [
 
 Focus = Literal["Everything", "Lab results", "Medicines", "Activity and sleep", "Weight", "Symptoms", "Next visit", "To do"]
 Context = dict[str, Rows]
-ACTIVITY = {"Steps", "Sleep", "Heart Rate"}
+ACTIVITY = {"Steps", "Active Minutes", "Sleep", "Heart Rate", "Resting Heart Rate", "Heart Rate Variability", "Oxygen Saturation"}
 MOST_CHANGES = 5
 MOST_WEIGHTS = 12
 GAPS = "Missing from the records"

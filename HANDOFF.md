@@ -14,7 +14,7 @@ The app is finished as a local, free prototype, with a 3D body and the next visi
 - Every mistake met so far is a check in `scripts/verify.sh` or CI. `docs/current_system.md` §11 lists them.
 
 ## Next
-- Finish imports: Apple Health on the import page, more FHIR record kinds, hospital summary files (C-CDA).
+- Try a real patient-portal download and a real iPhone export. Both readers were built from published formats only.
 - Bring back what the old app had and this one lacks: tracked conditions on Home, an explanation for any record, and
   choosing what goes into a health insight. Check the requirements line by line.
 - Later: a "Stay healthy" page on movement, food, sleep and checkups, with learning links.

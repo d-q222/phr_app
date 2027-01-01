@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import re
 from dataclasses import replace
+from pathlib import Path
 
 import pytest
 
@@ -9,7 +11,7 @@ import db
 import services
 import validation
 from body_map_services import NormalizedBodyRecord
-from models import APPOINTMENT_STATUSES, MEDICATION_STATUSES
+from models import APPOINTMENT_STATUSES, MEDICATION_STATUSES, UNFLAGGED
 
 
 @pytest.fixture
@@ -327,7 +329,7 @@ def test_a_fhir_boolean_quantity_does_not_become_a_lab_reading(app_db):
         "effectiveDateTime": "2026-01-05",
     }
 
-    _table, data = fhir._local_record_from_resource(observation)
+    [(_table, data)] = fhir._local_records_from_resource(observation)
 
     assert data["numeric_value"] is None, "a boolean quantity was recorded as a measurement"
     assert data["result_value"] == "True"
@@ -350,3 +352,9 @@ def test_a_whitespace_padded_na_token_is_kept_verbatim(app_db, field):
 
     assert result["skipped"] == []
     assert services.filter_labs(person_id, db_path=app_db)[0][field] == " NA "
+
+
+def test_the_browser_and_the_server_agree_on_what_is_no_flag():
+    written = (Path(__file__).parents[1] / "web/src/format.ts").read_text()
+    words = written.split("const UNFLAGGED = new Set([")[1].split("]);")[0]
+    assert set(re.findall(r'"([^"]*)"', words)) == UNFLAGGED

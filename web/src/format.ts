@@ -73,6 +73,15 @@ export function dayNumber(day: string): number {
 const UNFLAGGED = new Set([
   "", "normal", "n", "unknown", "negative", "not detected", "within range", "within normal range",
   "active", "completed", "final", "preliminary", "pending", "corrected",
+  "neg",
+  "nd",
+  "nr",
+  "non-reactive",
+  "nonreactive",
+  "s",
+  "susceptible",
+  "u",
+  "d",
 ]);
 
 export function keyed<T>(items: T[], textOf: (item: T) => string): [string, T][] {
