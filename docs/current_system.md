@@ -228,7 +228,7 @@ npm run --prefix web api:types             # after an API change
 | Vitest, a Vite build, `scripts/export_openapi.py --check` | Broken pages, a stale API description |
 | `scripts/check_demo.py` | A broken or unprotected live demo, a page whose own files are missing, or the Streamlit demo being down |
 | `scripts/prove.py` | A promise in `docs/promises.toml` whose tests do not notice when the app is broken on purpose, and changed lines whose small random breaks go unnoticed |
-| `scripts/guard.py` | An existing test, or anything tests share, that was removed, edited or switched off without a reason, and an app change that names no promise. `.github/workflows/guard.yml` runs main's copy, which the change cannot edit |
+| `scripts/guard.py` | An existing test, or anything tests share, that was removed, edited or switched off without a reason, and an app change that names no promise. CI runs main's copy of it. `.github/workflows/guard.yml` would also start it from main, where the change cannot edit the workflow, but GitHub blocks `pull_request_target` in public repositories until the owner allows that file in the repository's Actions event policy |
 | `web/walkthrough.mjs` | A page that crashes, overflows a phone, shows someone else's records or a locked profile, a lossy backup, any request to another computer |
 
 A mistake that got through becomes a check here. Tests use temporary databases; a guard in `conftest.py` fails any
