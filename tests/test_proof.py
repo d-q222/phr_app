@@ -524,7 +524,8 @@ def test_changed_checks_with_one_reason_are_shown_as_one(evidence):
     change(evidence, "guard/guard.json", weakened=weakened, about=[prove.ledger(prove.ROOT)["promise"][0]["id"]])
     text = proof_page.page(proof_page.gather(evidence, ALL_GREEN, "abc"), "https://example.com/run", evidence)
     assert text.count("It moved elsewhere") == 1
-    assert "2 places" in text and "No reason was given" in text and "1 place<" in text
+    assert "<strong>2 places</strong><br>It moved elsewhere" in text
+    assert "<strong>c.py</strong><br>No reason was given" in text
     assert "About 1 promise<" in text
 
 
