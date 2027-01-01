@@ -12,8 +12,9 @@ export function Spark({ measure }: { measure: Measure }) {
     const time = timeOf(point.date);
     return time === null ? [] : [{ ...point, time }];
   });
-  const [first, last] = [dated[0], dated.at(-1)];
-  if (!first || !last || dated.length < 2 || first.time === last.time) return null;
+  const [first, ...later] = dated;
+  const last = later.at(-1);
+  if (!first || !last || first.time === last.time) return <p className="quiet small">Newest {dayInWords(measure.date)}</p>;
   const values = dated.map((point) => point.value);
   const room = [Math.min(...values), Math.max(...values)] as [number, number];
   const reach = (room[1] - room[0] || Math.abs(room[1]) || 1) * 1.2;

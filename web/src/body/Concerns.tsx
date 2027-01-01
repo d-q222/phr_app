@@ -23,26 +23,25 @@ export function Concerns({ person, concerns, folder }: { person: Person; concern
               <summary>What to ask, and why</summary>
               {concern.urgency === "visit" && <p>{concern.why}</p>}
               <p className="concern-ask">{concern.ask}</p>
+              {folder && !isAsked && (
+                <button onClick={() => void folder.ask(concern.ask)}>
+                  <Icon name="plus" />
+                  Put the question in the visit folder
+                </button>
+              )}
               <p>
                 <a href={concern.learn} target="_blank" rel="noreferrer">
                   Read about this at MedlinePlus
                 </a>
               </p>
             </details>
-            {isAsked ? (
+            {isAsked && (
               <p className="concern-asked">
                 <Icon name="check" />
                 <span>
                   The question is <a href={folder ? hrefFor(person.id, "visits", Number(folder.folder.visit.id)) : hrefFor(person.id, "visits")}>in the visit folder</a>
                 </span>
               </p>
-            ) : (
-              folder && (
-                <button onClick={() => void folder.ask(concern.ask)}>
-                  <Icon name="plus" />
-                  Put the question in the visit folder
-                </button>
-              )
             )}
           </li>
         );

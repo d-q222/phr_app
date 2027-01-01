@@ -343,7 +343,8 @@ def _critical_concerns(person_id: int, db_path: Database) -> list[Concern]:
             continue
         number = number_after_edit(newest.get("result_value"), services.as_number(newest.get("numeric_value")))
         place = _place(number, services.as_number(newest.get("reference_low")), services.as_number(newest.get("reference_high")))
-        is_better = place == "inside" or text_of(newest.get("flag")) == "Normal"
+        flag = text_of(newest.get("flag"))
+        is_better = place == "inside" or flag == "Normal"
         found.append(
             Concern(
                 "critical",
@@ -351,7 +352,7 @@ def _critical_concerns(person_id: int, db_path: Database) -> list[Concern]:
                 f"{lab['test_name']} was Critical on {day_text(day)}",
                 _sentence(
                     f"It was {visits.result_text(lab)}.",
-                    f"The newest result, {visits.result_text(newest)}, has no flag."
+                    f"The newest result, {visits.result_text(newest)}, {f'was marked {flag}' if flag else 'has no flag'}."
                     if visits.has_result(newest)
                     else "The newest one has no result written down.",
                     f"It is {place} the lab's range." if place else "",

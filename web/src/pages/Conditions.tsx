@@ -25,7 +25,7 @@ import {
 import { countOf, formatDate, isFlagged, today } from "../format";
 import { useApp } from "../people";
 import { hrefFor, useRoute } from "../route";
-import { Load, PageTitle, Notice, Pick, Table, useLoad, type Column } from "../ui";
+import { Fold, Load, PageTitle, Notice, Pick, Table, useLoad, type Column } from "../ui";
 import { RecordPage } from "./RecordPage";
 
 type Condition = Schemas["ConditionRecords"];
@@ -121,7 +121,7 @@ function Overview({ all, start }: { all: Condition[]; start: string }) {
 }
 
 function Detail({ condition, others }: { condition: Condition; others: Condition[] }) {
-  const { records, name, mapped } = condition;
+  const { records, name, mapped, headline_record } = condition;
   if (!mapped)
     return (
       <section>
@@ -157,23 +157,7 @@ function Detail({ condition, others }: { condition: Condition; others: Condition
         <MissingNumbers table="lab_results" count={missingNumbers("lab_results", records.lab_results ?? [])} />
         <MissingNumbers table="wearable_records" count={missingNumbers("wearable_records", records.wearable_records ?? [])} />
       </section>
-      {points.length > 0 && <Trends points={points} medications={records.medications ?? []} />}
-      {points.length > 0 && <Changes points={points} />}
-      {marks.length > 0 && (
-        <section>
-          <h2>Source-flag history</h2>
-          <FlagStrip marks={marks} />
-          <p className="quiet">One mark per record. Only lab results carry a source flag, so records of other types are drawn hollow. That is an absence, not a status this app assigned.</p>
-        </section>
-      )}
-      {counts.length > 0 && (
-        <section>
-          <h2>How often recorded</h2>
-          <MonthlyCounts counts={counts} />
-          <p className="quiet">How many linked records exist each month. It does not evaluate whether that was often enough.</p>
-        </section>
-      )}
-      <Variability points={points} />
+      {points.length > 0 && <Trends points={points} medications={records.medications ?? []} first={headline_record} />}
       {(severity.length > 0 || offScale > 0) && (
         <section>
           <h2>Recorded symptom severity</h2>
@@ -181,6 +165,20 @@ function Detail({ condition, others }: { condition: Condition; others: Condition
           {offScale > 0 && <p className="quiet">{`Not charted: ${offScale} with a severity but no readable date or no whole number from 1 to 10.`}</p>}
         </section>
       )}
+      {points.length > 0 && <Changes points={points} />}
+      {marks.length > 0 && (
+        <Fold title="Source-flag history">
+          <FlagStrip marks={marks} />
+          <p className="quiet">One mark per record. Only lab results carry a source flag, so records of other types are drawn hollow. That is an absence, not a status this app assigned.</p>
+        </Fold>
+      )}
+      {counts.length > 0 && (
+        <Fold title="How often recorded">
+          <MonthlyCounts counts={counts} />
+          <p className="quiet">How many linked records exist each month. It does not evaluate whether that was often enough.</p>
+        </Fold>
+      )}
+      <Variability points={points} />
       <Others conditions={others} />
       {total > 0 && <Linked records={records} />}
     </>
@@ -196,9 +194,9 @@ function Count({ label, value }: { label: string; value: string | number }) {
   );
 }
 
-function Trends({ points, medications }: { points: Point[]; medications: HealthRecord[] }) {
+function Trends({ points, medications, first }: { points: Point[]; medications: HealthRecord[]; first?: string | null }) {
   const names = [...new Set(points.map((point) => point.record))].toSorted();
-  const [chosen, setChosen] = useState(names.slice(0, 1));
+  const [chosen, setChosen] = useState([names.find((name) => name === first) ?? names[0]]);
   const shown = points.filter((point) => chosen.includes(point.record));
   const spans = medicationSpans(medications, today());
   const domain = timeDomain([...shown.map((point) => point.time), ...spans.flatMap((span) => [span.start, span.end])]);
@@ -279,8 +277,7 @@ function Variability({ points }: { points: Point[] }) {
   if (!period) return null;
   const [{ record, unit }] = series;
   return (
-    <section>
-      <h2>Variability</h2>
+    <Fold title="Variability">
       <label className="chart-select">
         Spread of
         <select value={seriesName(series)} onChange={(event) => setChosen(event.target.value)}>
@@ -291,7 +288,7 @@ function Variability({ points }: { points: Point[] }) {
       </label>
       <RangeBands ranges={valueRanges(series, period)} period={period} record={record} unit={unit} />
       <p className="quiet">{`The shaded band runs from each ${period}'s lowest to highest reading. The line is that ${period}'s mean.`}</p>
-    </section>
+    </Fold>
   );
 }
 
@@ -300,22 +297,20 @@ function Others({ conditions }: { conditions: Condition[] }) {
   if (!lines.length) return null;
   const domain = timeDomain(lines.flatMap((line) => line.series.map((point) => point.time)));
   return (
-    <section>
-      <h2>Other tracked conditions</h2>
+    <Fold title="Other tracked conditions">
       <div className="sparklines">
         {lines.map((line) => (
           <Sparkline key={`${line.name} ${line.series[0].unit}`} title={line.name} points={line.series} domain={domain} />
         ))}
       </div>
       <p className="quiet">One commonly followed measurement per condition, each on its own scale. A condition appears here only when its records include that measurement.</p>
-    </section>
+    </Fold>
   );
 }
 
 function Linked({ records }: { records: Condition["records"] }) {
   return (
-    <section>
-      <h2>Linked records</h2>
+    <Fold title="Linked records">
       <p className="quiet">Record types commonly tracked for this condition, grouped by type. Listing a record here does not mean it was recorded for this condition.</p>
       {Object.entries(records).flatMap(([table, rows]) => {
         const columns = COLUMNS[table];
@@ -327,6 +322,6 @@ function Linked({ records }: { records: Condition["records"] }) {
           </div>,
         ];
       })}
-    </section>
+    </Fold>
   );
 }

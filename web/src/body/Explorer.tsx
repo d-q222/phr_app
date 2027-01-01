@@ -1,17 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { api, send, type Person, type Schemas } from "../api/client";
-import { Flag } from "../flags";
 import { countOf, dayInWords } from "../format";
 import { Icon } from "../icons";
 import { Explain } from "../pages/Explain";
 import type { FolderState } from "../pages/folder";
 import { hrefFor } from "../route";
-import { useLoad } from "../ui";
+import { Fold, useLoad } from "../ui";
 import { Concerns, type Concern } from "./Concerns";
 import { Figure } from "./Figure";
+import { Measures } from "./Measures";
 import type { Layer } from "./model";
 import type { BodyScene, Hover, PartId, View } from "./scene";
-import { Spark } from "./Spark";
 import "./body.css";
 
 type Part = Schemas["BodyPart"];
@@ -110,7 +109,7 @@ export function Explorer({ person, data, folder, selected, onSelect, children }:
         ) : shownSystem ? (
           <SystemPanel person={person} system={shownSystem} data={data} folder={folder} last={last} onSelect={onSelect} />
         ) : (
-          <Overview person={person} data={data} folder={folder} last={last} onSelect={onSelect} />
+          <Overview person={person} data={data} folder={folder} last={last} onSelect={onSelect} isListOpen={children !== undefined || last !== null} />
         )}
       </div>
     </div>
@@ -195,13 +194,15 @@ function Raised({ person, concerns, folder, none }: { person: Person; concerns: 
   return concerns.length ? <Concerns person={person} concerns={concerns} folder={folder} /> : <p className="quiet">{none}</p>;
 }
 
-function Overview({ person, data, folder, last, onSelect }: Pick<Props, "person" | "data" | "folder"> & { last: PartId | null; onSelect: (part: PartId) => void }) {
+function Overview({ person, data, folder, last, onSelect, isListOpen }: Pick<Props, "person" | "data" | "folder"> & { last: PartId | null; onSelect: (part: PartId) => void; isListOpen: boolean }) {
   return (
     <>
       <h2>Worth raising</h2>
       <p className="quiet small">Things in the records that stand out. They are not a diagnosis. A doctor can say what they mean.</p>
       <Raised person={person} concerns={data.concerns} folder={folder} none="Nothing in the records stands out right now. That does not replace a checkup." />
-      <PartList parts={data.map.parts} title="Where the records are" last={last} onSelect={onSelect} />
+      <Fold title="Where the records are" level="h3" isOpen={isListOpen}>
+        <PartList parts={data.map.parts} last={last} onSelect={onSelect} />
+      </Fold>
     </>
   );
 }
@@ -210,13 +211,13 @@ const FLAGGED = { now: "Flagged by the lab now", earlier: "Flagged earlier" };
 const FLAG_ORDER = ["now", "earlier", null];
 const takeLostFocus = (element: HTMLElement | null) => void (document.activeElement === document.body && element?.focus());
 
-function PartList({ parts, title, last, onSelect }: { parts: Part[]; title: string; last: PartId | null; onSelect: (part: PartId) => void }) {
+function PartList({ parts, title, last, onSelect }: { parts: Part[]; title?: string; last: PartId | null; onSelect: (part: PartId) => void }) {
   const kept = parts.filter((part) => part.records > 0).toSorted((a, b) => FLAG_ORDER.indexOf(a.flagged) - FLAG_ORDER.indexOf(b.flagged) || b.records - a.records);
   const empty = parts.filter((part) => part.records === 0);
   if (!parts.length) return null;
   return (
     <div>
-      <h3>{title}</h3>
+      {title && <h3>{title}</h3>}
       {kept.length > 0 && (
         <ul className="part-list">
           {kept.map((part) => (
@@ -308,28 +309,5 @@ function PartPanel({ person, part, data, folder, onBack, children }: Pick<Props,
         </p>
       )}
     </>
-  );
-}
-
-function Measures({ person, measures }: { person: Person; measures: Measure[] }) {
-  if (!measures.length) return null;
-  return (
-    <ul className="measures">
-      {measures.map((measure) => (
-        <li key={measure.id}>
-          <div className="measure-top">
-            <a href={hrefFor(person.id, "results", measure.name)}>{measure.name}</a>
-            <span>
-              <strong>{measure.latest}</strong> <Flag flag={measure.flag} />
-            </span>
-          </div>
-          <Spark measure={measure} />
-          <p>{measure.said}</p>
-          <p className="quiet small">
-            {measure.about} Newest {dayInWords(measure.date)}.
-          </p>
-        </li>
-      ))}
-    </ul>
   );
 }

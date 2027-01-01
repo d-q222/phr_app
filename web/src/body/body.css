@@ -49,6 +49,9 @@
 .part-list .is-now { color: var(--raised); font-weight: 650; }
 .part-list .icon { width: 1.125rem; height: 1.125rem; }
 
+.readings { margin-top: 0; }
+.readings .measures { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 19rem), 1fr)); gap: 0 2.5rem; }
+.readings .measures > li { border-top: 1px solid var(--line); }
 .measures > li { padding-block: 1rem; }
 .measures > li + li { border-top: 1px solid var(--line); }
 .measure-top { display: flex; flex-wrap: wrap; gap: 0 1rem; justify-content: space-between; align-items: baseline; font-size: 1.0625rem; }

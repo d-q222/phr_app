@@ -7,7 +7,7 @@ import { Period, useDateRange } from "../Report";
 import { Load, messageOf, Notice, PageTitle, Table, isLocked, LateFailure, useIsLate, useLoad, type Column } from "../ui";
 import { RecordForm } from "./RecordForm";
 
-const ROWS_AT_FIRST = 100;
+const ROWS_AT_FIRST = 20;
 
 export function titleOf(type: RecordType, record: HealthRecord): string {
   const field = type.fields.find((item) => item.required && item.kind === "text") ?? type.fields.find((item) => item.kind === "choice");
@@ -28,9 +28,9 @@ export function applyFilters(type: RecordType, rows: HealthRecord[], { search, c
   });
 }
 
-type Props = { personId: number; type: RecordType; intro?: string; isPart?: boolean; averages?: ReactNode; renderExtras?: (rows: HealthRecord[]) => ReactNode; onChange?: () => void };
+type Props = { personId: number; type: RecordType; intro?: string; isPart?: boolean; overview?: ReactNode; renderExtras?: (rows: HealthRecord[]) => ReactNode; onChange?: () => void };
 
-export function RecordPage({ personId, type, intro, isPart, averages, renderExtras, onChange }: Props) {
+export function RecordPage({ personId, type, intro, isPart, overview, renderExtras, onChange }: Props) {
   const { demo, announce } = useApp();
   const isLate = useIsLate();
   const [search, setSearch] = useState("");
@@ -103,7 +103,7 @@ export function RecordPage({ personId, type, intro, isPart, averages, renderExtr
           {intro}
         </PageTitle>
       )}
-      {averages}
+      {overview}
       {notice && <Notice tone={notice.tone}>{notice.text}</Notice>}
       <Load from={records} what={type.title}>
         {(all) => (

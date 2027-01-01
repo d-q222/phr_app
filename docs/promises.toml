@@ -306,6 +306,17 @@ find = "setNear(nearestMark(event.currentTarget, event, width));"
 replace = "setNear(event ? null : nearestMark(event.currentTarget, event, width));"
 
 [[promise]]
+id = "readings-in-words"
+area = "Using it"
+says = "Every kind of reading from a device or at home shows its newest value and says how it changed."
+tests = ["web/src/pages/health-pages.test.tsx::each kind of reading says its newest value and its change, and lab results stay out"]
+[[promise.sabotage]]
+what = "the page shows lab results in place of readings"
+file = "web/src/pages/Measured.tsx"
+find = "measure.kind === \"reading\""
+replace = "measure.kind === \"lab\""
+
+[[promise]]
 id = "demo-cannot-be-changed"
 area = "The public demo"
 says = "Visitors to the public demo see made-up people only and cannot change anything."

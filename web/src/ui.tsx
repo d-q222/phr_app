@@ -164,6 +164,17 @@ function sorted(rows: HealthRecord[], column: Column | undefined, isReversed: bo
   });
 }
 
+export function Fold({ title, level: Heading = "h2", isOpen, children }: { title: string; level?: "h2" | "h3"; isOpen?: boolean; children: ReactNode }) {
+  return (
+    <details className="fold" open={isOpen}>
+      <summary>
+        <Heading>{title}</Heading>
+      </summary>
+      {children}
+    </details>
+  );
+}
+
 export function Table({ columns, rows: given, actions, atFirst = Infinity }: { columns: Column[]; rows: HealthRecord[]; actions?: (row: HealthRecord) => ReactNode; atFirst?: number }) {
   const box = useCardsWhenTight();
   const [order, setOrder] = useState<Order | null>(null);

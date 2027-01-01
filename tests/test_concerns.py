@@ -127,6 +127,15 @@ def test_an_earlier_critical_result_is_still_raised_and_never_called_settled(hom
     assert "6.2 mg/dL" in item["seen"] and says in item["seen"] and "settled" not in str(item)
 
 
+@pytest.mark.parametrize(("flag", "says"), [("Normal", "4.7 mg/dL, was marked Normal."), ("", "4.7 mg/dL, has no flag.")])
+def test_the_newer_result_is_said_to_have_the_flag_the_lab_gave_it(home, flag, says):
+    client, alice, *_ = home
+    lab(client, alice, 6.2, -20, "Critical", "Potassium", low=3.5, high=5.1)
+    lab(client, alice, 4.7, -19, flag, "Potassium", low=3.5, high=5.1)
+    item = next(item for item in found(client, alice) if item["id"].startswith("critical:"))
+    assert says in item["seen"]
+
+
 def test_an_old_flag_says_nothing_newer_is_recorded(home):
     client, alice, *_ = home
     lab(client, alice, 130, -200, "High")

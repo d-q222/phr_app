@@ -228,3 +228,4 @@ main .no-visit .primary { border-color: var(--on-person); color: var(--on-ink); 
 @media (max-width: 52rem) {
   .habit { grid-template-columns: minmax(0, 1fr); padding-block: 1.5rem; }
 }
+.every { margin: 2.5rem 0 1rem; }
