@@ -2,20 +2,36 @@ import { useCallback, type ReactNode } from "react";
 import { api, send, type HealthRecord, type Person } from "../api/client";
 import { Measures } from "../body/Measures";
 import { TrendPicker } from "../charts/Charts";
-import { countOf } from "../format";
+import { countOf, rangeOf, resultOf } from "../format";
 import { useApp } from "../people";
 import { Fold, Load, Table, useLoad, type Column } from "../ui";
 import { RecordPage } from "./RecordPage";
 
-function Measured({ person, table, intro, overview, renderExtras, onChange }: { person: Person; table: string; intro: string; overview?: ReactNode; renderExtras: (rows: HealthRecord[]) => ReactNode; onChange?: () => void }) {
+function Measured({ person, table, columns, intro, overview, renderExtras, onChange }: { person: Person; table: string; columns: Column[]; intro: string; overview?: ReactNode; renderExtras: (rows: HealthRecord[]) => ReactNode; onChange?: () => void }) {
   const { recordTypes } = useApp();
   const type = recordTypes.find((item) => item.table === table);
   if (!type) return null;
-  return <RecordPage personId={person.id} type={type} intro={intro} overview={overview} onChange={onChange} renderExtras={renderExtras} />;
+  return <RecordPage personId={person.id} type={type} columns={columns} intro={intro} overview={overview} onChange={onChange} renderExtras={renderExtras} />;
 }
 
+const LABS: Column[] = [
+  { name: "test_name", label: "Test" },
+  { name: "result", label: "Result", read: resultOf },
+  { name: "flag", label: "Lab flag" },
+  { name: "range", label: "Lab's range", read: rangeOf },
+  { name: "lab_date", label: "Date", kind: "date" },
+  { name: "notes", label: "Notes", kind: "textarea" },
+];
+
+const READINGS: Column[] = [
+  { name: "metric_type", label: "Reading" },
+  { name: "value", label: "Value", read: (row) => `${row.value ?? ""} ${row.unit ?? ""}`.trim() },
+  { name: "timestamp", label: "Date", kind: "timestamp" },
+  { name: "source", label: "Source" },
+];
+
 export function Labs({ person }: { person: Person }) {
-  return <Measured person={person} table="lab_results" intro="Results as the lab wrote them, with any flag the lab gave." renderExtras={(rows) => <TrendPicker table="lab_results" rows={rows} />} />;
+  return <Measured person={person} table="lab_results" columns={LABS} intro="Results as the lab wrote them, with any flag the lab gave." renderExtras={(rows) => <TrendPicker table="lab_results" rows={rows} />} />;
 }
 
 const SUMMARY: Column[] = [
@@ -76,5 +92,5 @@ export function Wearables({ person }: { person: Person }) {
       )}
     </Load>
   );
-  return <Measured person={person} table="wearable_records" intro="Readings from devices and home measurements." overview={overview} onChange={summary.reload} renderExtras={chartOf} />;
+  return <Measured person={person} table="wearable_records" columns={READINGS} intro="Readings from devices and home measurements." overview={overview} onChange={summary.reload} renderExtras={chartOf} />;
 }

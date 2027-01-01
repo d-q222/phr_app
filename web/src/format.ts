@@ -1,4 +1,4 @@
-import type { Value } from "./api/client";
+import type { HealthRecord, Value } from "./api/client";
 
 const DAY = /^(\d{4})-(\d{2})-(\d{2})(?=$|[T ])/;
 const CLOCK = /^(\d{1,2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?\s*(?:([ap])\.?m\b\.?)?/i;
@@ -118,4 +118,17 @@ export function compareValues(a: string | number, b: string | number): number {
   if (left && right && (left.number !== right.number || left.bound !== right.bound)) return left.number - right.number || left.bound - right.bound;
   if (!left !== !right) return left ? -1 : 1;
   return String(a).localeCompare(String(b), undefined, { sensitivity: "base", numeric: true });
+}
+
+export function rangeOf({ reference_low: low = null, reference_high: high = null }: HealthRecord): string | null {
+  if (low === null && high === null) return null;
+  return low === null ? `up to ${high}` : high === null ? `from ${low}` : `${low} to ${high}`;
+}
+
+export function resultOf({ result_value: written, numeric_value: number = null, unit }: HealthRecord): string {
+  const text = String(written ?? "").trim();
+  if (!text && number === null) return "";
+  const isSame = !text || number === null || Number(text.replace(/^[<>≤≥=~\s]+/, "").replaceAll(",", "")) === Number(number);
+  const value = `${text || number}\u00A0${unit ?? ""}`.trim();
+  return isSame ? value : `${value} (${number} as a number)`;
 }

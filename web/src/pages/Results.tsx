@@ -3,7 +3,7 @@ import { api, send, type HealthRecord, type Person, type RecordType, type Schema
 import { changeWords, happeningsNear, readingAt, testsOf, type Test } from "../charts/data";
 import { FEWEST_TO_SLIDE, ResultChart } from "../charts/ResultChart";
 import { Flag, isCritical } from "../flags";
-import { countOf, dayInWords, dayNumber, dayOf, grouped, isFlagged, today } from "../format";
+import { countOf, dayInWords, dayNumber, dayOf, grouped, isFlagged, rangeOf, today } from "../format";
 import { voiceOf } from "../people";
 import { goTo, hrefFor, useRoute } from "../route";
 import { Explain } from "./Explain";
@@ -121,11 +121,6 @@ const COLUMNS: Record<Test["table"], Column[]> = {
   ],
 };
 
-function rangeOf({ reference_low: low, reference_high: high }: HealthRecord): string | null {
-  if (low === null && high === null) return null;
-  return low === null ? `up to ${high}` : high === null ? `from ${low}` : `${low} to ${high}`;
-}
-
 function TestDetail({ person, test, data, editor }: { person: Person; test: Test; data: Loaded; editor: ReturnType<typeof useEditor> }) {
   const { readings, unit, others } = test;
   const last = readings.at(-1);
@@ -136,7 +131,7 @@ function TestDetail({ person, test, data, editor }: { person: Person; test: Test
   const chosenDay = new Date(time).toISOString().slice(0, 10);
   const isBetween = reading && dayOf(reading.date) !== chosenDay;
   const topic = data.measures.find((measure) => measure.name.toLowerCase() === test.name.toLowerCase());
-  const rows = test.rows.map((row) => ({ ...row, text: `${row.result_value || (row.numeric_value ?? row.value ?? "")} ${row.unit ?? ""}`.trim(), range: rangeOf({ reference_low: null, reference_high: null, ...row }) }));
+  const rows = test.rows.map((row) => ({ ...row, text: `${row.result_value || (row.numeric_value ?? row.value ?? "")} ${row.unit ?? ""}`.trim(), range: rangeOf(row) }));
   return (
     <article className="test">
       <header>

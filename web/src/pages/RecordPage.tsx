@@ -28,9 +28,9 @@ export function applyFilters(type: RecordType, rows: HealthRecord[], { search, c
   });
 }
 
-type Props = { personId: number; type: RecordType; intro?: string; isPart?: boolean; overview?: ReactNode; renderExtras?: (rows: HealthRecord[]) => ReactNode; onChange?: () => void };
+type Props = { personId: number; type: RecordType; columns?: Column[]; intro?: string; isPart?: boolean; overview?: ReactNode; renderExtras?: (rows: HealthRecord[]) => ReactNode; onChange?: () => void };
 
-export function RecordPage({ personId, type, intro, isPart, overview, renderExtras, onChange }: Props) {
+export function RecordPage({ personId, type, columns = type.fields, intro, isPart, overview, renderExtras, onChange }: Props) {
   const { demo, announce } = useApp();
   const isLate = useIsLate();
   const [search, setSearch] = useState("");
@@ -42,7 +42,6 @@ export function RecordPage({ personId, type, intro, isPart, overview, renderExtr
   const load = useCallback(() => send(api.GET("/api/people/{person_id}/records/{table}", { params: { path: { person_id: personId, table: type.table } } })), [personId, type.table]);
   const records = useLoad(load);
 
-  const columns: Column[] = type.fields;
   const date = type.fields.find((field) => field.kind === "date" || field.kind === "timestamp");
   const choice = type.fields.find((field) => field.kind === "choice");
   const { start, end } = range;

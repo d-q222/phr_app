@@ -82,6 +82,31 @@ const KEPT = {
   ],
 };
 
+test("each lab result is one short row: test, result, flag, range, date", async () => {
+  const sent = fakeApi({
+    "GET /api/record-types": TYPES,
+    "GET /api/people/1/records/lab_results": [
+      { id: 1, test_name: "LDL", lab_date: "2026-03-01", result_value: "106", numeric_value: 106, unit: "mg/dL", flag: "High", reference_low: 0, reference_high: 100, notes: "Fasting." },
+      { id: 2, test_name: "Iron", lab_date: "2026-02-01", result_value: null, numeric_value: 9, unit: "ug/dL", flag: null, reference_low: null, reference_high: null },
+      { id: 3, test_name: "TSH", lab_date: "2026-01-01", result_value: "", numeric_value: null, unit: "mg/dL", flag: null, reference_low: null, reference_high: 4 },
+    ],
+  });
+  openApp("#/1/lab_results");
+  await screen.findByRole("button", { name: /^Edit LDL/ });
+  const table = screen.getAllByRole("table").at(-1)!;
+  const cells = () => within(table).getAllByRole("row").slice(1).map((row) => within(row).getAllByRole("cell").slice(0, 6).map((cell) => cell.textContent?.replace("\u00A0", " ")));
+  expect(cells()).toEqual([
+    ["LDL", "106 mg/dL", "High", "0 to 100", "Mar 1, 2026", "Fasting."],
+    ["Iron", "9 ug/dL", "Not recorded", "Not recorded", "Feb 1, 2026", "Not recorded"],
+    ["TSH", "Not recorded", "Not recorded", "up to 4", "Jan 1, 2026", "Not recorded"],
+  ]);
+  await userEvent.click(within(table).getByRole("button", { name: "Result" }));
+  expect(cells().map(([name]) => name)).toEqual(["Iron", "LDL", "TSH"]);
+  await userEvent.click(screen.getByRole("button", { name: /^Edit Iron/ }));
+  expect(screen.getByRole("dialog")).toBeInTheDocument();
+  expect(sent.every((call) => call.method === "GET")).toBe(true);
+});
+
 test("the timeline tells one month at a time: notes, visits, results with their flag, and medicines", async () => {
   fakeApi(KEPT);
   openApp("#/1/health_entries");
