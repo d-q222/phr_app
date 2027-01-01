@@ -1,5 +1,34 @@
 # PRD: Interactive Body Health Map for PHR
 
+## Changes approved by the owner on 2027-01-01
+
+These replace anything below that says otherwise.
+
+- The body is 3D and sits on the first page as well as on its own. The flat figure is shown when a browser cannot draw 3D.
+- People can switch between body systems, in plain names. Organs still come first.
+- The app points at what stands out and suggests what to ask. It never says a part of the body is healthy or unhealthy,
+  gives a score, or names a disease the records do not name.
+- The words stay calm. An urgent line appears only for the cases marked "now" below.
+
+### Approved rules for concerns
+
+`concerns.py` holds them, and `tests/test_concerns.py` tests each on both sides of its limit.
+
+| What the records show | Shown as |
+|---|---|
+| The newest result carries a lab flag | Visit; a call when it is Critical and at most 14 days old |
+| The newest result is outside the lab's printed range with no flag | Visit |
+| Three results in a row move toward the edge of the lab's range and end close to it | Visit |
+| A Critical result in the last 90 days has settled | Visit |
+| A home reading is at least 10% from this person's own usual, in the direction that matters (oxygen: 3 points) | Visit |
+| An adult's home blood pressure averages 130 or 80 and above over three or more readings | Visit |
+| A blood pressure above 180 or 120 | Now within two days; a call after that |
+| An adult lost more than 5% of their weight within a year | Visit |
+| A note uses a warning word, such as chest pain, and does not deny it | Now within a day; a call within 30 days |
+| A symptom is severity 7 or higher, or is written down three times in 90 days | Visit |
+| An active medicine matches a recorded allergy | Call |
+| The same active medicine is listed twice | Visit |
+
 ## 1. Feature Name
 
 **Interactive Body Health Map**

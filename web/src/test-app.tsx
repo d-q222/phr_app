@@ -45,6 +45,9 @@ export function fakeApi(answers: Record<string, Answer>): Sent[] {
     "GET /api/record-types": [MEDICATIONS],
     "GET /api/ai": AI,
     "GET /api/health": { status: "ok", demo: false },
+    "GET /api/people/1/body-map": { systems: [], parts: [] },
+    "GET /api/people/1/measures": [],
+    "GET /api/people/1/concerns": [],
     ...answers,
   };
   const sent: Sent[] = [];

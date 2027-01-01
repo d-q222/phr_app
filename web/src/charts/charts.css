@@ -30,9 +30,6 @@
 .counts dd { font-size: 1.5rem; font-weight: 700; }
 .conditions-records { margin-top: 3rem; }
 
-.body-map { display: grid; grid-template-columns: minmax(0, 20rem) minmax(0, 1fr); gap: 3rem; align-items: start; }
-.body-map.has-part { grid-template-columns: minmax(0, 14rem) minmax(0, 1fr); gap: 2rem; }
-.has-part h2 { font-size: 1.75rem; }
 .body-figure { display: block; width: 100%; height: auto; max-height: 72vh; overflow: visible; }
 .body-figure .body { fill: color-mix(in oklab, var(--person) 22%, var(--ground)); }
 .body-figure .organ { fill: var(--ground); stroke: var(--edge); stroke-width: 1.5; stroke-linejoin: round; }
@@ -55,22 +52,6 @@
 .body-figure [aria-pressed="true"]:is(:hover, :focus-visible, *) .line { stroke: var(--ink); stroke-width: 9; }
 .body-figure [role="button"]:focus-visible :is(.organ, .line, .body) { stroke: var(--focus); }
 .flag-mark { fill: var(--raised); stroke: var(--ground); stroke-width: 2.5; pointer-events: none; }
-.body-key { display: flex; flex-wrap: wrap; gap: 0.25rem 1rem; justify-content: center; margin-top: 1rem; }
-.body-key span::before { content: ""; display: inline-block; width: 0.875rem; height: 0.875rem; margin-right: 0.5rem; border: 1.5px solid var(--on-person); border-radius: 3px; vertical-align: -0.0625rem; background: var(--person); }
-.body-key .key-none::before { border-color: var(--edge); background: var(--ground); }
-.body-key .key-flag::before { border-color: transparent; border-radius: 50%; background: var(--raised); }
-.body-parts { display: grid; gap: 0.5rem; margin: 1rem 0 1.5rem; }
-.body-parts button { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 0 1rem; width: 100%; padding: 0.75rem 1rem 0.75rem 1.25rem; border-color: transparent; text-align: left; background: var(--tint); }
-.body-parts button:hover:not(:disabled) { border-color: var(--person); background: color-mix(in oklab, var(--person) 40%, var(--ground)); }
-.body-parts strong { font-size: 1.0625rem; }
-.body-parts span { grid-row: 2; color: color-mix(in oklab, var(--ink) 80%, var(--tint)); }
-.body-parts em { grid-area: 1 / 2 / 3 / 3; align-self: center; font-style: normal; font-weight: 650; }
-.body-parts .is-now::before { content: ""; display: inline-block; width: 0.75rem; height: 0.75rem; margin-right: 0.5rem; border-radius: 50%; background: var(--raised); }
-.body-parts .is-now { color: var(--raised); }
-.body-parts .is-earlier { font-weight: 400; }
-.body-parts .icon { grid-area: 1 / 3 / 3 / 4; align-self: center; width: 1.125rem; }
 @media (max-width: 48rem) {
-  .body-map, .body-map.has-part { grid-template-columns: minmax(0, 1fr); }
   .body-figure { max-height: 58vh; }
-  .body-parts em { grid-area: 3 / 1; }
 }

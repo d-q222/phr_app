@@ -95,7 +95,8 @@ services, never in a route or a React component.
 - Do not diagnose, prescribe, recommend starting/stopping/changing medication or supplements,
   estimate prognosis, or suggest that urgent symptoms can be managed at home.
 - Do not infer that a raw lab value is abnormal unless the source record provides an abnormal flag or
-  an existing, explicitly approved deterministic rule supplies that interpretation.
+  an existing, explicitly approved deterministic rule supplies that interpretation. The approved rules are in
+  `docs/body_map_prd.md`, "Approved rules for concerns". Adding one needs a cited source and a test on both sides of its limit.
 - Prefer cautious language such as “source-flagged,” “may be worth discussing,” and “records show.”
 - Preserve historical source-flagged records; do not hide them because a newer record is unflagged.
 - Current status may prefer the latest record, but historical context must remain visible.

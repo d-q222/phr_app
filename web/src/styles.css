@@ -15,6 +15,8 @@
   --stop-wash: light-dark(#fdeeec, #4a2024);
   --good: light-dark(#17663c, #93dcb0);
   --good-wash: light-dark(#e8f5ed, #1d3a2b);
+  --glass: light-dark(#6d8fb8, #a9c4e6);
+  --organ: #cf7f86;
   --focus: light-dark(#1c55cc, #a9c8ff);
   --person: var(--line);
   --on-person: #1a2233;

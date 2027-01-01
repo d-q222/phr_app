@@ -26,6 +26,7 @@ It runs three ways:
 | Access | `backend/access.py` | Sessions, locks, which profile a request may touch |
 | Services | `services.py`, `visit_services.py`, `body_map_*.py`, `condition_*.py` | Profile-scoped queries and summaries |
 | Rules | `validation.py`, `models.py` | Validation messages, controlled vocabularies |
+| Concerns | `concerns.py`, `health_library.py` | What is worth raising, by fixed rules, and the plain explanation of each test and organ |
 | Interchange | `imports_exports.py`, `fhir.py`, `apple_health.py` | CSV, JSON backup, FHIR R4 and R5, Apple Health exports |
 | AI | `ai_chat.py`, `ai_safety.py`, `ai_notices.py`, `ai_config.py`, `insights.py` | Answers, the output check, urgent questions, the local model, the rule-based report |
 | Storage | `db.py`, `backend/models.py` | Connections, allowlisted reads and writes, the schema |
@@ -34,7 +35,7 @@ It runs three ways:
 `db.py` uses SQLAlchemy Core over the tables in `backend/models.py`. Records travel as plain dicts.
 Request bodies for records are dicts too, checked against the field list and `validation.py`.
 
-The five main pages and the "All records" index are listed in `web/src/pages/index.ts`. Home comes from one request,
+The six main pages and the "All records" index are listed in `web/src/pages/index.ts`. Home comes from one request,
 `GET /api/people/{person_id}/home`. What a visit's folder holds is kept as reminders: `docs/design/README.md`.
 
 ## 3. A request's path
@@ -132,7 +133,8 @@ newer app is refused. A new revision carries its own frozen copy of the schema i
 - Filters run in the browser. A record whose date cannot be read stays in a date filter.
 - An edit sends only the changed fields.
 - Each problem in a refused form appears beside its field.
-- Flags and charts show only what the source gave. No number is graded.
+- Flags show only what the source gave. What stands out comes from the rules in `docs/body_map_prd.md`.
+- The 3D body loads apart from the page, and the flat figure takes its place without WebGL: `docs/body_map_implementation_notes.md`.
 - Server and AI text is drawn as Markdown with links and images turned into plain words.
 - **How a lock clears the screen.** Any 423 reloads the profile list, and a locked profile's page is
   replaced by the password form. While a protected profile is open, the client also asks again each

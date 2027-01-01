@@ -75,7 +75,7 @@ ignore_names = ["redirect_request", "text_factory", "StartElementHandler", "do_*
 
 [tool.ty.src]
 include = ["*.py", "backend", "scripts"]
-exclude = ["conftest.py", "app.py"]
+exclude = ["conftest.py", "app.py", "scripts/build_body_model.py"]
 
 [tool.ty.rules]
 invalid-argument-type = "ignore"

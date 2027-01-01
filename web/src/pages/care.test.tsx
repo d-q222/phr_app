@@ -24,7 +24,7 @@ const TABLES = ["lab_results", "wearable_records", "medications", "health_entrie
 const records = (rows: Record<string, unknown[]>) => Object.fromEntries(TABLES.map((table) => [`GET /api/people/1/records/${table}`, rows[table] ?? []]));
 const lab = (id: number, lab_date: string, numeric_value: number, flag = "High") => ({ id, test_name: "LDL", lab_date, numeric_value, result_value: null, unit: "mg/dL", flag, reference_low: null, reference_high: null, notes: null });
 
-test("home puts the visit first, then what is due and what the lab flagged", async () => {
+test("home shows the records, then the visit, what is due and what was flagged before", async () => {
   fakeApi({
     [HOME]: {
       ...EMPTY,
@@ -37,13 +37,13 @@ test("home puts the visit first, then what is due and what the lab flagged", asy
     },
   });
   openApp("#/1/dashboard");
-  expect(await screen.findByRole("heading", { level: 1 })).toHaveTextContent(/You see Dr\.\sPatel on March 1/);
+  expect(await screen.findByRole("heading", { level: 1 })).toHaveTextContent("What your records show");
+  expect(screen.getByRole("heading", { name: /You see Dr\.\sPatel on March 1/ })).toBeInTheDocument();
   expect(screen.getByText(/Overdue since/)).toHaveClass("is-late");
-  const flagged = within(screen.getByRole("region", { name: "Flagged by the lab" }));
-  expect(flagged.getByText("High")).toHaveClass("flag-raised");
+  const flagged = within(screen.getByRole("region", { name: "Flagged by the lab before" }));
   expect(flagged.getByText("Critical")).toBeInTheDocument();
   expect(flagged.getByText(/Newest: 4.7 mg\/dL, .*, Normal/)).toBeInTheDocument();
-  expect(flagged.getByRole("link", { name: "LDL" })).toHaveAttribute("href", "#/1/results/LDL");
+  expect(flagged.getByRole("link", { name: "Potassium" })).toHaveAttribute("href", "#/1/results/Potassium");
 });
 
 test("a new record starts with what to add, and a record with no visit still shows the rest", async () => {

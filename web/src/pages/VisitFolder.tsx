@@ -22,7 +22,7 @@ function visitTitle(person: Person, { visit, days_away }: Pick<Folder, "visit" |
 
 export const readyCount = ({ sheets, questions }: Folder) => sheets.filter((sheet) => sheet.packed).length + (questions.length ? 1 : 0);
 
-export function VisitFolder({ person, state, children }: { person: Person; state: FolderState; children: ReactNode }) {
+export function VisitFolder({ person, state, children, heading: Heading = "h1" }: { person: Person; state: FolderState; children: ReactNode; heading?: "h1" | "h2" }) {
   const { folder, problem, pack } = state;
   const { visit, days_away, sheets, questions } = folder;
   const day = String(visit.appointment_date);
@@ -41,7 +41,7 @@ export function VisitFolder({ person, state, children }: { person: Person; state
       </p>
       <div className="folder-front">
         <div className="folder-words">
-          <h1>{visitTitle(person, folder)}</h1>
+          <Heading>{visitTitle(person, folder)}</Heading>
           <p>
             {place && `${place}. `}
             {days_away > 1 && !isOff(visit) && `That is ${daysFromNow(days_away)}.`}
