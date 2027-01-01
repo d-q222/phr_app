@@ -72,6 +72,20 @@ test("an urgent concern says what to do without a click, and a question goes int
   expect(screen.getAllByRole("button", { name: "Put the question in the visit folder" })).toHaveLength(1);
 });
 
+test("home folds the list of parts until one is opened, and the body map keeps it open", async () => {
+  fakeApi({ ...ANSWERS, "GET /api/people/1/home": HOME });
+  const fold = async () => (await screen.findByRole("heading", { name: "Where the records are" })).closest("details")!;
+  const home = openApp("#/1/dashboard");
+  expect(await fold()).not.toHaveAttribute("open");
+  await userEvent.click(within(await fold()).getByRole("button", { name: /Kidneys/ }));
+  expect(screen.getByRole("link", { name: "The record kept for this part" })).toHaveAttribute("href", "#/1/body-map/kidneys");
+  await userEvent.click(screen.getByRole("button", { name: "All parts" }));
+  expect(await fold()).toHaveAttribute("open");
+  home.unmount();
+  openApp("#/1/body-map");
+  expect(await fold()).toHaveAttribute("open");
+});
+
 test("concerns that fail to load never read as nothing to raise", async () => {
   fakeApi({ ...ANSWERS, "GET /api/people/1/home": HOME, "GET /api/people/1/concerns": Response.json({ detail: "Busy." }, { status: 503 }) });
   openApp("#/1/dashboard");

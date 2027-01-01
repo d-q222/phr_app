@@ -75,16 +75,20 @@ test("each kind of reading says its newest value and its change, and lab results
     "GET /api/people/1/measures": [
       measure("lab", "LDL", "106 mg/dL", "Lower than 146.", [["2026-12-01", 106]]),
       measure("reading", "Weight", "80 kg", "This is the only reading so far.", [["2024-01-05", 80]]),
+      { ...measure("reading", "Glucose", "96 mg/dL", "About the same.", [["2025-01-05", 95], ["2025-01-05", 96]]), about: "Glucose is a sugar." },
       measure("reading", "Steps", "9100 steps", "Higher than 5200 on September 7, 2026.", [["2026-09-07", 5200], ["2026-12-31", 9100]]),
     ],
   });
   openApp("#/1/wearable_records");
   const readings = within(await screen.findByRole("region", { name: "Each reading over time" }));
-  expect(readings.getAllByRole("link").map((link) => [link.textContent, link.getAttribute("href")])).toEqual([["Steps", "#/1/results/Steps"], ["Weight", "#/1/results/Weight"]]);
+  expect(readings.getAllByRole("link").map((link) => [link.textContent, link.getAttribute("href")])).toEqual([["Steps", "#/1/results/Steps"], ["Glucose", "#/1/results/Glucose"], ["Weight", "#/1/results/Weight"]]);
   expect(readings.getByText("9100 steps")).toBeInTheDocument();
   expect(readings.getByText("Higher than 5200 on September 7, 2026.")).toBeInTheDocument();
   expect(readings.getAllByRole("img")).toHaveLength(1);
   expect(readings.getByText("Newest January 5, 2024")).toBeInTheDocument();
+  expect(readings.getByText("Newest January 5, 2025")).toBeInTheDocument();
+  expect(readings.getByText("Glucose is a sugar.")).toBeInTheDocument();
+  expect(screen.queryByRole("heading", { name: "Average and range of each reading" })).toBeNull();
 });
 
 test("an overview of readings that fails to load never reads as none", async () => {
@@ -120,6 +124,24 @@ test("a condition shows its sections and switching changes them", async () => {
   expect(screen.getByText(/are recorded yet/)).toBeInTheDocument();
   expect(screen.queryByText(/knows no records/)).toBeNull();
   expect(screen.getByRole("img", { name: /Small line chart for High Cholesterol/ })).toBeInTheDocument();
+});
+
+test("a condition shows only the sections it has records for", async () => {
+  const note = { id: 1, title: "Chest pain", entry_date: "2026-01-01", severity: 7 };
+  conditionsApi([
+    { name: "Gout", mapped: true, records: {} },
+    { name: "Angina", mapped: true, records: { health_entries: [note] } },
+    { name: "Asthma", mapped: true, records: { health_entries: [{ ...note, severity: 40 }] } },
+  ]);
+  openApp("#/1/conditions");
+  const sections = async (name: string) => {
+    await userEvent.click(await screen.findByRole("radio", { name }));
+    return screen.getAllByRole("heading", { level: 2 }).map((heading) => heading.textContent).slice(1, -1);
+  };
+  expect(await sections("Gout")).toEqual([]);
+  expect(await sections("Angina")).toEqual(["Recorded symptom severity", "Source-flag history", "How often recorded", "Linked records"]);
+  expect(await sections("Asthma")).toEqual(["Recorded symptom severity", "Source-flag history", "How often recorded", "Linked records"]);
+  expect(screen.getByText(/Not charted: 1 with a severity/)).toBeInTheDocument();
 });
 
 test("conditions that fail to load never read as none", async () => {
