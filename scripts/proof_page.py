@@ -125,7 +125,10 @@ def _eye(found: dict) -> list[str]:
     lines = []
     for why, places in _by_reason(found["guard"].get("weakened", [])).items():
         rows = "".join(f"<li>{escape(where)}<br><small>{escape('; '.join(what))}</small></li>" for where, what in places.items())
-        lines.append(f"{escape(why[:1].upper() + why[1:])}<details><summary><small>{count(len(places), 'place')}</small></summary><ul>{rows}</ul></details>")
+        named = escape(next(iter(places))) if len(places) == 1 else count(len(places), "place")
+        lines.append(
+            f"<strong>{named}</strong><br>{escape(why[:1].upper() + why[1:])}<details><summary><small>What changed</small></summary><ul>{rows}</ul></details>"
+        )
     if nothing := found["guard"].get("no_promise"):
         lines.append(f"The app changed without touching a promise: {escape(nothing)}")
     return lines
@@ -183,7 +186,7 @@ def page(found: dict, run: str, folder: Path) -> str:
     body = "".join(f"<section><h2>{heading}</h2>{content}</section>" for heading, content in sections)
     when = datetime.now(UTC).strftime("%B %-d, %Y at %H:%M UTC")
     return (
-        f'<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>{title}</title><style>{STYLE}</style>'
+        f'<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><link rel="icon" href="/favicon.svg"><title>{title}</title><style>{STYLE}</style>'
         f'<header class="verdict{" is-bad" if found["problems"] else ""}"><h1>{title}</h1><p>{escape(words)}</p>{f"<ul>{listed}</ul>" if listed else ""}'
         f'<p class="quiet">Version <code data-version="{escape(found["commit"])}">{escape(found["commit"][:7])}</code>, checked {when}. '
         f'GitHub wrote this page after running everything itself. <a href="{escape(run)}">See the run</a></p></header>{body}</html>\n'
