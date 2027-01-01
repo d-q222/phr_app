@@ -337,6 +337,21 @@ what = "the notes left out are not counted"
 file = "doctor_summary.py"
 find = 'return told + _rest(len(ordered) - len(shown), "note")'
 replace = "return told"
+[[promise.sabotage]]
+what = "results the lab flagged are listed as ordinary ones"
+file = "doctor_summary.py"
+find = 'now = [item for item in told if is_source_flagged(item[0].get("flag"))]'
+replace = 'now = [item for item in told if not is_source_flagged(item[0].get("flag"))]'
+[[promise.sabotage]]
+what = "a part left out by choice is not named"
+file = "doctor_summary.py"
+find = 'if left_out else []'
+replace = 'if not left_out else []'
+[[promise.sabotage]]
+what = "one person's questions are printed for another"
+file = "doctor_summary.py"
+find = 'visit_services.open_questions(person_id, db_path)'
+replace = 'visit_services.open_questions(1, db_path)'
 
 [[promise]]
 id = "timeline-tells-it-together"
