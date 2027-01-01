@@ -1,20 +1,21 @@
 import { useCallback, type ReactNode } from "react";
-import { api, send, type Person } from "../api/client";
+import { api, send, type HealthRecord, type Person } from "../api/client";
+import { Measures } from "../body/Measures";
 import { TrendPicker } from "../charts/Charts";
 import { countOf } from "../format";
 import { useApp } from "../people";
-import { Load, Table, useLoad, type Column } from "../ui";
+import { Fold, Load, Table, useLoad, type Column } from "../ui";
 import { RecordPage } from "./RecordPage";
 
-function Measured({ person, table, intro, averages, onChange }: { person: Person; table: string; intro: string; averages?: ReactNode; onChange?: () => void }) {
+function Measured({ person, table, intro, overview, renderExtras, onChange }: { person: Person; table: string; intro: string; overview?: ReactNode; renderExtras: (rows: HealthRecord[]) => ReactNode; onChange?: () => void }) {
   const { recordTypes } = useApp();
   const type = recordTypes.find((item) => item.table === table);
   if (!type) return null;
-  return <RecordPage personId={person.id} type={type} intro={intro} averages={averages} onChange={onChange} renderExtras={(rows) => <TrendPicker table={table} rows={rows} />} />;
+  return <RecordPage personId={person.id} type={type} intro={intro} overview={overview} onChange={onChange} renderExtras={renderExtras} />;
 }
 
 export function Labs({ person }: { person: Person }) {
-  return <Measured person={person} table="lab_results" intro="Results as the lab wrote them, with any flag the lab gave." />;
+  return <Measured person={person} table="lab_results" intro="Results as the lab wrote them, with any flag the lab gave." renderExtras={(rows) => <TrendPicker table="lab_results" rows={rows} />} />;
 }
 
 const SUMMARY: Column[] = [
@@ -26,15 +27,28 @@ const SUMMARY: Column[] = [
   { name: "count", label: "Readings", kind: "number" },
 ];
 
+const chartOf = (rows: HealthRecord[]) => (
+  <Fold title="Chart the readings shown here">
+    <TrendPicker table="wearable_records" rows={rows} />
+  </Fold>
+);
+
 export function Wearables({ person }: { person: Person }) {
-  const load = useCallback(() => send(api.GET("/api/people/{person_id}/reading-summary", { params: { path: { person_id: person.id } } })), [person.id]);
+  const load = useCallback(async () => {
+    const params = { params: { path: { person_id: person.id } } };
+    const [kinds, measures] = await Promise.all([send(api.GET("/api/people/{person_id}/reading-summary", params)), send(api.GET("/api/people/{person_id}/measures", params))]);
+    return { kinds, readings: measures.filter((measure) => measure.kind === "reading").toSorted((a, b) => b.date.localeCompare(a.date)) };
+  }, [person.id]);
   const summary = useLoad(load);
-  const averages = (
-      <Load from={summary} what="The averages">
-        {(kinds) =>
-          kinds.length > 0 && (
-            <details className="averages">
-              <summary>Average and range of each reading</summary>
+  const overview = (
+    <Load from={summary} what="The overview of these readings">
+      {({ kinds, readings }) => (
+        <>
+          <section className="readings" aria-label="Each reading over time">
+            <Measures person={person} measures={readings} />
+          </section>
+          {kinds.length > 0 && (
+            <Fold title="Average and range of each reading">
               <Table
                 columns={SUMMARY}
                 rows={kinds
@@ -55,10 +69,12 @@ export function Wearables({ person }: { person: Person }) {
                     {kind.metric_type}: {countOf(kind.left_out, "reading with a different or missing unit is", "readings with a different or missing unit are")} left out.
                   </p>
                 ))}
-            </details>
-          )
-        }
-      </Load>
+            </Fold>
+          )}
+          <h2 className="every">Every reading</h2>
+        </>
+      )}
+    </Load>
   );
-  return <Measured person={person} table="wearable_records" intro="Readings from devices and home measurements." averages={averages} onChange={summary.reload} />;
+  return <Measured person={person} table="wearable_records" intro="Readings from devices and home measurements." overview={overview} onChange={summary.reload} renderExtras={chartOf} />;
 }

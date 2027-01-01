@@ -63,6 +63,43 @@ test("wearables with nothing to chart show no chart", async () => {
   expect(screen.queryByRole("img")).toBeNull();
 });
 
+test("each kind of reading says its newest value and its change, and lab results stay out", async () => {
+  const measure = (kind: "lab" | "reading", name: string, latest: string, said: string, points: [string, number][]) => ({
+    id: name, kind, name, unit: "", latest, date: points.at(-1)![0], flag: null, low: null, high: null, place: null, direction: null, said, about: null, learn: null, parts: [],
+    points: points.map(([date, value]) => ({ date, value, text: String(value), flag: null })),
+  });
+  fakeApi({
+    ...START,
+    "GET /api/people/1/records/wearable_records": [{ id: 1, metric_type: "Steps", value: 9100, timestamp: "2026-12-31" }],
+    "GET /api/people/1/reading-summary": [],
+    "GET /api/people/1/measures": [
+      measure("lab", "LDL", "106 mg/dL", "Lower than 146.", [["2026-12-01", 106]]),
+      measure("reading", "Weight", "80 kg", "This is the only reading so far.", [["2024-01-05", 80]]),
+      measure("reading", "Steps", "9100 steps", "Higher than 5200 on September 7, 2026.", [["2026-09-07", 5200], ["2026-12-31", 9100]]),
+    ],
+  });
+  openApp("#/1/wearable_records");
+  const readings = within(await screen.findByRole("region", { name: "Each reading over time" }));
+  expect(readings.getAllByRole("link").map((link) => [link.textContent, link.getAttribute("href")])).toEqual([["Steps", "#/1/results/Steps"], ["Weight", "#/1/results/Weight"]]);
+  expect(readings.getByText("9100 steps")).toBeInTheDocument();
+  expect(readings.getByText("Higher than 5200 on September 7, 2026.")).toBeInTheDocument();
+  expect(readings.getAllByRole("img")).toHaveLength(1);
+  expect(readings.getByText("Newest January 5, 2024")).toBeInTheDocument();
+});
+
+test("an overview of readings that fails to load never reads as none", async () => {
+  fakeApi({ ...START, "GET /api/people/1/records/wearable_records": [], "GET /api/people/1/reading-summary": [], "GET /api/people/1/measures": refusal(503, "Busy.") });
+  openApp("#/1/wearable_records");
+  expect(await screen.findByText(/overview of these readings/i)).toHaveTextContent("Busy.");
+});
+
+test("a condition opens on its main measurement, whatever comes first by name", async () => {
+  conditionsApi([{ ...HYPERLIPID, records: { lab_results: [...LABS, { ...LABS[0], id: 9, test_name: "Albumin" }] } }]);
+  openApp("#/1/conditions");
+  expect(await screen.findByRole("checkbox", { name: "LDL" })).toBeChecked();
+  expect(screen.getByRole("checkbox", { name: "Albumin" })).not.toBeChecked();
+});
+
 const CONDITIONS = "GET /api/people/1/condition-records";
 const HYPERLIPID = { name: "High Cholesterol", mapped: true, headline_table: "lab_results", headline_record: "LDL", records: { lab_results: LABS.map((row) => ({ ...row, test_name: "LDL" })) } };
 const conditionsApi = (answer: unknown) => fakeApi({ ...START, [CONDITIONS]: answer, "GET /api/people/1/records/conditions": [] });

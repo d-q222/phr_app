@@ -15,7 +15,10 @@ prototypes stay here as the ideas it came from, not as its look, with the fictio
   Nobody opens the wrong record without noticing. The same color, pale, holds what matters on the sheet. Rust and red are
   left for flags.
 - One main thing per page, and one filled button. Home leads with the body and what is worth raising, then the visit,
-  what is due, earlier flags and changes.
+  what is due, earlier flags and conditions.
+- What only some people want is folded under its own heading: every change, every part of the body, and most charts of a
+  condition. On Home, no flag is
+  shown only inside a fold.
 - Each kind of record has its own drawn icon, on its folder in All records and beside its page's title.
 - A current flag is bold. An earlier one is still there, quieter, with the newest result beside it.
 - A filter says what it does in its own words ("Any time", "Search labs") and fills with color while it is in use. Date

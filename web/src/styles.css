@@ -178,9 +178,15 @@ select.is-set { border-color: var(--ink); background-color: var(--tint); font-we
 .sort .on { fill: var(--ink); }
 .records th[aria-sort] { color: var(--ink); }
 .sort-by { display: none; }
-.averages { margin-bottom: 1.5rem; }
-.averages > summary { margin-bottom: 0.75rem; }
-.averages > p { margin-top: 0.75rem; }
+.fold { margin-top: 1.5rem; border-top: 1px solid var(--line); }
+.fold > summary { display: flex; gap: 0.75rem; align-items: center; justify-content: space-between; min-height: 3.5rem; cursor: pointer; list-style: none; }
+.fold > summary::-webkit-details-marker { display: none; }
+.fold > summary::after { content: ""; flex: none; width: 0.625rem; height: 0.625rem; margin-right: 0.375rem; border: solid var(--edge); border-width: 0 2px 2px 0; transform: translateY(-25%) rotate(45deg); }
+.fold[open] > summary::after { transform: translateY(25%) rotate(-135deg); }
+.fold > summary:hover { text-decoration: underline; }
+.fold h2 { font-size: 1.25rem; }
+.fold > :last-child:not(summary) { margin-bottom: 1.5rem; }
+.fold + .fold { margin-top: 0; }
 .show-all { margin-top: 1rem; }
 .records :is(th, td):first-child { padding-left: 0.75rem; }
 .records td { padding: 0.75rem 0.5rem; border-bottom: 1px solid var(--line); vertical-align: top; overflow-wrap: break-word; }

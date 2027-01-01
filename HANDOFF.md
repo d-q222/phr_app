@@ -21,7 +21,6 @@ The app is finished as a local, free prototype, with a 3D body and the next visi
 - The `Guard` workflow fails to start until the owner allows `pull_request_target` for `.github/workflows/guard.yml` in the
   Actions event policy. Then require `guard-from-main` and remove the bypass in the main branch rules.
 - Try a real patient-portal download and a real iPhone export. Both readers were built from published formats only.
-- The Streamlit demo is down until its owner restarts it at share.streamlit.io. The code it needs is on main.
 
 ## Know before you start
 - `./scripts/verify.sh` runs everything side by side, one line per check. `./scripts/verify.sh --lint` takes two seconds.

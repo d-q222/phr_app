@@ -6,7 +6,7 @@ import { countOf, dayInWords, grouped, isFlagged } from "../format";
 import { Icon } from "../icons";
 import { hrefFor } from "../route";
 import { voiceOf } from "../people";
-import { Load, useLoad } from "../ui";
+import { Fold, Load, useLoad } from "../ui";
 import { ConditionsGlance } from "./Conditions";
 import { Days } from "./Days";
 import { useFolder, type Folder, type FolderState } from "./folder";
@@ -51,12 +51,12 @@ function Overview({ person, data, editor, reload }: { person: Person; data: Home
         </>
       )}
       <Glance person={person} data={data} />
-      <ConditionsGlance person={person} />
       <LeftQuestions person={person} left={left_questions} onAnswered={reload} />
       <div className="columns">
         <ToDo person={person} items={to_do} />
         <FlaggedBefore person={person} flags={flags} />
       </div>
+      <ConditionsGlance person={person} />
       <Changes person={person} changes={changes} />
       <Days days={days} />
       <section className="learn">
@@ -198,8 +198,7 @@ const CHANGES_SHOWN = 6;
 function Changes({ person, changes }: { person: Person; changes: HomeData["changes"] }) {
   if (!changes.length) return null;
   return (
-    <section aria-label="What has changed">
-      <h2>What has changed</h2>
+    <Fold title="What has changed">
       <p className="quiet">From the first result to the newest. A change is not good or bad by itself.</p>
       <ul className="changes">
         {changes.slice(0, CHANGES_SHOWN).map((change) => (
@@ -227,6 +226,6 @@ function Changes({ person, changes }: { person: Person; changes: HomeData["chang
           <a href={hrefFor(person.id, "results")}>All results</a>
         </p>
       )}
-    </section>
+    </Fold>
   );
 }
