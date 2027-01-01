@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import ast
 import io
+import json
 import re
 import subprocess
 import sys
@@ -126,6 +127,7 @@ PAID_AI = by_pattern(
 )
 LEFT_OPEN = by_pattern(r"with sqlite3\.connect\(", "this saves but never closes the file; use closing(sqlite3.connect(...))")
 LITERAL_COLOR = by_pattern(r"#[0-9a-fA-F]{3,8}\b|\brgba?\(", "a color outside web/src/styles.css, so dark mode and contrast miss it; use a variable")
+LOCK = "web/package-lock.json"
 FORBIDDEN_FILES = re.compile(r"\.(?:db|sqlite3?|pem|key|p12)$|(?:^|/)\.env|(?:^|/)secrets\.|^data/|(?:^|/)node_modules/|(?:^|/)dist/")
 
 
@@ -138,6 +140,16 @@ def missing_references(_name: str, text: str) -> Iterator[Problem]:
             yield text.count("\n", 0, match.start()) + 1, f"names a file that is not here: {path}"
         elif test and not any(f"def {test}(" in place.read_text(encoding="utf-8") for place in places):
             yield text.count("\n", 0, match.start()) + 1, f"names a test that is not here: {test}"
+
+
+def missing_packages(lock: str) -> Iterator[str]:
+    packages = json.loads(lock)["packages"]
+    for place, package in packages.items():
+        optional = {name for name, about in package.get("peerDependenciesMeta", {}).items() if about.get("optional")}
+        for name in (package.get("dependencies", {}) | package.get("peerDependencies", {})).keys() - optional:
+            folders = [place[: found.start()] for found in re.finditer("node_modules/", place)] + ([f"{place}/"] if place else [""])
+            if not any(f"{folder}node_modules/{name}" in packages for folder in folders):
+                yield f"{LOCK}: {place} needs {name}, which is not listed, so `npm ci` fails. npm on a Mac drops it: copy its entry back"
 
 
 def problems() -> Iterator[str]:
@@ -153,6 +165,8 @@ def problems() -> Iterator[str]:
             text = path.read_text(encoding="utf-8")
         except UnicodeDecodeError:
             continue
+        if name == LOCK:
+            yield from missing_packages(text)
         is_code = path.suffix in CODE or path.name in IGNORE_FILES
         is_app = is_code and not name.startswith("tests/") and name != "scripts/check_project.py"
         checks = [SECRET, PRIVATE, *([comments, LATER, LEFT_OPEN] if is_code else []), *([PAID_AI, hosts] if is_app else [])]

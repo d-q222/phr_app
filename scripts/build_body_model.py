@@ -14,7 +14,6 @@ import bpy
 from mathutils import Matrix, Vector
 
 SOURCE, OUT = (Path(item) for item in sys.argv[sys.argv.index("--") + 1 :][:2])
-PICTURE = "--picture" in sys.argv
 VESSEL = re.compile(r"aorta|arter|vein|vena cava|venous|pulmonary trunk|celiac trunk|brachiocephalic trunk|costocervical|thyrocervical", re.IGNORECASE)
 
 
@@ -193,19 +192,6 @@ def lungs(chest: tuple[Vector, Vector]) -> list[bpy.types.Object]:
     return [wrap(items, f"{side} lung") for side, items in sides.items()]
 
 
-def picture(name: str, at: tuple[float, float, float], look: float) -> None:
-    scene = bpy.context.scene
-    for hidden in ("reproductive_male", "reproductive_organs"):
-        if hidden in bpy.data.objects:
-            bpy.data.objects[hidden].hide_render = True
-    bpy.ops.object.camera_add(location=at, rotation=(math.pi / 2, 0, math.atan2(at[0], -at[1])))
-    scene.camera = bpy.context.active_object
-    scene.camera.data.type, scene.camera.data.ortho_scale, scene.camera.data.clip_end = "ORTHO", look, 10000
-    scene.render.engine, scene.render.resolution_x, scene.render.resolution_y = "BLENDER_WORKBENCH", 700, 1400
-    scene.display.shading.color_type, scene.render.filepath = "RANDOM", str(OUT / name)
-    bpy.ops.render.render(write_still=True)
-
-
 LAYERS = {
     "bones": lambda: [shape("bones", load(of_kind("bone organ") | named(r"costal cartilage|sternum|manubrium|xiphoid")), 46000, 2.6, 1)],
     "muscles": lambda: [
@@ -337,13 +323,9 @@ def main() -> None:
     wanted = [item for item in sys.argv if item in LAYERS]
     for layer in wanted:
         write(layer, LAYERS[layer]())
-        if PICTURE:
-            picture(f"{layer}.png", (0, -3000, 850), 1800)
         clear()
     if "organs" in sys.argv:
         write("organs", organs())
-        if PICTURE:
-            picture("organs.png", (0, -3000, 1200), 1150)
     if "skin" in sys.argv:
         clear()
         item = load(named(r"^skin$"))[0]
@@ -351,10 +333,6 @@ def main() -> None:
         item = shape("skin", [item], 200000, 4, 0)
         neutral(item)
         write("skin", [shape("skin", [bpy.data.objects["skin"]], 24000, 0, 6)])
-        if PICTURE:
-            picture("skin.png", (0, -3000, 850), 1800)
-            picture("skin-side.png", (-3000, -100, 850), 1800)
-            picture("skin-near.png", (0, -3000, 800), 600)
 
 
 main()
