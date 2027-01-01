@@ -3,6 +3,7 @@ import { api, send, type Person, type Schemas } from "../api/client";
 import { Flag } from "../flags";
 import { countOf, dayInWords } from "../format";
 import { Icon } from "../icons";
+import { Explain } from "../pages/Explain";
 import type { FolderState } from "../pages/folder";
 import { hrefFor } from "../route";
 import { useLoad } from "../ui";
@@ -296,6 +297,7 @@ function PartPanel({ person, part, data, folder, onBack, children }: Pick<Props,
       </p>
       {concerns.length > 0 && <Raised person={person} concerns={concerns} folder={folder} none="" />}
       <Measures person={person} measures={data.measures.filter(touches([part.id]))} />
+      {part.records > 0 && <Explain person={person} question={`What do the records say about the ${part.name.toLowerCase()}, and why are they linked to it?`} />}
       {children !== undefined ? children : (
         <p className="more">
           {part.records ? (

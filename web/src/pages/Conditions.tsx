@@ -22,8 +22,9 @@ import {
   type Point,
   type Series,
 } from "../charts/data";
-import { formatDate, isFlagged, today } from "../format";
+import { countOf, formatDate, isFlagged, today } from "../format";
 import { useApp } from "../people";
+import { hrefFor, useRoute } from "../route";
 import { Load, PageTitle, Notice, Pick, Table, useLoad, type Column } from "../ui";
 import { RecordPage } from "./RecordPage";
 
@@ -37,17 +38,61 @@ const COLUMNS: Record<string, Column[]> = {
   health_entries: [column("entry_date", "Date", "date"), column("title", "Record"), column("severity", "Severity"), column("note", "Note")],
 };
 
+function useConditions(person: Person) {
+  const load = useCallback(() => send(api.GET("/api/people/{person_id}/condition-records", { params: { path: { person_id: person.id } } })), [person.id]);
+  return useLoad(load);
+}
+
+export function ConditionsGlance({ person }: { person: Person }) {
+  const conditions = useConditions(person);
+  return (
+    <section aria-label="Conditions">
+      <h2>Conditions</h2>
+      <Load from={conditions} what="Conditions">
+        {(all) =>
+          all.length === 0 ? (
+            <p>
+              No conditions are written down. <a href={hrefFor(person.id, "conditions")}>Add one a doctor has named</a> to see its records together.
+            </p>
+          ) : (
+            <ul className="condition-glance">
+              {all.map((condition) => (
+                <ConditionCard key={condition.name} person={person} condition={condition} />
+              ))}
+            </ul>
+          )
+        }
+      </Load>
+    </section>
+  );
+}
+
+function ConditionCard({ person, condition }: { person: Person; condition: Condition }) {
+  const { name, source, records } = condition;
+  const total = Object.values(records).reduce((sum, rows) => sum + rows.length, 0);
+  const series = bySeries(headlinePoints(condition)).toSorted((a, b) => (b.at(-1)?.time ?? 0) - (a.at(-1)?.time ?? 0))[0];
+  return (
+    <li>
+      <h3>
+        <a href={hrefFor(person.id, "conditions", name)}>{name}</a>
+      </h3>
+      <p className="quiet small">{[source && `Named by: ${source}`, total ? countOf(total, "linked record") : "No linked records yet"].filter(Boolean).join(". ")}.</p>
+      {series && <Sparkline title={name} points={series} />}
+    </li>
+  );
+}
+
 export function Conditions({ person }: { person: Person }) {
   const { recordTypes } = useApp();
-  const load = useCallback(() => send(api.GET("/api/people/{person_id}/condition-records", { params: { path: { person_id: person.id } } })), [person.id]);
-  const conditions = useLoad(load);
+  const { detail } = useRoute();
+  const conditions = useConditions(person);
   const type = recordTypes.find((item) => item.table === "conditions");
   if (!type) return null;
   return (
     <>
       <PageTitle title={type.title}>Conditions someone has told this family member about, and the records commonly kept for them.</PageTitle>
       <Load from={conditions} what="Records for tracked conditions">
-        {(all) => <Overview all={all} />}
+        {(all) => <Overview key={detail} all={all} start={detail} />}
       </Load>
       <div className="conditions-records">
         <RecordPage personId={person.id} type={type} isPart onChange={conditions.reload} />
@@ -56,8 +101,8 @@ export function Conditions({ person }: { person: Person }) {
   );
 }
 
-function Overview({ all }: { all: Condition[] }) {
-  const [chosen, setChosen] = useState("");
+function Overview({ all, start }: { all: Condition[]; start: string }) {
+  const [chosen, setChosen] = useState(start);
   const selected = all.find((item) => item.name === chosen) ?? all[0];
   if (!selected) return null;
   return (

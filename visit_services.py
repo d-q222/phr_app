@@ -452,6 +452,8 @@ def home(person_id: int, db_path: Database = None) -> dict:
     coming = upcoming(person_id, db_path)
     return {
         "has_records": any(services.list_items(table, person_id, limit=1, db_path=db_path) for table in RECORDS),
+        "medicines_now": sum(services.is_active(row) for row in services.list_items("medications", person_id, db_path=db_path)),
+        "allergies": len(services.list_items("allergies", person_id, db_path=db_path)),
         "folder": folder(person_id, coming[0], db_path) if coming else None,
         "later_visits": coming[1:],
         "left_questions": left_from_earlier(person_id, db_path),

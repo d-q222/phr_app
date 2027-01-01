@@ -65,26 +65,32 @@ test("a summary can be printed and downloaded", async () => {
 test("each choice has its own report, and an AI one keeps saying what it was about", async () => {
   const line = { name: "LDL", detail: "106 mg/dL", date: "2026-03-01", flag: "High", note: "40 lower than the first." };
   const answer = ({ body }: Sent) => {
-    const { focus, use_ai } = body as { focus: string; use_ai: boolean };
+    const { focus: chosen, use_ai } = body as { focus: string[]; use_ai: boolean };
+    const focus = chosen[0];
     const groups = !use_ai && focus === "Lab results" ? [{ heading: "Flagged by the lab", lines: [line] }] : [];
     return { groups, warning: focus === "Symptoms" ? "Seek care." : null, disclaimer: "Not a diagnosis.", ai: use_ai ? ANSWER : null };
   };
   const sent = fakeApi({ [INSIGHTS]: answer });
   openApp("#/1/insights");
   expect(await screen.findByText("Nothing is recorded for this.")).toBeInTheDocument();
-  await userEvent.click(screen.getByRole("radio", { name: "Lab results" }));
+  await userEvent.click(screen.getByRole("checkbox", { name: "Lab results" }));
+  expect(screen.getByRole("checkbox", { name: "Everything" })).not.toBeChecked();
   const [row] = await within(screen.getByRole("region", { name: "Report" })).findAllByRole("listitem");
   expect(row).toHaveTextContent("LDL106 mg/dLHighMarch 1");
   await userEvent.selectOptions(screen.getByLabelText("Dates"), "Choose dates");
   fireEvent.change(screen.getByLabelText("From"), { target: { value: "2026-02-01" } });
   await click("Make an AI report");
   expect(await screen.findByText("Penicillin is recorded as an allergy.")).toBeInTheDocument();
-  expect(posts(sent, "insights").at(-1)?.body).toEqual({ start: "2026-02-01", end: null, focus: "Lab results", use_ai: true });
-  await userEvent.click(screen.getByRole("radio", { name: "Medicines" }));
+  expect(posts(sent, "insights").at(-1)?.body).toEqual({ start: "2026-02-01", end: null, focus: ["Lab results"], use_ai: true });
+  await userEvent.click(screen.getByRole("checkbox", { name: "Medicines" }));
+  expect(posts(sent, "insights").at(-1)?.body).toMatchObject({ focus: ["Lab results", "Medicines"] });
+  await userEvent.click(screen.getByRole("checkbox", { name: "Lab results" }));
   expect(screen.queryByLabelText("Dates")).toBeNull();
-  expect(posts(sent, "insights").at(-1)?.body).toEqual({ start: null, end: null, focus: "Medicines", use_ai: false });
+  expect(posts(sent, "insights").at(-1)?.body).toEqual({ start: null, end: null, focus: ["Medicines"], use_ai: false });
   expect(screen.getByText("Lab results, from Feb 1, 2026.")).toBeInTheDocument();
-  await userEvent.click(screen.getByRole("radio", { name: "Symptoms" }));
+  await userEvent.click(screen.getByRole("checkbox", { name: "Medicines" }));
+  expect(screen.getByRole("checkbox", { name: "Everything" })).toBeChecked();
+  await userEvent.click(screen.getByRole("checkbox", { name: "Symptoms" }));
   expect(await screen.findByText("Seek care.")).toBeInTheDocument();
 });
 

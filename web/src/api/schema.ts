@@ -780,6 +780,8 @@ export interface components {
         ConditionRecords: {
             /** Name */
             name: string;
+            /** Source */
+            source: string | null;
             /** Mapped */
             mapped: boolean;
             /** Headline Table */
@@ -898,6 +900,10 @@ export interface components {
         Home: {
             /** Has Records */
             has_records: boolean;
+            /** Medicines Now */
+            medicines_now: number;
+            /** Allergies */
+            allergies: number;
             folder: components["schemas"]["Folder"] | null;
             /** Later Visits */
             later_visits: {
@@ -949,10 +955,11 @@ export interface components {
             end?: string | null;
             /**
              * Focus
-             * @default Everything
-             * @enum {string}
+             * @default [
+             *       "Everything"
+             *     ]
              */
-            focus: "Everything" | "Lab results" | "Medicines" | "Activity and sleep" | "Weight" | "Symptoms" | "Next visit" | "To do";
+            focus: ("Everything" | "Lab results" | "Medicines" | "Activity and sleep" | "Weight" | "Symptoms" | "Next visit" | "To do")[];
             /**
              * Use Ai
              * @default false

@@ -1,5 +1,5 @@
 import type { HealthRecord, Value } from "../api/client";
-import { dayInWords, dayNumber, dayOf, formatDate, timeOf } from "../format";
+import { countOf, dayInWords, dayNumber, dayOf, formatDate, isFlagged, timeOf } from "../format";
 
 export type Records = Record<string, HealthRecord[]>;
 
@@ -372,4 +372,56 @@ export function happeningsNear(medicines: HealthRecord[], entries: HealthRecord[
       return day && Math.abs(dayNumber(day) - time) <= NEAR ? [{ time: dayNumber(day), date: day, text: what }] : [];
     })
     .toSorted((a, b) => a.time - b.time || a.text.localeCompare(b.text));
+}
+
+const withUnit = ({ value, unit }: Point) => `${value.toLocaleString("en-US")}${unit && ` ${unit}`}`;
+
+function rangeWords({ value, low, high }: Point): string {
+  if (low === null && high === null) return "";
+  const range = low === null ? `up to ${high}` : high === null ? `from ${low}` : `${low} to ${high}`;
+  const place = low !== null && value < low ? "Below" : high !== null && value > high ? "Above" : "Inside";
+  return ` ${place} the range recorded with it, ${range}.`;
+}
+
+export function trendWords(points: Point[]): string {
+  const now = points.at(-1);
+  const before = points.at(-2);
+  if (!now) return "";
+  const change = before ? roundLike(now.value - before.value, [now.value, before.value]) : 0;
+  const compared = !before ? "" : change === 0 ? `, the same as on ${dayInWords(before.date)}` : `, ${change < 0 ? "down" : "up"} from ${withUnit(before)} on ${dayInWords(before.date)}`;
+  const flagged = isFlagged(now.flag) ? ` The source flagged it ${now.flag}.` : "";
+  return `Newest: ${withUnit(now)} on ${dayInWords(now.date)}${compared}.${rangeWords(now)}${flagged}`;
+}
+
+export function spanWords(spans: Span[]): string {
+  const open = spans.filter((span) => span.openEnded).length;
+  return `${countOf(spans.length, "medicine")} recorded. ${open === 0 ? "No end date is missing" : countOf(open, "has no end date", "have no end date")}.`;
+}
+
+export function flagWords(marks: Mark[]): string {
+  const flagged = marks.filter((mark) => isFlagged(mark.flag));
+  const newest = flagged.at(-1);
+  if (!newest) return "The source flagged none of these records. That is not the same as every result being fine.";
+  return `The source flagged ${flagged.length} of ${countOf(marks.length, "record")}. The newest is ${newest.record}, ${newest.flag}, on ${dayInWords(newest.date)}.`;
+}
+
+export function countWords(counts: MonthCount[]): string {
+  const months = new Map<string, number>();
+  for (const { month, count } of counts) months.set(month, (months.get(month) ?? 0) + count);
+  const totals = [...months.values()];
+  return `${countOf(totals.reduce((sum, count) => sum + count, 0), "record")} in all, and never more than ${Math.max(...totals)} in one month.`;
+}
+
+export function spreadWords(ranges: Range[], period: Period): string {
+  const widest = ranges.toSorted((a, b) => b.maximum - b.minimum - (a.maximum - a.minimum))[0];
+  if (!widest || widest.maximum === widest.minimum) return `The readings did not change within any ${period}.`;
+  return `The widest spread in one ${period} was from ${widest.minimum} to ${widest.maximum}, in ${periodLabel(widest.start, period)}.`;
+}
+
+export function severityWords(entries: Severity[]): string {
+  const newest = entries.at(-1);
+  if (!newest) return "";
+  const worst = entries.toSorted((a, b) => b.severity - a.severity)[0];
+  const highest = worst && worst.severity > newest.severity ? ` The highest was ${worst.severity}, on ${dayInWords(worst.date)}.` : entries.length > 1 ? " None was rated higher." : "";
+  return `Newest: ${newest.title}, ${newest.severity} of 10, on ${dayInWords(newest.date)}.${highest}`;
 }

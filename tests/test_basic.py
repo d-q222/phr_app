@@ -114,7 +114,7 @@ def test_person_medication_active_filter_lab_latest_password_reminder_insights_b
     )
     assert services.overdue_reminders(person_id, db_path=db_path)[0]["title"] == "Repeat test"
 
-    [overdue] = insights.report(person_id, "To do", db_path=db_path)["groups"]
+    [overdue] = insights.report(person_id, ["To do"], db_path=db_path)["groups"]
     assert (overdue["heading"], [line["name"] for line in overdue["lines"]]) == ("Overdue", ["Repeat test"])
 
     backup = imports_exports.export_json_backup(db_path=db_path)
@@ -1130,7 +1130,7 @@ def test_readings_in_another_unit_are_never_averaged_or_compared(tmp_path):
     assert "average 79.5 kg over 2 readings (1 with a different or missing unit left out)" in services.generate_provider_summary(person_id, db_path=db_path)
 
     weight_note, sleep_note = (
-        insights.report(person_id, focus, db_path=db_path)["groups"][0]["lines"][0]["note"] for focus in ("Weight", "Activity and sleep")
+        insights.report(person_id, [focus], db_path=db_path)["groups"][0]["lines"][0]["note"] for focus in ("Weight", "Activity and sleep")
     )
     assert weight_note == (
         "Average 79.5 kg over 2 readings (1 with a different or missing unit left out). From 79 to 80. 1 kg lower than the first, on February 1, 2026."
@@ -1156,7 +1156,7 @@ def test_the_latest_reading_is_the_latest_in_time_however_it_was_written(tmp_pat
         services.create_item("wearable_records", person_id, {"metric_type": "Weight", "timestamp": taken, "value": value, "unit": "lb"}, db_path=db_path)
     [weight] = services.wearable_summary(person_id, db_path=db_path)
     assert (weight["latest"], weight["latest_timestamp"], weight["count"]) == (160, times[0], 3)
-    newest, each = insights.report(person_id, "Weight", db_path=db_path)["groups"]
+    newest, each = insights.report(person_id, ["Weight"], db_path=db_path)["groups"]
     assert newest["lines"][0]["note"].endswith(f"{changed}.")
     assert each["lines"][0]["detail"] == "160 lb"
     [*_, last] = visit_services.paired_readings(services.list_items("wearable_records", person_id, db_path=db_path))["Weight", "lb"]

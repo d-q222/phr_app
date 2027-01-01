@@ -257,7 +257,12 @@ REPORTS = {
 }
 
 
-def report(person_id: int, focus: Focus, date_range: tuple | None = None, db_path=db.DB_PATH) -> dict:
+def report(person_id: int, focuses: list[Focus], date_range: tuple | None = None, db_path=db.DB_PATH) -> dict:
     context = collect_health_context(person_id, date_range, db_path=db_path)
-    build, _ = REPORTS[focus]
-    return {"groups": build(context), "warning": URGENT_WARNING if has_urgent_words(context) else None}
+    headings: dict[str, Rows] = {}
+    for focus in dict.fromkeys(focuses):
+        for found in REPORTS[focus][0](context):
+            kept = headings.setdefault(found["heading"], [])
+            kept.extend(item for item in found["lines"] if item not in kept)
+    groups = [{"heading": heading, "lines": lines} for heading, lines in headings.items()]
+    return {"groups": groups, "warning": URGENT_WARNING if has_urgent_words(context) else None}
