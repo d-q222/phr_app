@@ -136,6 +136,15 @@ def test_missing_optional_fields_stay_empty(db_path):
     assert record.body_systems == ("cardiovascular",)
 
 
+def test_only_a_lab_result_shows_the_range_its_lab_gave(db_path):
+    person_id = _person(db_path)
+    _add("lab_results", person_id, {"test_name": "LDL", "lab_date": "2026-01-01", "reference_low": 0, "reference_high": 100}, db_path)
+    _add("wearable_records", person_id, {"metric_type": "Heart Rate", "timestamp": "2026-01-02", "value": 70, "unit": "bpm"}, db_path)
+    found = {record.source_table: record.reference_range for record in get_records_for_body_part(person_id, "heart", db_path)}
+    assert found["wearable_records"] is None
+    assert "100" in str(found["lab_results"])
+
+
 def test_different_source_records_are_not_collapsed(db_path):
     person_id = _person(db_path)
     _add("lab_results", person_id, {"test_name": "LDL", "lab_date": "2026-01-01"}, db_path)

@@ -338,3 +338,6 @@ says = "A deliberate attack on the server by a security expert."
 
 [[unproven]]
 says = "Safari, Firefox and screen readers. The walkthrough uses Chrome."
+
+[[unproven]]
+says = "Older code is less closely watched than new code. On January 1, 2027, 50 of 143 random breaks across the whole app went unnoticed."

@@ -250,9 +250,11 @@ change touched; at most 20 in 100 may go unnoticed.
 
 - A change to the app needs a commit line `Promise: <id>`, or a new or changed promise, or
   `Promise: none because <reason>`.
-- A change that removes or edits an existing check, adds a way to switch one off, or touches a file that decides what
-  passes needs a commit line `Check change: <where> because <reason>`. The owner reads these reasons, so write them for
+- A change that removes or edits an existing test or what tests share, adds a way to switch one off, or touches a file
+  that decides what passes needs a commit line `Check change: <where> because <reason>`, with `<where>` exactly as
+  `scripts/guard.py` prints it. New tests and new rows in a `parametrize` list need none, so prefer adding. The owner reads these reasons, so write them for
   someone who does not read code. Never use one to get past a failure you do not understand.
+- After merging, deploy: the daily check fails while the live demo is behind main.
 - New behavior a person relies on is a new promise, with a break its test notices. Something nobody has checked goes
   under `unproven`, and leaves only when it has been checked.
 - Before pushing: `.venv/bin/python scripts/prove.py`, then `.venv/bin/python scripts/guard.py origin/main HEAD`.

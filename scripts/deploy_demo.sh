@@ -23,6 +23,7 @@ RUN="$(gh run list --workflow verify.yml --event push --commit "$VERSION" --json
 gh run watch "$RUN" --exit-status >/dev/null || stop 'GitHub did not pass this version, so it is not deployed.'
 rm -rf web/public/proof web/public/proof.html
 gh run download "$RUN" --name proof-page --dir web/public
+grep -q 'Every promise held up on this version</h1>' web/public/proof.html || stop 'The proof page says not to trust this version.'
 grep -q "data-version=\"$VERSION\"" web/public/proof.html || stop 'The proof page is about another version.'
 npx --yes vercel deploy --prod --yes --build-env "VITE_VERSION=$VERSION"
 exec python3 scripts/check_demo.py "$VERSION"

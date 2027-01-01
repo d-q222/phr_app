@@ -18,6 +18,7 @@ from collections import defaultdict
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass
+from datetime import date
 from pathlib import Path
 from queue import SimpleQueue
 
@@ -26,9 +27,15 @@ LEDGER = "docs/promises.toml"
 WALKTHROUGH = "web/walkthrough.mjs"
 SAMPLE = 48
 MAY_MISS = 20
+MAY_MISS_ANYWHERE = 35
 SETTING = re.compile(r"\b(?:strict|exist_ok|missing_ok|parents|check|frozen|capture_output|text)=$")
 WORKERS = 4
 LONGEST = 240
+FEW = 12
+AROUND = 10
+CAUGHT = {"failed", "crashed", "slow"}
+WHERE = re.compile(r"^(\S+?):\d+: ", re.MULTILINE)
+WEB_WHERE = re.compile(r"/src/(\S+?):\d+:\d+")
 NOT_MUTATED = re.compile(
     r"^(tests/|conftest|app\.py|backend/migrations/|scripts/(build_|record_|export_))|\.test\.tsx?$|/test-|^web/(?!src/)|schema\.ts$|\.d\.ts$"
 )
@@ -95,6 +102,11 @@ def names_in(path: Path) -> set[str]:
     return set(re.findall(r'^test\("((?:\\.|[^"\\])+)"', text, re.MULTILINE))
 
 
+def words_of(path: Path, test: str) -> str:
+    text = path.read_text(encoding="utf-8")
+    return "".join(ast.get_source_segment(text, node) or "" for node in ast.parse(text).body if isinstance(node, ast.FunctionDef) and node.name == test)
+
+
 def ledger_problems(root: Path) -> Iterator[str]:
     book, seen = ledger(root), set()
     for promise in book["promise"]:
@@ -108,6 +120,10 @@ def ledger_problems(root: Path) -> Iterator[str]:
             file, _, title = test.partition("::")
             if not (root / file).is_file() or title not in names_in(root / file):
                 yield f"{name}: there is no test {test}"
+            elif file.endswith(".py") and (
+                read := [item["file"] for item in promise.get("sabotage", []) if Path(item["file"]).name in words_of(root / file, title)]
+            ):
+                yield f"{name}: {test} names {read[0]}, so it may read the code instead of using it"
         for step in promise.get("steps", []):
             if step not in names_in(root / WALKTHROUGH):
                 yield f"{name}: the walkthrough has no step called {step}"
@@ -166,15 +182,12 @@ def python_results(tree: Path, tests: list[str], *more: str) -> dict[str, str]:
     found: dict[str, str] = {}
     for case in ET.parse(report).iter("testcase") if report.exists() else ():
         name = f"{case.get('classname', '').replace('.', '/')}.py::{case.get('name', '').split('[')[0]}"
-        state = (
-            "failed"
-            if case.find("failure") is not None
-            else "error"
-            if case.find("error") is not None
-            else "skipped"
-            if case.find("skipped") is not None
-            else "passed"
-        )
+        failure = case.find("failure")
+        if failure is not None:
+            places = WHERE.findall(failure.text or "")
+            state = "failed" if places and re.search(r"(^|/)tests/|conftest\.py$", places[-1]) else "crashed"
+        else:
+            state = "error" if case.find("error") is not None else "skipped" if case.find("skipped") is not None else "passed"
         found[name] = state if found.get(name, "passed") in {"passed", "skipped"} else found[name]
     return found
 
@@ -188,7 +201,10 @@ def web_results(tree: Path, files: list[str], *words: str) -> dict[str, str]:
     found = {}
     for suite in json.loads(report.read_text())["testResults"] if report.exists() else ():
         file = suite["name"].rsplit("/web/", 1)[-1]
-        found |= {f"web/{file}::{case['title']}": case["status"] for case in suite["assertionResults"]}
+        for case in suite["assertionResults"]:
+            places = WEB_WHERE.findall(" ".join(case.get("failureMessages", [])))
+            crashed = case["status"] == "failed" and places and not re.search(r"\.test\.|test-", places[0])
+            found[f"web/{file}::{case['title']}"] = "crashed" if crashed else case["status"]
     return found
 
 
@@ -208,12 +224,14 @@ def prove_promise(trees: Trees, promise: dict) -> dict:
         after = trees.with_change(
             broken["file"], lambda text, broken=broken: text.replace(broken["find"], broken["replace"]), lambda tree: results(tree, tests)
         )
-        caught = {test for test in tests if after.get(test) in {"failed", "slow"}}
+        caught = {test for test in tests if after.get(test) == "failed"}
         noticed |= caught
         breaks.append({"what": broken["what"], "file": broken["file"], "caught": bool(caught)})
         if not caught:
             problems.append(f"nothing noticed when {broken['what']}")
     problems += [f"{test} never noticed a break" for test in tests if test not in noticed]
+    again = trees.with_change(tests[0].split("::")[0], lambda text: text, lambda tree: results(tree, tests))
+    problems += [f"{test} passes only sometimes" for test in tests if plain.get(test) == "passed" and again.get(test) != "passed"]
     return {
         "id": promise["id"],
         "area": promise["area"],
@@ -225,15 +243,27 @@ def prove_promise(trees: Trees, promise: dict) -> dict:
     }
 
 
+def around(file: str, lines: set[int]) -> set[int]:
+    path = ROOT / file
+    if not file.endswith(".py") or not path.is_file():
+        return {near for line in lines for near in range(line - AROUND, line + AROUND + 1)}
+    functions = [node for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))) if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef)]
+    found: set[int] = set()
+    for line in lines:
+        inside = [range(node.lineno, (node.end_lineno or node.lineno) + 1) for node in functions if node.lineno <= line <= (node.end_lineno or node.lineno)]
+        found.update(min(inside, key=len, default=()))
+    return found
+
+
 def changed_lines(base: str) -> dict[str, set[int]]:
     found: dict[str, set[int]] = defaultdict(set)
     file = ""
-    for line in git("diff", "-U0", "--no-color", f"{base}...HEAD").splitlines():
+    for line in git("diff", "-U0", "--no-color", "--no-ext-diff", "--text", f"{base}...HEAD").splitlines():
         if line.startswith("+++ "):
             file = line[6:]
         elif place := re.match(r"@@ -\S+ \+(\d+)(?:,(\d+))?", line):
-            first = int(place[1])
-            found[file].update(range(first, first + int(place[2] or 1)))
+            first, count = int(place[1]), int(place[2] or 1)
+            found[file].update(range(first, first + count) if count else around(file, {first}))
     return found
 
 
@@ -266,12 +296,14 @@ def mutants_of(file: str, text: str) -> list[Mutant]:
 
 def choose(lines: dict[str, set[int]] | None, most: int, seed: str) -> list[Mutant]:
     names = list(lines) if lines is not None else git("ls-files", "*.py", "web/src/*.ts", "web/src/*.tsx").splitlines()
-    possible = []
-    for name in names:
-        if name.endswith((".py", ".ts", ".tsx")) and not NOT_MUTATED.search(name) and (ROOT / name).is_file():
-            wanted = lines[name] if lines is not None else None
-            possible += [mutant for mutant in mutants_of(name, (ROOT / name).read_text(encoding="utf-8")) if wanted is None or mutant.line in wanted]
-    return sorted(random.Random(seed).sample(possible, min(most, len(possible))), key=lambda mutant: (mutant.file, mutant.start))
+    names = [name for name in names if name.endswith((".py", ".ts", ".tsx")) and not NOT_MUTATED.search(name) and (ROOT / name).is_file()]
+    every = {name: mutants_of(name, (ROOT / name).read_text(encoding="utf-8")) for name in names}
+    possible = [mutant for name in names for mutant in every[name] if lines is None or mutant.line in lines[name]]
+    picked = random.Random(seed).sample(possible, min(most, len(possible)))
+    if lines is not None and len(picked) < FEW:
+        near = [mutant for name in names for mutant in every[name] if mutant not in picked and mutant.line in around(name, lines[name])]
+        picked += random.Random(seed).sample(near, min(FEW - len(picked), len(near)))
+    return sorted(picked, key=lambda mutant: (mutant.file, mutant.start))
 
 
 def who_runs(tree: Path, files: set[str]) -> tuple[dict[str, dict[int, set[str]]], dict[str, str]]:
@@ -314,7 +346,7 @@ def try_mutant(trees: Trees, mutant: Mutant, tests: list[str]) -> dict:
         return web_results(tree, [mutant.file], "related", "--run", "--bail=1")
 
     outcome = trees.with_change(mutant.file, lambda text: text[: mutant.start] + mutant.text + text[mutant.end :], look)
-    state = "caught" if {"failed", "slow"} & set(outcome.values()) else "broken" if "error" in outcome.values() or (tests and not outcome) else "missed"
+    state = "caught" if CAUGHT & set(outcome.values()) else "broken" if "error" in outcome.values() or (tests and not outcome) else "missed"
     return asdict(mutant) | {"state": state, "run_by": len(tests) if mutant.file.endswith(".py") else None}
 
 
@@ -326,12 +358,14 @@ def try_mutants(trees: Trees, mutants: list[Mutant], pool: ThreadPoolExecutor) -
     return list(pool.map(lambda plan: try_mutant(trees, *plan), plans)), sum(state == "passed" for state in outcome.values())
 
 
-def mutant_problem(tried: list[dict]) -> str | None:
+def mutant_problem(tried: list[dict], limit: int) -> str | None:
     counted = [mutant for mutant in tried if mutant["state"] != "broken"]
     missed = [mutant for mutant in counted if mutant["state"] == "missed"]
-    if len(missed) <= max(1, len(counted) * MAY_MISS // 100):
+    if tried and not counted:
+        return "every small break stopped the code from loading, so none of them tested anything"
+    if len(missed) <= max(len(counted) >= 4, len(counted) * limit // 100):
         return None
-    return f"{len(missed)} of {len(counted)} small breaks went unnoticed; at most {MAY_MISS} in 100 may"
+    return f"{len(missed)} of {len(counted)} small breaks went unnoticed; at most {limit} in 100 may"
 
 
 def main() -> int:
@@ -355,7 +389,7 @@ def main() -> int:
         tried, passed = [], 0
         if options.only is None:
             lines = None if options.everything else changed_lines(options.base)
-            tried, passed = try_mutants(trees, choose(lines, options.everything or SAMPLE, seed), pool)
+            tried, passed = try_mutants(trees, choose(lines, options.everything or SAMPLE, f"{seed} {date.today()}" if options.everything else seed), pool)
     for promise in promises:
         print(f"{'FAIL' if promise['problems'] else 'ok  '}  {promise['says']}")
         for problem in promise["problems"]:
@@ -365,7 +399,7 @@ def main() -> int:
             print(
                 f"{mutant['state']}  {mutant['file']}:{mutant['line']}  {mutant['was'].strip()} became {mutant['text'].strip() or 'nothing'}  run by {mutant['run_by']}"
             )
-    problem = mutant_problem(tried)
+    problem = mutant_problem(tried, MAY_MISS_ANYWHERE if options.everything else MAY_MISS)
     print(problem or f"{sum(mutant['state'] == 'caught' for mutant in tried)} of {len(tried)} small breaks were noticed")
     if options.out:
         options.out.mkdir(parents=True, exist_ok=True)

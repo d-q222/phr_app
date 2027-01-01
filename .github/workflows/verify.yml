@@ -97,7 +97,7 @@ jobs:
       - run: |
           if [[ "$EVENT" == schedule ]]; then choice=(--everything 300); else choice=(--base "$BASE"); fi
           .venv/bin/python scripts/prove.py "${choice[@]}" --out proof
-        env: { EVENT: "${{ github.event_name }}", BASE: "${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || 'HEAD^1' }}" }
+        env: { EVENT: "${{ github.event_name }}", BASE: "${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || github.event.before || 'HEAD^1' }}" }
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with: { name: prove, path: proof, if-no-files-found: ignore }
@@ -112,7 +112,7 @@ jobs:
       - run: |
           git show "$BASE:scripts/guard.py" >"$RUNNER_TEMP/guard.py" 2>/dev/null || cp scripts/guard.py "$RUNNER_TEMP/guard.py"
           python "$RUNNER_TEMP/guard.py" "$BASE" HEAD --out proof
-        env: { BASE: "${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || 'HEAD^1' }}" }
+        env: { BASE: "${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || github.event.before || 'HEAD^1' }}" }
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with: { name: guard, path: proof, if-no-files-found: ignore }

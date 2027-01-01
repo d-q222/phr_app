@@ -231,3 +231,13 @@ test("a result says what the test is, and the AI is asked only when someone pres
   expect(await screen.findByText("LDL was 106 mg/dL.")).toBeInTheDocument();
   expect(screen.queryByText(/No answer was received/)).toBeNull();
 });
+
+test("the visit shown at the top is not listed a second time", async () => {
+  const visit = (id: number, title: string, appointment_date: string) => ({ id, title, provider: null, appointment_date, status: "Scheduled", notes: null });
+  const rows = [FOLDER.visit, visit(6, "Eye exam", "2999-01-02")].map((row) => ({ ...row, appointment_date: row.id === 5 ? "2999-01-01" : row.appointment_date }));
+  fakeApi({ "GET /api/people/1/records/appointments": rows, "GET /api/people/1/visits/5": { ...FOLDER, visit: rows[0] } });
+  openApp("#/1/visits");
+  const coming = (await screen.findByRole("heading", { name: "Coming up" })).closest("section") as HTMLElement;
+  expect(within(coming).getByText("Eye exam")).toBeInTheDocument();
+  expect(within(coming).queryByText("Cardiology consult")).toBeNull();
+});

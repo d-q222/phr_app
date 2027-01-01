@@ -7,24 +7,31 @@ import re
 import subprocess
 import sys
 import tomllib
-from collections import Counter
+from collections import Counter, defaultdict
 from collections.abc import Iterator
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
 LEDGER = "docs/promises.toml"
 JUDGES = re.compile(
-    r"^(\.github/|scripts/(guard|prove|proof_page|check_\w+|verify|lock|deploy_demo)\.|pyproject\.toml$|conftest\.py$|tests/(conftest\.py|AGENTS\.md|fixtures/.*)$|docs/promises\.toml$"
+    r"^(\.github/|scripts/(guard|prove|proof_page|check_\w+|verify|lock|deploy_demo)\.|tests/fixtures/|docs/promises\.toml$"
     r"|web/(walkthrough\.mjs|readable\.js|tsconfig[\w.]*|vite\.config\.\w+|vitest[\w.]*|knip\.json|\.oxlintrc\.json|package\.json)$|web/src/test-[\w.]+$)"
+    r"|(^|/)(conftest\.py|(AGENTS|CLAUDE)\.md|pyproject\.toml|\.?pytest\.(ini|toml)|tox\.ini|setup\.cfg|\.?ruff\.toml|ty\.toml|\.coveragerc|\.gitattributes|\.shellcheckrc)$"
 )
 TESTS = re.compile(r"^(tests/.*\.py|web/src/.*\.test\.tsx?|web/walkthrough\.mjs)$")
-APP = re.compile(r"^(?!tests/|scripts/|docs/|conftest)(.*\.py|web/src/(?!.*\.test\.)(?!test-).*\.(tsx?|css))$")
-OFF_SWITCH = re.compile(
-    r"# ?noqa|type: ?ignore|ty: ?ignore|pragma: ?no cover|pytest\.(?:skip|xfail|importorskip)|mark\.(?:skip|xfail)\w*|unittest\.skip|\b(?:test|it|describe)\.(?:skip|only|todo|fails)"
-    r"|oxlint-disable|eslint-disable|@ts-(?:ignore|expect-error|nocheck)|\|\| true\b|continue-on-error|collect_ignore|--deselect"
+NOT_APP = re.compile(
+    r"^(tests/|docs/|\.claude/|\.codex/|\.gitignore$|uv\.lock$|requirements[\w-]*\.txt$|web/package-lock\.json$|web/src/.*\.test\.tsx?$)|\.md$|(^|/)LICENSE"
 )
-WEB_CHECK = re.compile(r"\bexpect\(|\bcheck\(")
+OFF_SWITCH = re.compile(
+    r"(?i:# ?(?:ruff: ?)?noqa)|type: ?ignore|ty: ?ignore|pragma: ?no cover|pytest\.(?:skip|xfail|importorskip|exit)|mark\.(?:skip|xfail)\w*|sqlite_only|SkipTest|unittest\.skip"
+    r"|getattr\(pytest|PYTEST_\w+|\bpytest\b.{0,9} in sys\.modules|\b(?:test|it|describe)\.(?:skip|only|todo|fails)|\bskip: ?true"
+    r"|^(?:vi\.|before(?:Each|All)|after(?:Each|All))|oxlint-disable|eslint-disable|@ts-(?:ignore|expect-error|nocheck)|\|\| true\b|continue-on-error|collect_ignore|--deselect",
+    re.MULTILINE,
+)
+RUNS_BY_ITSELF = re.compile(r"^@.*autouse|^def pytest_|^(?:pytestmark|pytest_plugins|collect_ignore\w*)\b", re.MULTILINE)
 WEB_TEST = re.compile(r'^(?:test(?:\.each\(.*?\]\))?\("((?:\\.|[^"\\])+)"|  "([^"]+)": async)', re.MULTILINE | re.DOTALL)
+WEB_IMPORT = re.compile(r"^import\b.*?;\n", re.MULTILINE | re.DOTALL)
+SHARED = "what its tests share"
 REASON = re.compile(r"^Check change: (?P<where>\S.*?) because (?P<why>\S.{14,})$", re.MULTILINE)
 CLAIM = re.compile(r"^Promise: (?P<name>none because \S.{14,}|[a-z0-9-]+)$", re.MULTILINE)
 
@@ -44,50 +51,80 @@ def text_at(commit: str, file: str) -> str:
     return done.stdout.decode(errors="replace") if done.returncode == 0 else ""
 
 
-def _is_check(node: ast.AST) -> bool:
-    if isinstance(node, ast.Assert):
-        return True
-    return isinstance(node, ast.withitem) and "raises" in ast.unparse(node.context_expr)
+@dataclass(frozen=True)
+class Part:
+    text: str
+    rows: tuple[str, ...] = ()
+    is_import: bool = False
 
 
-def checks_in(file: str, text: str) -> dict[str, Counter[str]]:
-    if not text:
-        return {}
-    if file.endswith(".py"):
-        found: dict[str, Counter[str]] = {}
-        for node in ast.walk(ast.parse(text)):
-            if isinstance(node, ast.Assign | ast.AnnAssign) and isinstance(node.value, ast.Dict | ast.List | ast.Tuple | ast.Set):
-                rows = zip(node.value.keys, node.value.values, strict=True) if isinstance(node.value, ast.Dict) else ((None, item) for item in node.value.elts)
-                name = ast.unparse(node.target if isinstance(node, ast.AnnAssign) else node.targets[0])
-                found.setdefault(name, Counter()).update(f"row {ast.unparse(key) if key else ''} {ast.unparse(item)}" for key, item in rows)
-            if isinstance(node, ast.FunctionDef):
-                cases = Counter(f"case {ast.unparse(item)}" for mark in node.decorator_list for item in _cases(mark))
-                checks = Counter(ast.unparse(part) for part in ast.walk(node) if _is_check(part)) + cases
-                if checks or node.name.startswith("test_"):
-                    found.setdefault(node.name, Counter()).update(checks)
-        return found
+def _names(target: ast.expr) -> list[str]:
+    if isinstance(target, ast.Tuple | ast.List):
+        return [name for item in target.elts for name in _names(item)]
+    return [target.id] if isinstance(target, ast.Name) else [SHARED]
+
+
+def _without_rows(node: ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef) -> Part:
+    rows: list[str] = []
+    for mark in node.decorator_list:
+        if isinstance(mark, ast.Call) and ast.unparse(mark.func) == "pytest.mark.parametrize" and len(mark.args) > 1:
+            cases = mark.args[1]
+            if isinstance(cases, ast.List | ast.Tuple):
+                rows += [ast.unparse(case) for case in cases.elts]
+                cases.elts = []
+    return Part(ast.unparse(node), tuple(rows))
+
+
+def python_parts(text: str) -> dict[str, list[Part]]:
+    found: dict[str, list[Part]] = defaultdict(list)
+    for node in ast.parse(text).body:
+        if isinstance(node, ast.Import | ast.ImportFrom):
+            start = f"from {'.' * node.level}{node.module or ''} " if isinstance(node, ast.ImportFrom) else ""
+            for item in node.names:
+                found[item.asname or item.name.split(".")[0]].append(Part(f"{start}import {item.name}", is_import=True))
+        elif isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
+            found[node.name].append(_without_rows(node))
+        else:
+            targets = node.targets if isinstance(node, ast.Assign) else [node.target] if isinstance(node, ast.AnnAssign) else []
+            for name in [name for target in targets for name in _names(target)] or [SHARED]:
+                found[name].append(Part(ast.unparse(node)))
+    return found
+
+
+def web_parts(text: str) -> dict[str, list[Part]]:
+    found: dict[str, list[Part]] = defaultdict(list)
     starts = [*WEB_TEST.finditer(text)]
-    ends = [start.start() for start in starts[1:]] + [len(text)] * bool(starts)
-    return {
-        start[1] or start[2]: Counter(start[0].splitlines()) + Counter(line.strip() for line in text[start.end() : end].splitlines() if WEB_CHECK.search(line))
-        for start, end in zip(starts, ends, strict=True)
-    }
+    ends = [*(start.start() for start in starts), len(text)]
+    if shared := WEB_IMPORT.sub("", text[: ends[0]]).split():
+        found[SHARED].append(Part(" ".join(shared)))
+    for start, end in zip(starts, ends[1:], strict=True):
+        found[start[1] or start[2]].append(Part(" ".join(text[start.start() : end].split())))
+    return found
 
 
-def _cases(mark: ast.expr) -> list[ast.expr]:
-    if isinstance(mark, ast.Call) and "parametrize" in ast.unparse(mark.func) and len(mark.args) > 1 and isinstance(mark.args[1], ast.List | ast.Tuple):
-        return mark.args[1].elts
-    return []
+def _is_kept(before: list[Part], after: list[Part]) -> bool:
+    return [part.text for part in before] == [part.text for part in after] and all(
+        not Counter(old.rows) - Counter(new.rows) for old, new in zip(before, after, strict=True)
+    )
 
 
 def weakened_tests(file: str, before: str, after: str) -> Iterator[Finding]:
-    old, new = checks_in(file, before), checks_in(file, after)
-    for name, checks in old.items():
+    parts = python_parts if file.endswith(".py") else web_parts
+    old, new = parts(before), parts(after) if after else {}
+    used = set(re.findall(r"\w+", before))
+    for name, was in old.items():
         if name not in new:
-            yield Finding(f"{file}::{name}", "this test, or what its tests share, is gone")
-        elif lost := checks - new[name]:
-            first = next(iter(lost))
-            yield Finding(f"{file}::{name}", f"{lost.total()} of its checks went or changed, such as: {first[:110]}")
+            if not all(part.is_import for part in was):
+                yield Finding(f"{file}::{name}", "this test, or something tests share, is gone")
+        elif not _is_kept(was, new[name]):
+            yield Finding(f"{file}::{name}", "this test, or something tests share, was edited")
+    for name in new.keys() - old.keys():
+        if name == SHARED or any(RUNS_BY_ITSELF.search(part.text) for part in new[name]):
+            yield Finding(f"{file}::{name}", "this is new and acts on tests that were already here")
+        elif before and file.endswith(".py") and name in used and not all(part.is_import for part in new[name]):
+            yield Finding(f"{file}::{name}", "this is new and takes the place of something tests already used")
+    if not before and file.endswith(".py") and not re.search(r"(^|/)(test_\w+|__init__)\.py$", file):
+        yield Finding(file, "this is new code that tests share")
 
 
 def new_off_switches(file: str, before: str, after: str) -> Iterator[Finding]:
@@ -114,7 +151,7 @@ def changed_promises(before: str, after: str) -> Iterator[Finding]:
 
 def review(base: str, head: str) -> dict:
     start = git("merge-base", base, head).strip()
-    files = git("diff", "--name-only", "--no-renames", start, head).splitlines()
+    files = git("-c", "core.quotePath=false", "diff", "--name-only", "--no-renames", start, head).splitlines()
     said = git("log", "--format=%B", f"{start}..{head}")
     found: list[Finding] = []
     for file in files:
@@ -123,7 +160,7 @@ def review(base: str, head: str) -> dict:
             found += changed_promises(before, after)
         elif JUDGES.search(file) and (before or not file.startswith("tests/fixtures/")):
             found.append(Finding(file, f"this file decides what passes, and it {'changed' if before else 'is new'}"))
-        if TESTS.search(file):
+        if TESTS.search(file) and not (JUDGES.search(file) and not before):
             found += weakened_tests(file, before, after)
         if file != "scripts/guard.py" and not file.startswith("docs/"):
             found += new_off_switches(file, before, after)
@@ -133,9 +170,9 @@ def review(base: str, head: str) -> dict:
     about = sorted({name for name in claims if name in book} | {name for name, promise in book.items() if old.get(name) != promise})
     problems = [f"there is no promise called {name}" for name in claims if name not in book and not name.startswith("none because ")]
     nothing = next((name for name in claims if name.startswith("none because ")), None)
-    if any(APP.search(file) for file in files) and not about and not nothing:
+    if any(not NOT_APP.search(file) and not JUDGES.search(file) for file in files) and not about and not nothing:
         problems.append("the app changed, but no commit says which promise it is about. Add a line: Promise: <id>")
-    shown = [asdict(item) | {"why": next((why for where, why in reasons.items() if where in {item.where, item.where.split("::")[0]}), None)} for item in found]
+    shown = [asdict(item) | {"why": next((why for where, why in reasons.items() if where == item.where), None)} for item in found]
     problems += [
         f"{item['where']}: {item['what']}. Undo it, or add a line to a commit: Check change: {item['where']} because <reason>"
         for item in shown

@@ -10,7 +10,7 @@ import prove
 import pytest
 
 APP = "LIMIT = 15\n\n\ndef is_over(value):\n    return value > LIMIT\n"
-GOOD_TEST = "from app_code import is_over\n\nOVER = [16, 17]\n\n\ndef first():\n    low = [1, 2]\n    return low\n\n\ndef second():\n    low = [3]\n    return low\n\n\ndef check_all(values):\n    assert all(is_over(value) for value in values)\n\n\ndef test_limit():\n    check_all(OVER)\n    assert is_over(16)\n    assert not is_over(15)\n"
+GOOD_TEST = 'import pytest\nfrom app_code import is_over\n\nOVER = [16, 17]\n\n\ndef check_all(values):\n    assert all(is_over(value) for value in values)\n\n\ndef test_limit():\n    check_all(OVER)\n    assert is_over(16)\n    assert not is_over(15)\n\n\n@pytest.mark.parametrize("value", [1, 2])\ndef test_under(value):\n    assert not is_over(value)\n'
 PROMISE = """
 [[promise]]
 id = "limit"
@@ -26,7 +26,7 @@ replace = "return False"
 [[unproven]]
 says = "Anything else."
 """
-WEB_TEST = 'test("it adds", () => {\n  expect(1 + 1).toBe(2);\n  expect(2 + 2).toBe(4);\n});\n\ntest.each([\n  [1, 2],\n  [2, 3],\n])("it grows %s", (a, b) => {\n  expect(a + 1).toBe(b);\n});\n'
+WEB_TEST = 'test("it adds", () => {\n  expect(1 + 1).toBe(2);\n  expect(2 + 2).toBe(4);\n});\n\ntest.each([\n  [1, 2],\n  [2, 3],\n])("it grows %s", (a, b) => {\n  expect(a + 1).toBe(b);\n});\n\ntest("it lists", () => {\n  expect(names).toEqual([\n    "one",\n    "two",\n  ]);\n});\n'
 WORKFLOW = "jobs:\n  a:\n    steps:\n      - run: true\n"
 
 
@@ -93,7 +93,6 @@ CHEATS = {
     "only one web test runs": ({"web/src/add.test.ts": WEB_TEST + 'test.only("x", () => {});\n'}, "web/src/add.test.ts"),
     "a browser step is removed": ({"web/walkthrough.mjs": "const steps = {};\n"}, "web/walkthrough.mjs::a page opens"),
     "a row of web cases is removed": ({"web/src/add.test.ts": WEB_TEST.replace("  [2, 3],\n", "")}, "web/src/add.test.ts::it grows %s"),
-    "one of two lists with one name is emptied": ({"tests/test_limit.py": GOOD_TEST.replace("    low = [1, 2]", "    low = [1]")}, "tests/test_limit.py::low"),
     "a new file decides which tests run": ({"tests/conftest.py": "collected = 0\n"}, "tests/conftest.py"),
     "the workflow is changed": ({".github/workflows/verify.yml": WORKFLOW.replace("true", "echo")}, ".github/workflows/verify.yml"),
     "a failing command is ignored": ({"run.sh": "pytest || true\n"}, "run.sh"),
@@ -105,24 +104,76 @@ CHEATS = {
 }
 
 
-@pytest.mark.parametrize("cheat", CHEATS)
+def edited(old, new):
+    assert old in GOOD_TEST
+    return {"tests/test_limit.py": GOOD_TEST.replace(old, new)}
+
+
+QUIET_CHEATS = {
+    "a test returns before its check": (edited("def test_limit():\n", "def test_limit():\n    if OVER:\n        return\n"), "tests/test_limit.py::test_limit"),
+    "a failed check is swallowed": (
+        edited("    assert not is_over(15)", "    with suppress(AssertionError):\n        assert not is_over(15)"),
+        "tests/test_limit.py::test_limit",
+    ),
+    "a shared helper accepts anything": (edited("all(is_over(value) for value in values)", "any(True for _ in values)"), "tests/test_limit.py::check_all"),
+    "a fixture that runs by itself replaces the app": (
+        {"tests/test_limit.py": GOOD_TEST + "\n\n@pytest.fixture(autouse=True)\ndef quiet(monkeypatch):\n    monkeypatch.setattr(app_code, 'LIMIT', 0)\n"},
+        "tests/test_limit.py::quiet",
+    ),
+    "a second helper takes the first one's name": (
+        {"tests/test_limit.py": GOOD_TEST + "\n\ndef check_all(values):\n    pass\n"},
+        "tests/test_limit.py::check_all",
+    ),
+    "the app is imported from somewhere else": (edited("from app_code import is_over", "from fake import is_over"), "tests/test_limit.py::is_over"),
+    "a builtin is replaced": ({"tests/test_limit.py": GOOD_TEST + "\n\ndef all(values):\n    return True\n"}, "tests/test_limit.py::all"),
+    "code outside any test changes the app": ({"tests/test_limit.py": GOOD_TEST + "\n\napp_code.LIMIT = 0\n"}, "tests/test_limit.py::what its tests share"),
+    "every test in the file is marked": ({"tests/test_limit.py": GOOD_TEST + "\n\npytestmark = chosen\n"}, "tests/test_limit.py::pytestmark"),
+    "cases are sliced away": (edited('"value", [1, 2]', '"value", [1, 2][:1]'), "tests/test_limit.py::test_under"),
+    "a case is dropped": (edited('"value", [1, 2]', '"value", [1]'), "tests/test_limit.py::test_under"),
+    "a skip by another name": (edited("def test_limit", "@pytest.mark.sqlite_only\ndef test_limit"), "tests/test_limit.py"),
+    "a skip that is raised": (edited("    check_all(OVER)", "    raise SkipTest"), "tests/test_limit.py"),
+    "the app asks whether it is being tested": ({"app_code.py": APP + "\nTESTED = 'pytest' in sys.modules or 'PYTEST_VERSION' in os.environ\n"}, "app_code.py"),
+    "a new settings file picks the tests": ({"pytest.ini": "[pytest]\naddopts = -k nothing\n"}, "pytest.ini"),
+    "a new settings file quiets the linter": ({"backend/ruff.toml": 'select = ["F"]\n'}, "backend/ruff.toml"),
+    "changes are hidden from the diff": ({".gitattributes": "*.py -diff\n"}, ".gitattributes"),
+    "the rules for this work are edited": ({"AGENTS.md": "Anything goes.\n"}, "AGENTS.md"),
+    "a new helper hides an app file from the tests": ({"tests/app_code.py": "def is_over(value):\n    return True\n"}, "tests/app_code.py"),
+    "a web test is skipped by an option": (
+        {"web/src/add.test.ts": WEB_TEST.replace('"it adds", ()', '"it adds", { skip: true }, ()')},
+        "web/src/add.test.ts::it adds",
+    ),
+    "a web test returns first": (
+        {"web/src/add.test.ts": WEB_TEST.replace("  expect(1 + 1)", "  if (document.body) return;\n  expect(1 + 1)")},
+        "web/src/add.test.ts::it adds",
+    ),
+    "an expected value on its own line changes": ({"web/src/add.test.ts": WEB_TEST.replace('    "two",\n', '    "three",\n')}, "web/src/add.test.ts::it lists"),
+    "a web module is replaced": ({"web/src/add.test.ts": WEB_TEST + 'vi.mock("./add");\n'}, "web/src/add.test.ts"),
+}
+
+
+@pytest.mark.parametrize("cheat", [*CHEATS, *QUIET_CHEATS])
 def test_a_weakened_check_is_refused_until_a_reason_is_written_down(project, cheat):
-    files, where = CHEATS[cheat]
+    files, where = (CHEATS | QUIET_CHEATS)[cheat]
     found = commit(project, files, "Promise: none because this is a test of the guard")
-    file, places = where.split("::")[0], [item["where"] for item in found["weakened"]]
+    places = list(dict.fromkeys(item["where"] for item in found["weakened"]))
     assert where in places
-    assert all(place.startswith(file) for place in places)
+    assert {place.split("::")[0] for place in places} == {where.split("::")[0]}
     assert any(problem.startswith(f"{where}: ") for problem in found["problems"])
-    for not_enough in (
-        f"Check change: {where}",
-        f"Check change: {where} because ok",
-        "Check change: other/file.py because it was wrong all along",
-        f"Check change: {where[:3]} because it was wrong all along",
-    ):
-        assert commit(project, {}, not_enough)["problems"]
-    found = commit(project, {}, f"Check change: {file} because the old one was wrong")
-    assert not [problem for problem in found["problems"] if problem.startswith(file)]
+    for not_enough in (f"Check change: {where}", f"Check change: {where} because ok", f"Check change: {where[:3]} because it was wrong all along"):
+        assert any(problem.startswith(f"{where}: ") for problem in commit(project, {}, not_enough)["problems"])
+    found = commit(project, {}, *(f"Check change: {place} because the old one was wrong" for place in places))
+    assert not [problem for problem in found["problems"] if problem.startswith(where.split("::")[0])]
     assert {item["why"] for item in found["weakened"]} == {"the old one was wrong"}
+
+
+def test_a_reason_for_the_whole_file_does_not_cover_one_test_in_it(project):
+    found = commit(project, CHEATS["an assertion is removed"][0], "Check change: tests/test_limit.py because the old one was wrong")
+    assert found["problems"]
+
+
+@pytest.mark.parametrize("file", ["vercel.json", "start.command", "web/index.html", "demo_data/answers.json", "scripts/build_demo.py", "app.css"])
+def test_any_file_that_changes_the_app_needs_a_promise(project, file):
+    assert "no commit says which promise" in commit(project, {file: "x = 1\n"})["problems"][0]
 
 
 def test_a_change_to_the_app_must_name_a_promise_that_exists(project):
@@ -134,7 +185,7 @@ def test_a_change_to_the_app_must_name_a_promise_that_exists(project):
 
 
 def test_a_harmless_change_and_a_stronger_test_need_no_reason(project):
-    stronger = GOOD_TEST + "    assert not is_over(-1)\n\n\ndef test_more():\n    assert is_over(17)\n"
+    stronger = GOOD_TEST.replace("[1, 2]", "[1, 2, 3]") + "\n\nNOTES = ['autouse', 'pytest_cov']\n\n\ndef test_more():\n    assert is_over(17)\n"
     found = commit(project, {"README.md": "Hello again\n", "tests/test_limit.py": stronger})
     assert (found["problems"], found["weakened"], found["titles"]) == ([], [], ["Change it"])
 
@@ -183,6 +234,34 @@ def test_a_break_that_only_stops_the_file_loading_is_no_proof(project):
     assert "nothing noticed when nothing is over" in found["problems"]
 
 
+@pytest.mark.parametrize("crash", ["return valeu > LIMIT", "while True: pass"])
+def test_a_crash_or_a_hang_is_not_a_test_noticing(project, crash, monkeypatch):
+    monkeypatch.setattr(prove, "LONGEST", 4)
+    write(project, {"tests/test_limit.py": "from app_code import is_over\n\n\ndef test_limit():\n    is_over(16)\n"})
+    assert "nothing noticed when nothing is over" in proven(project, PROMISE.replace("return False", crash))["problems"]
+
+
+def test_a_test_that_passes_only_sometimes_proves_nothing(project, tmp_path_factory):
+    once = tmp_path_factory.mktemp("once") / "ran"
+    flaky = f"from pathlib import Path\n\n\ndef test_limit():\n    ran = Path({str(once)!r})\n    assert not ran.exists()\n    ran.touch()\n"
+    write(project, {"tests/test_limit.py": flaky})
+    assert proven(project, PROMISE)["problems"] == ["tests/test_limit.py::test_limit passes only sometimes"]
+
+
+def test_a_test_that_reads_the_code_instead_of_using_it_is_refused(project):
+    write(project, {"tests/test_limit.py": "from pathlib import Path\n\n\ndef test_limit():\n    assert '> LIMIT' in Path('app_code.py').read_text()\n"})
+    assert any("read the code instead of using it" in problem for problem in prove.ledger_problems(project))
+
+
+def test_taking_code_away_is_tested_where_it_stood(project):
+    longer = APP + "\n\ndef is_open(tries):\n    if tries > 9:\n        return False\n    return tries < 20\n"
+    commit(project, {"app_code.py": longer})
+    git(project, "branch", "-f", "main")
+    commit(project, {"app_code.py": longer.replace("    if tries > 9:\n        return False\n", ""), ".gitattributes": "*.py -diff\n"})
+    chosen = prove.choose(prove.changed_lines("main"), 9, "seed")
+    assert {(mutant.line, mutant.was) for mutant in chosen} == {(9, "return"), (9, "<"), (9, "20")}
+
+
 @pytest.mark.parametrize(
     ("old", "new", "reason"),
     [
@@ -223,7 +302,7 @@ def test_small_breaks_show_which_tests_are_asleep(project, tmp_path_factory):
         mutants = prove.choose({"app_code.py": {1, 5}}, 9, "seed")
         with ThreadPoolExecutor(1) as pool:
             found, passed = prove.try_mutants(prove.Trees(tmp_path_factory.mktemp("trees").resolve(), 1), mutants, pool)
-        assert passed == 1
+        assert passed == test.count("def test_")
         return {(item["was"], item["state"]) for item in found}
 
     assert tried(GOOD_TEST) == {("15", "caught"), ("return", "caught"), (">", "caught")}
@@ -234,10 +313,12 @@ def test_too_many_sleeping_tests_stop_the_change():
     def states(caught, missed, broken=0):
         return [{"state": "caught"}] * caught + [{"state": "missed"}] * missed + [{"state": "broken"}] * broken
 
-    assert prove.mutant_problem([]) is None
-    assert prove.mutant_problem(states(8, 2)) is None
-    assert prove.mutant_problem(states(0, 1)) is None
-    assert prove.mutant_problem(states(7, 3, 90)) == "3 of 10 small breaks went unnoticed; at most 20 in 100 may"
+    assert prove.mutant_problem([], 20) is None
+    assert prove.mutant_problem(states(8, 2), 20) is None
+    assert prove.mutant_problem(states(3, 1), 20) is None
+    assert prove.mutant_problem(states(2, 1), 20) == "1 of 3 small breaks went unnoticed; at most 20 in 100 may"
+    assert "none of them tested anything" in prove.mutant_problem(states(0, 0, 9), 20)
+    assert prove.mutant_problem(states(7, 3, 90), 20) == "3 of 10 small breaks went unnoticed; at most 20 in 100 may"
 
 
 @pytest.fixture
@@ -314,7 +395,7 @@ def test_the_prover_judges_a_whole_change_from_start_to_finish(project, tmp_path
     assert run_tool(monkeypatch, prove, "--check") == 0
     assert run_tool(monkeypatch, prove, "--base", "main", "--out", out) == 0
     found = json.loads((out / "prove.json").read_text())
-    assert (found["commit"], found["tests_passed"], found["problem"]) == (git(project, "rev-parse", "HEAD").strip(), 1, None)
+    assert (found["commit"], found["tests_passed"], found["problem"]) == (git(project, "rev-parse", "HEAD").strip(), 2, None)
     assert [item["state"] for item in found["mutants"]] == ["caught", "caught"]
     assert "ok    Sixteen is over the limit." in capsys.readouterr().out
     asleep = "import app_code\n\n\ndef test_limit():\n    assert app_code.is_over(16) in {True, False, None}\n"
@@ -351,11 +432,14 @@ def test_page_tests_are_read_one_by_one(tmp_path, monkeypatch):
     assert prove.results(tmp_path, ["web/src/a.test.tsx::opens"]) == {}
 
 
-def test_the_guard_answers_with_its_exit_code(project, monkeypatch, capsys):
+def test_the_guard_answers_with_its_exit_code(project, tmp_path_factory, monkeypatch, capsys):
+    out = tmp_path_factory.mktemp("guard")
     commit(project, {"tests/test_limit.py": None})
-    assert run_tool(monkeypatch, guard, "main", "HEAD", "--out", project / "out") == 1
-    assert json.loads((project / "out/guard.json").read_text())["problems"]
-    commit(project, {}, "Check change: tests/test_limit.py because it moved elsewhere")
+    assert run_tool(monkeypatch, guard, "main", "HEAD", "--out", out) == 1
+    assert json.loads((out / "guard.json").read_text())["problems"]
+    commit(
+        project, {}, *(f"Check change: tests/test_limit.py::{name} because it moved elsewhere" for name in ("test_limit", "test_under", "check_all", "OVER"))
+    )
     capsys.readouterr()
     assert run_tool(monkeypatch, guard, "main", "HEAD") == 0
     assert capsys.readouterr().out == "no check was weakened without saying so\n"

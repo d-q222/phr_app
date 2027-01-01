@@ -108,6 +108,36 @@ def test_an_identifier_that_looks_like_an_id_takes_nobodys_records(home):
     assert [person["name"] for person in tables["people"] if person["id"] == owner] == ["First"]
 
 
+@pytest.mark.parametrize(("system", "owner"), [("http://north.example", "North"), ("http://south.example", "South"), (None, None)])
+def test_the_same_number_at_two_hospitals_is_two_people(home, system, owner):
+    client, _, _, db_path = home
+    people = [
+        PATIENT | {"id": name, "name": [{"text": name}], "birthDate": born, "identifier": [{"system": f"http://{name.lower()}.example", "value": "77"}]}
+        for name, born in (("North", "1980-01-01"), ("South", "1990-01-01"))
+    ]
+    identifier = {"value": "77"} | ({"system": system} if system else {})
+    allergy = {"resourceType": "AllergyIntolerance", "code": {"text": "Dust"}, "patient": {"identifier": identifier}}
+    assert client.post("/api/import/fhir", content=_bundle(*people, allergy)).status_code == 200
+    tables = db.export_all_tables(db_path=db_path)
+    names = {person["id"]: person["name"] for person in tables["people"]}
+    assert [names[row["person_id"]] for row in tables["allergies"] if row["allergen"] == "Dust"] == ([owner] if owner else [])
+
+
+def test_a_vital_sign_with_no_number_is_left_out(home):
+    client, _, _, db_path = home
+    code = {"coding": [{"system": "http://loinc.org", "code": "8867-4"}]}
+    pulse = {
+        "resourceType": "Observation",
+        "status": "final",
+        "subject": {"reference": f"Patient/{PATIENT['id']}"},
+        "code": code,
+        "effectiveDateTime": "2026-01-05",
+    }
+    pulses = [pulse | {"valueQuantity": quantity} for quantity in ({"value": 70, "unit": "/min"}, {"unit": "/min"})]
+    assert client.post("/api/import/fhir", content=_bundle(PATIENT, *pulses)).status_code == 200
+    assert [row["value"] for row in db.export_all_tables(db_path=db_path)["wearable_records"] if row["metric_type"] == "Heart Rate"] == [70]
+
+
 @pytest.mark.parametrize("route", ["import/backup?clear_existing=true", "import/fhir", "people/{id}/import/labs"])
 def test_a_lock_set_while_a_file_is_arriving_still_counts(home, route):
     client, alice, _, db_path = home

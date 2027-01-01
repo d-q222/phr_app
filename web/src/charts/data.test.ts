@@ -103,6 +103,13 @@ test("severity keeps whole numbers from 1 to 10 and counts the rest", () => {
   const rows = [3, "8", 0, 11, "bad", 2.5, null].map((severity) => ({ entry_date: "2026-01-01", severity }));
   expect(severityPoints(rows).map((entry) => entry.severity)).toEqual([3, 8]);
   expect(uncharted(rows)).toBe(4);
+  const dated = ["2026-02-01", "2026-03-01", "2026-01-01"].map((entry_date) => ({ entry_date, severity: 5 }));
+  expect(severityPoints(dated).map((entry) => entry.date)).toEqual(["2026-01-01", "2026-02-01", "2026-03-01"]);
+});
+
+test("the newest result is the one with the latest date, whatever order it was typed in", () => {
+  const [found] = testsOf([lab(1, "2026-03-01", 106), lab(2, "2026-01-01", 140), lab(3, null, 99)], []);
+  expect([found?.latestDate, found?.latestText]).toEqual(["2026-03-01", expect.stringContaining("106")]);
 });
 
 test("the headline series matches its name regardless of case and punctuation", () => {
@@ -122,6 +129,7 @@ test("two pressures written for one day are never mixed into one", () => {
     row(1, "Systolic", 150, "2026-12-28"),
   ];
   const shown = Object.fromEntries(testsOf([], rows).map((item) => [item.name, item.readings.map((reading) => reading.text).toSorted()]));
+  expect(testsOf([], rows).find((item) => item.name === "Blood pressure")?.readings.map((reading) => [reading.value, reading.lower])).toEqual([[131, 84]]);
   expect(shown).toEqual({ "Blood pressure": ["131/84"], "Blood Pressure Systolic": ["118", "150"], "Blood Pressure Diastolic": ["76", "95"] });
 });
 

@@ -228,7 +228,7 @@ npm run --prefix web api:types             # after an API change
 | Vitest, a Vite build, `scripts/export_openapi.py --check` | Broken pages, a stale API description |
 | `scripts/check_demo.py` | A broken or unprotected live demo, a page whose own files are missing, or the Streamlit demo being down |
 | `scripts/prove.py` | A promise in `docs/promises.toml` whose tests do not notice when the app is broken on purpose, and changed lines whose small random breaks go unnoticed |
-| `scripts/guard.py` | A check that was removed, edited or switched off without a reason, and an app change that names no promise. `.github/workflows/guard.yml` runs main's copy, which the change cannot edit |
+| `scripts/guard.py` | An existing test, or anything tests share, that was removed, edited or switched off without a reason, and an app change that names no promise. `.github/workflows/guard.yml` runs main's copy, which the change cannot edit |
 | `web/walkthrough.mjs` | A page that crashes, overflows a phone, shows someone else's records or a locked profile, a lossy backup, any request to another computer |
 
 A mistake that got through becomes a check here. Tests use temporary databases; a guard in `conftest.py` fails any
@@ -239,6 +239,9 @@ project, together with its proof page, and then checks it. `.github/workflows/li
 or left results about another version makes the page say "Do not trust this version yet", and CI fails. The breaks are
 chosen from the code's own fingerprint, so the same code always gets the same ones. Once a week 300 breaks are made
 across all the code, not only what changed.
+
+A planned break counts as noticed only when the failure is in the test itself: a crash or a hang in the app proves
+nothing. The tests must pass again afterwards, and may not read the code they test.
 
 What this cannot show: a promise nobody wrote down, a reason that is untrue, or a break no test and no promise covers.
 

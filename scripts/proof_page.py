@@ -95,7 +95,11 @@ def headline(found: dict) -> tuple[str, str]:
         return "Do not trust this version yet", f"{count(len(found['problems']), 'check')} did not pass."
     breaks = [item for promise in found["promises"] for item in promise["breaks"]]
     caught = sum(item["state"] == "caught" for item in found["mutants"])
-    random = f" It also made {count(len(found['mutants']), 'small random break')} in the new code, and the tests noticed {caught}." if found["mutants"] else ""
+    random = (
+        f" It also made {count(len(found['mutants']), 'small random break')} in the new code, and the tests noticed {caught}."
+        if found["mutants"]
+        else " No small random break was possible in what changed."
+    )
     return (
         "Every promise held up on this version",
         f"{count(len(breaks), 'time')}, GitHub broke the app on purpose to see whether the checks would notice. They noticed every time.{random}",
