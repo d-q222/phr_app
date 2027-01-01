@@ -8,6 +8,7 @@ from pathlib import Path
 
 import db
 import services
+from clinical_codes import VITALS, named_test, vital
 from models import CONDITION_SOURCES
 from validation import (
     normalize_optional_number,
@@ -118,16 +119,14 @@ def tables_this_bundle_restores(resources: Sequence[dict]) -> set[str]:
     for resource in resources:
         if resource.get("resourceType") == "Patient":
             continue
-        table, _ = _local_record_from_resource(resource)
-        if table:
-            tables.add(table)
+        tables.update(table for table, _ in _local_records_from_resource(resource))
     return tables
 
 
 def _lossy_person_columns(people: Sequence[dict]) -> set[str]:
     lossy: set[str] = set()
     for row in people:
-        restored = _person_from_patient(_patient_resource(row))
+        restored = person_from_patient(_patient_resource(row))
         for column in db.TABLE_COLUMNS["people"]:
             if column in _PERSON_BOOKKEEPING_COLUMNS or column in lossy:
                 continue
@@ -191,7 +190,7 @@ def refuse_unrestorable_clear(resources: Sequence[dict], db_path: Path | str | N
 def import_bundle(payload_text: str, clear_existing: bool = False, db_path: Path | str | None = None) -> dict:
     db_path = db.DB_PATH if db_path is None else db_path
     payload = json.loads(payload_text)
-    resources = _resources_from_payload(payload)
+    resources = resources_in(payload)
     if clear_existing:
         refuse_unrestorable_clear(resources, db_path)
     with db.write_transaction(db_path) as connection:
@@ -209,7 +208,7 @@ def import_bundle(payload_text: str, clear_existing: bool = False, db_path: Path
 
         for patient in _patients(resources):
             resource = patient[-1]
-            person_id = services.create_person(_person_from_patient(resource), db_path=db_path, connection=connection)
+            person_id = services.create_person(person_from_patient(resource), db_path=db_path, connection=connection)
             imported["people"] += 1
             for key in set().union(*map(_reference_keys, patient)):
                 patient_map[key] = None if key in patient_map else person_id
@@ -228,22 +227,27 @@ def import_bundle(payload_text: str, clear_existing: bool = False, db_path: Path
             if person_id is None:
                 skipped.append({"resourceType": resource_type or "Unknown", "id": resource.get("id"), "reason": "No matching Patient resource."})
                 continue
-            table, data, problem = _checked_record(resource)
+            records, problem = _checked_records(resource)
             if problem:
                 skipped.append({"resourceType": resource_type or "Unknown", "id": resource.get("id"), "reason": problem})
-                continue
-            services.create_item(table, person_id, data, db_path=db_path, connection=connection)
-            imported[table] += 1
+            for table, data in records:
+                services.create_item(table, person_id, data, db_path=db_path, connection=connection)
+                imported[table] += 1
 
         return {"imported": imported, "skipped": skipped}
 
 
-def _checked_record(resource: dict) -> tuple[str, dict, str | None]:
-    table, data = _local_record_from_resource(resource)
-    if not table:
-        return "", {}, "Unsupported FHIR resource."
-    errors = FHIR_VALIDATORS[table](data | {"flag": None} if table == "lab_results" else data)
-    return table, data, "; ".join(errors) or None
+def problems_of(table: str, data: dict) -> str | None:
+    return "; ".join(FHIR_VALIDATORS[table](data | {"flag": None} if table == "lab_results" else data)) or None
+
+
+def _checked_records(resource: dict) -> tuple[list[tuple[str, dict]], str | None]:
+    found = _local_records_from_resource(resource)
+    if not found:
+        return [], "Unsupported FHIR resource."
+    problems = [problems_of(table, data) for table, data in found]
+    good = [record for record, problem in zip(found, problems, strict=True) if problem is None]
+    return good, next(filter(None, problems), None)
 
 
 class SeveralPatients(ValueError):
@@ -256,14 +260,13 @@ def records_of_one_patient(payload_text: str) -> tuple[list[tuple[str, dict]], l
     if len({patient for _, patient in named}) > 1 or len({server for server, _ in named if server}) > 1:
         raise SeveralPatients("This file names more than one patient.")
     records, skipped = [], []
-    for resource in _resources_from_payload(payload):
-        table, data, problem = "", {}, _refused_reason(resource) or _not_theirs(resource)
+    for resource in resources_in(payload):
+        found, problem = [], _refused_reason(resource) or _not_theirs(resource)
         if not problem:
-            table, data, problem = _checked_record(resource)
+            found, problem = _checked_records(resource)
         if problem:
             skipped.append({"resourceType": resource.get("resourceType") or "Unknown", "id": resource.get("id"), "reason": problem})
-        else:
-            records.append((table, data))
+        records += found
     return records, skipped
 
 
@@ -652,7 +655,7 @@ def _task_status_from_fhir(value: str | None) -> str:
     }.get((value or "").lower(), "Upcoming")
 
 
-def _resources_from_payload(payload: dict) -> list[dict]:
+def resources_in(payload: dict) -> list[dict]:
     if payload.get("resourceType") == "Bundle":
         resources = []
         for entry in payload.get("entry", []):
@@ -662,7 +665,7 @@ def _resources_from_payload(payload: dict) -> list[dict]:
             if entry.get("fullUrl"):
                 resource["_fullUrl"] = entry["fullUrl"]
             resources.append(resource)
-        return resources
+        return _with_medicine_names(resources)
     if payload.get("resourceType"):
         return [payload]
     raise ValueError("FHIR import must be a Bundle or a single FHIR resource.")
@@ -742,11 +745,31 @@ def _may_be_patient(actor: dict, others: set[str]) -> bool:
     return reference not in others and (kind is None or kind[1] == "Patient")
 
 
+def _with_medicine_names(resources: list[dict]) -> list[dict]:
+    medicines = {key: item["code"] for item in resources if item.get("resourceType") == "Medication" and item.get("code") for key in _keys_of(item)}
+    return [_with_medicine_name(resource, medicines) for resource in resources]
+
+
+def _keys_of(resource: dict) -> list[str]:
+    return [str(key) for key in (resource.get("_fullUrl"), f"Medication/{resource.get('id')}") if key]
+
+
+def _with_medicine_name(resource: dict, medicines: dict[str, dict]) -> dict:
+    written = resource.get("medication") or {}
+    reference = resource.get("medicationReference") or written.get("reference")
+    if not isinstance(reference, dict) or resource.get("medicationCodeableConcept"):
+        return resource
+    inside = {f"#{item.get('id')}": item.get("code") for item in resource.get("contained") or []}
+    target = str(reference.get("reference") or "")
+    name = inside.get(target) or medicines.get(target) or medicines.get("/".join(target.split("/")[-2:]))
+    return resource | {"medicationCodeableConcept": name or {"text": reference.get("display")}}
+
+
 def _text(value: object) -> str | None:
     return None if value is None else str(value)
 
 
-def _person_from_patient(resource: dict) -> dict:
+def person_from_patient(resource: dict) -> dict:
     name = None
     if resource.get("name"):
         first_name = resource["name"][0]
@@ -775,8 +798,31 @@ UNIMPORTABLE_CONDITION_STATUSES = {
 }
 
 
+_RETRACTED = "The source has retracted this record."
+_NOT_GIVEN = "The source says this was not done."
+NOT_DONE = {
+    "entered-in-error": dict.fromkeys(("Observation", "MedicationRequest", "Immunization", "Procedure", "DiagnosticReport", "Encounter"), _RETRACTED),
+    "not-done": dict.fromkeys(("Immunization", "Procedure"), _NOT_GIVEN),
+    "preparation": {"Procedure": _NOT_GIVEN},
+    "cancelled": {"Observation": "The source canceled this test.", "DiagnosticReport": "The source canceled this report."},
+    "draft": {"MedicationRequest": "This medicine was only drafted."},
+}
+NOT_RECORDS = dict.fromkeys(
+    ("Medication", "Practitioner", "PractitionerRole", "Organization", "Location", "Provenance", "Device", "RelatedPerson"),
+    "This only supports other records.",
+)
+
+
 def _refused_reason(resource: dict) -> str | None:
     kind = resource.get("resourceType")
+    if kind in NOT_RECORDS:
+        return NOT_RECORDS[kind]
+    if reason := NOT_DONE.get(str(resource.get("status") or ""), {}).get(str(kind)):
+        return reason
+    if kind == "MedicationRequest" and resource.get("intent") in {"proposal", "plan"}:
+        return "This medicine was only proposed."
+    if kind == "DiagnosticReport" and not resource.get("conclusion"):
+        return "This report has no written conclusion. Its results are read on their own."
     if kind not in {"Condition", "AllergyIntolerance"}:
         return None
     status = resource.get("verificationStatus", {})
@@ -837,7 +883,68 @@ def _allergy_from_resource(resource: dict) -> dict:
         "allergen": _human_label(resource.get("code")) or "Unknown allergen",
         "reaction": reaction_text,
         "severity": (reaction.get("severity") or "").title() or None,
-        "notes": _append_note(_notes_text(resource.get("note")), _discarded_code(resource.get("code"))),
+        "notes": _append_note(_notes_text(resource.get("note")), _append_note(_discarded_code(resource.get("code")), _no_longer(resource))),
+    }
+
+
+def _no_longer(resource: dict) -> str | None:
+    status = resource.get("clinicalStatus") or {}
+    codes = {str(coding.get("code")).lower() for coding in status.get("coding") or []} | {str(status.get("text")).lower()}
+    found = next((code for code in ("resolved", "inactive", "remission") if code in codes), None)
+    return f"The source lists this as {'in remission' if found == 'remission' else found}." if found else None
+
+
+def _medication_from_request(resource: dict) -> dict:
+    dosage = (resource.get("dosageInstruction") or [{}])[0]
+    asked = resource.get("status")
+    status = "Stopped" if asked in {"cancelled", "ended"} else resource.get("status")
+    period = {"start": _date_part(resource.get("authoredOn"))}
+    statement = {**resource, "dosage": [{"text": dosage.get("text") or dosage.get("patientInstruction")}], "effectivePeriod": period}
+    name = _human_label(resource.get("medicationCodeableConcept") or (resource.get("medication") or {}).get("concept"))
+    return _medication_from_resource(statement | {"status": status}) | {"name": name}
+
+
+def _immunization_from_resource(resource: dict) -> dict:
+    lot = resource.get("lotNumber")
+    return {
+        "entry_date": _date_part(resource.get("occurrenceDateTime")),
+        "title": f"Vaccine: {_human_label(resource.get('vaccineCode')) or 'name not given'}",
+        "body_system": "Immune/Allergy",
+        "note": _append_note(_notes_text(resource.get("note")), f"Lot {lot}." if lot else None),
+    }
+
+
+def _procedure_from_resource(resource: dict) -> dict:
+    periods = [resource.get(f"{when}Period") or {} for when in ("performed", "occurrence")]
+    days = [resource.get(f"{when}DateTime") for when in ("performed", "occurrence")]
+    return {
+        "entry_date": _date_part(next(filter(None, [*days, *(period.get("start") for period in periods)]), None)),
+        "title": f"Procedure: {_human_label(resource.get('code')) or 'name not given'}",
+        "body_part": _text_from_codeable((resource.get("bodySite") or [None])[0]),
+        "note": _append_note(_notes_text(resource.get("note")), _human_label(resource.get("outcome"))),
+    }
+
+
+def _report_from_resource(resource: dict) -> dict:
+    period = resource.get("effectivePeriod") or {}
+    return {
+        "entry_date": _date_part(resource.get("effectiveDateTime") or period.get("start") or resource.get("issued")),
+        "title": f"Report: {_human_label(resource.get('code')) or 'name not given'}",
+        "note": resource.get("conclusion"),
+    }
+
+
+def _encounter_from_resource(resource: dict) -> dict:
+    period = resource.get("period") or resource.get("actualPeriod") or {}
+    people = [person.get("individual") or person.get("actor") or {} for person in resource.get("participant") or []]
+    places = [(place.get("location") or {}).get("display") for place in resource.get("location") or []]
+    kind = next(filter(None, map(_human_label, resource.get("type") or [])), None)
+    return {
+        "appointment_date": _date_part(period.get("start")),
+        "title": kind or _human_label((resource.get("reasonCode") or [None])[0]) or "Visit",
+        "provider": next((person["display"] for person in people if person.get("display")), None),
+        "location": next(filter(None, places), None),
+        "status": {"finished": "Completed", "completed": "Completed", "cancelled": "Canceled"}.get(str(resource.get("status")), "Scheduled"),
     }
 
 
@@ -864,23 +971,47 @@ def _medication_from_resource(resource: dict) -> dict:
     }
 
 
-def _observation_from_resource(resource: dict) -> tuple[str, dict]:
+def _codes_of(concept: dict | None) -> list[str]:
+    return [str(coding.get("code")) for coding in (concept or {}).get("coding") or [] if "loinc" in str(coding.get("system")).lower()]
+
+
+def _vital_signs(resource: dict) -> list[tuple[str, dict]]:
+    moment = resource.get("effectiveDateTime") or (resource.get("effectivePeriod") or {}).get("start")
+    found = []
+    for item in (resource, *(resource.get("component") or [])):
+        metric = next((VITALS[code] for code in _codes_of(item.get("code")) if code in VITALS), None)
+        quantity = item.get("valueQuantity") or {}
+        if metric and quantity.get("value") is not None:
+            found.append(("wearable_records", vital(metric, quantity["value"], quantity.get("unit") or quantity.get("code"), moment)))
+    return found
+
+
+def _observation_from_resource(resource: dict) -> list[tuple[str, dict]]:
     category = " ".join(_text_from_codeable(item) or "" for item in resource.get("category", []))
     category_lower = category.lower()
-    if "laboratory" in category_lower or "lab" in resource.get("id", "").lower():
-        return "lab_results", _lab_from_observation(resource)
+    codes = {str(coding.get("code")).lower() for item in resource.get("category", []) for coding in item.get("coding") or []}
+    if "laboratory" in category_lower or "laboratory" in codes or "lab" in resource.get("id", "").lower():
+        return [("lab_results", _lab_from_observation(resource))]
     if "wearable" in category_lower or "wearable" in resource.get("id", "").lower():
-        return "wearable_records", _wearable_from_observation(resource)
-    return "health_entries", _health_entry_from_observation(resource)
+        return [("wearable_records", _wearable_from_observation(resource))]
+    return _vital_signs(resource) or [("health_entries", _health_entry_from_observation(resource))]
 
 
-_FLAG_CODES = {"N": "Normal", "H": "High", "HU": "High", "L": "Low", "LU": "Low", "A": "Abnormal", "AA": "Critical", "HH": "Critical", "LL": "Critical"}
+def _written_value(resource: dict) -> str | None:
+    quantity = resource.get("valueQuantity") or {}
+    if quantity.get("value") is not None:
+        return f"{quantity.get('comparator') or ''}{quantity['value']}"
+    plain = next((resource[key] for key in ("valueString", "valueInteger") if resource.get(key) is not None), None)
+    return str(plain) if plain is not None else _text_from_codeable(resource.get("valueCodeableConcept"))
+
+
+FLAG_CODES = {"N": "Normal", "H": "High", "HU": "High", "L": "Low", "LU": "Low", "A": "Abnormal", "AA": "Critical", "HH": "Critical", "LL": "Critical"}
 
 
 def _flag_from_fhir(concept: dict) -> str | None:
     codes = [coding.get("code") for coding in concept.get("coding") or []]
     text = _text_from_codeable(concept)
-    return next((_FLAG_CODES[code] for code in codes if code in _FLAG_CODES), _FLAG_CODES.get(text or "", text))
+    return next((FLAG_CODES[code] for code in codes if code in FLAG_CODES), FLAG_CODES.get(text or "", text))
 
 
 def _lab_from_observation(resource: dict) -> dict:
@@ -888,18 +1019,20 @@ def _lab_from_observation(resource: dict) -> dict:
     reference = resource.get("referenceRange", [{}])[0] if resource.get("referenceRange") else {}
     low = reference.get("low", {}).get("value")
     high = reference.get("high", {}).get("value")
+    name, called = named_test(_codes_of(resource.get("code")), _text_from_codeable(resource.get("code")))
+    words = f"The lab's range: {reference['text']}." if reference.get("text") and low is None and high is None else None
     return {
-        "test_name": _text_from_codeable(resource.get("code")) or "Unknown test",
-        "result_value": resource.get("valueString") or (str(quantity.get("value")) if quantity.get("value") is not None else None),
+        "test_name": name or "Unknown test",
+        "result_value": _written_value(resource),
         "numeric_value": normalize_optional_number(quantity["value"])
-        if quantity.get("value") is not None
+        if quantity.get("value") is not None and not quantity.get("comparator")
         else _extension_value(resource, LAB_NUMBER_EXTENSION_URL),
         "unit": quantity.get("unit") or _extension_value(resource, LAB_UNIT_EXTENSION_URL),
         "reference_low": normalize_optional_number(low) if low is not None else None,
         "reference_high": normalize_optional_number(high) if high is not None else None,
         "flag": _flag_from_fhir(resource["interpretation"][0]) if resource.get("interpretation") else None,
-        "lab_date": _date_part(resource.get("effectiveDateTime")),
-        "notes": _notes_text(resource.get("note")),
+        "lab_date": _date_part(resource.get("effectiveDateTime") or (resource.get("effectivePeriod") or {}).get("start")),
+        "notes": _append_note(_append_note(_notes_text(resource.get("note")), called), words),
     }
 
 
@@ -912,6 +1045,12 @@ def _wearable_from_observation(resource: dict) -> dict:
         "timestamp": _date_part(resource.get("effectiveDateTime")),
         "source": resource.get("device", {}).get("display"),
     }
+
+
+def _measured(resource: dict) -> str | None:
+    written = _written_value(resource)
+    unit = (resource.get("valueQuantity") or {}).get("unit")
+    return f"{written} {unit}" if written and unit else written
 
 
 def _health_entry_from_observation(resource: dict) -> dict:
@@ -928,7 +1067,7 @@ def _health_entry_from_observation(resource: dict) -> dict:
         "body_part": _text_from_codeable(resource.get("bodySite")),
         "severity": severity,
         "note": _append_note(
-            resource.get("valueString") or _notes_text(resource.get("note")),
+            _measured(resource) or _notes_text(resource.get("note")),
             _discarded_code(resource.get("code")),
         ),
     }
@@ -1026,15 +1165,24 @@ def _strip_empty(value):
 
 
 READERS = {
-    "AllergyIntolerance": lambda resource: ("allergies", _allergy_from_resource(resource)),
-    "MedicationStatement": lambda resource: ("medications", _medication_from_resource(resource)),
-    "Observation": _observation_from_resource,
-    "Appointment": lambda resource: ("appointments", _appointment_from_resource(resource)),
-    "Task": lambda resource: ("reminders", _task_from_resource(resource)),
-    "Condition": lambda resource: ("conditions", _condition_from_resource(resource)),
+    "AllergyIntolerance": ("allergies", _allergy_from_resource),
+    "MedicationStatement": ("medications", _medication_from_resource),
+    "MedicationRequest": ("medications", _medication_from_request),
+    "Appointment": ("appointments", _appointment_from_resource),
+    "Encounter": ("appointments", _encounter_from_resource),
+    "Task": ("reminders", _task_from_resource),
+    "Condition": ("conditions", _condition_from_resource),
+    "Immunization": ("health_entries", _immunization_from_resource),
+    "Procedure": ("health_entries", _procedure_from_resource),
+    "DiagnosticReport": ("health_entries", _report_from_resource),
 }
 
 
-def _local_record_from_resource(resource: dict) -> tuple[str | None, dict]:
-    read = READERS.get(str(resource.get("resourceType")))
-    return read(resource) if read else (None, {})
+def _local_records_from_resource(resource: dict) -> list[tuple[str, dict]]:
+    kind = str(resource.get("resourceType"))
+    if kind == "Observation":
+        return _observation_from_resource(resource)
+    if kind not in READERS:
+        return []
+    table, read = READERS[kind]
+    return [(table, read(resource))]

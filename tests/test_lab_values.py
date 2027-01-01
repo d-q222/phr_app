@@ -327,7 +327,7 @@ def test_a_fhir_boolean_quantity_does_not_become_a_lab_reading(app_db):
         "effectiveDateTime": "2026-01-05",
     }
 
-    _table, data = fhir._local_record_from_resource(observation)
+    [(_table, data)] = fhir._local_records_from_resource(observation)
 
     assert data["numeric_value"] is None, "a boolean quantity was recorded as a measurement"
     assert data["result_value"] == "True"

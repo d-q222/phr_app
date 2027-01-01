@@ -15,15 +15,11 @@ from sqlalchemy import Connection
 
 import db
 import fhir
+import incoming
 import services
 
 SOURCE = "Apple Health"
 CHUNK_BYTES = 1024 * 1024
-MOST_BYTES = 4 * 1024**3
-MOST_ENTRIES = 50_000
-MOST_RECORD_BYTES = 20 * 1024 * 1024
-ALWAYS_ALLOWED_BYTES = 100 * 1024 * 1024
-MOST_SQUEEZED = 200
 SAME_NIGHT = timedelta(hours=3)
 LONGEST_SLEEP = timedelta(hours=24)
 
@@ -52,16 +48,6 @@ UNITS = {
 ASLEEP = "HKCategoryValueSleepAnalysisAsleep"
 NOT_ASLEEP = {"HKCategoryValueSleepAnalysisInBed", "HKCategoryValueSleepAnalysisAwake"}
 
-SAME_RECORD = {
-    "allergies": ("allergen",),
-    "medications": ("name", "start_date", "dose"),
-    "lab_results": ("test_name", "lab_date", "result_value", "unit"),
-    "health_entries": ("title", "entry_date", "note"),
-    "appointments": ("title", "appointment_date"),
-    "reminders": ("title", "due_date"),
-    "wearable_records": ("metric_type", "timestamp", "source"),
-    "conditions": ("condition_name", "noted_date"),
-}
 NOT_A_RECORD = (ValueError, TypeError, AttributeError, LookupError, RecursionError)
 NOT_A_FILE = (zipfile.BadZipFile, zlib.error, expat.ExpatError, EOFError, RuntimeError)
 
@@ -172,17 +158,6 @@ def _parse(stream: BinaryIO, export: _Export) -> bool:
     return True
 
 
-def _refuse_unsafe(archive: zipfile.ZipFile) -> None:
-    entries = archive.infolist()
-    for entry in entries:
-        parts = entry.orig_filename.replace("\\", "/").split("/")
-        if ".." in parts or not parts[0] or ":" in parts[0]:
-            raise ValueError("This zip holds a file path that points outside it.")
-    unpacked, packed = sum(entry.file_size for entry in entries), sum(entry.compress_size for entry in entries)
-    if len(entries) > MOST_ENTRIES or unpacked > MOST_BYTES or unpacked > max(ALWAYS_ALLOWED_BYTES, packed * MOST_SQUEEZED):
-        raise ValueError("This zip unpacks to far more than an Apple Health export should.")
-
-
 def _parse_archive(archive: zipfile.ZipFile, export: _Export) -> bool:
     for entry in archive.infolist():
         if entry.filename.lower().endswith(".xml") and entry.filename.count("/") <= 1:
@@ -200,7 +175,7 @@ def _clinical_records(archive: zipfile.ZipFile, versions: dict[str, str], skippe
         version = versions.get(path.name) or "4"
         if not version.startswith("4"):
             skipped[f"health record file(s) written in FHIR {version}. Only FHIR R4 is read."] += 1
-        elif entry.file_size > MOST_RECORD_BYTES:
+        elif entry.file_size > incoming.MOST_RECORD_BYTES:
             skipped["health record file(s) too large to read."] += 1
         else:
             content = archive.read(entry)
@@ -222,7 +197,7 @@ def _read(file: BinaryIO) -> tuple[_Export, list[tuple[str, dict]], Counter[str]
     try:
         if is_zip:
             with zipfile.ZipFile(file) as archive:
-                _refuse_unsafe(archive)
+                incoming.refuse_unsafe(archive)
                 is_export = _parse_archive(archive, export)
                 records = list(_clinical_records(archive, export.fhir_versions, skipped))
         else:
@@ -240,10 +215,6 @@ def _place(metric: str, timestamp: object) -> tuple[str, str]:
     return metric, written if metric in {SYSTOLIC, DIASTOLIC} else written[:10]
 
 
-def _identity(table: str, record: dict) -> tuple:
-    return table, *(str(record.get(column) or "").strip().casefold() for column in SAME_RECORD[table])
-
-
 def import_export(file: BinaryIO, person_id: int, db_path: Path | str | None = None) -> dict:
     db_path = db.DB_PATH if db_path is None else db_path
     export, records, skipped = _read(file)
@@ -255,23 +226,15 @@ def import_export(file: BinaryIO, person_id: int, db_path: Path | str | None = N
         db.hold_person(person_id, connection)
         kept = services.list_items("wearable_records", person_id, {"source": SOURCE}, db_path=db_path)
         readings = {_place(row["metric_type"], row["timestamp"]): row for row in kept}
-        tables = {table for table, _ in records}
-        known = {_identity(table, row): row for table in tables for row in services.list_items(table, person_id, db_path=db_path)}
 
         for metric, timestamp, value, unit in rows:
             outcome = _save_reading(readings.get(_place(metric, timestamp)), (metric, timestamp, value, unit), person_id, connection)
             counted[outcome] += 1
             imported[metric] += outcome != "already_there"
-        for table, data in records:
-            found = known.setdefault(_identity(table, data), data)
-            if found is data:
-                services.create_item(table, person_id, data, connection=connection)
-                imported[table] += 1
-                counted["added"] += 1
-                continue
-            counted["already_there"] += 1
-            if any(value not in (None, "") and found.get(column) != value for column, value in data.items()):
-                skipped[f"of the {table.replace('_', ' ')} already here with other details. Nothing was changed."] += 1
+        added, already_there, differing = incoming.save_new(records, person_id, connection, db_path)
+        imported.update(added)
+        counted.update(added=added.total(), already_there=already_there)
+        skipped.update(differing)
 
     days = sorted(timestamp[:10] for _, timestamp, *_ in rows)
     return {

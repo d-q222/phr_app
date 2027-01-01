@@ -6,6 +6,7 @@ import pytest
 
 import apple_health
 import db
+import incoming
 import services
 
 DTD = """<!DOCTYPE HealthData [
@@ -240,7 +241,7 @@ def test_hospital_records_go_to_the_open_profile_once(home):
     assert answer["imported"] == {"lab_results": 1, "conditions": 1}
     assert sorted(answer["skipped"]) == [
         "1 Condition: Condition verificationStatus is 'refuted': the source states this condition was ruled out.",
-        "1 MedicationRequest: Unsupported FHIR resource.",
+        "1 MedicationRequest: Medication name is required.",
         "1 Observation: The record is not about a patient.",
         "1 Observation: The source has retracted this record.",
         "1 Patient: Profile details are not taken from this file.",
@@ -300,9 +301,9 @@ def test_an_unsafe_or_broken_file_leaves_nothing_behind(home, content, reason):
 @pytest.mark.parametrize(("limit", "value"), [("MOST_BYTES", 500), ("MOST_ENTRIES", 1), (None, None)])
 def test_a_zip_bomb_is_refused_before_it_is_opened(home, monkeypatch, limit, value):
     _, alice, _, db_path = home
-    bomb = {} if limit else {"bomb.json": b"0" * (apple_health.ALWAYS_ALLOWED_BYTES + 1)}
+    bomb = {} if limit else {"bomb.json": b"0" * (incoming.ALWAYS_ALLOWED_BYTES + 1)}
     if limit:
-        monkeypatch.setattr(apple_health, limit, value)
+        monkeypatch.setattr(incoming, limit, value)
     monkeypatch.setattr(apple_health, "_parse", lambda *_: pytest.fail("the zip was opened"))
     with pytest.raises(ValueError, match="unpacks to far more"):
         apple_health.import_export(BytesIO(zipped(GOOD, bomb)), alice, db_path=db_path)

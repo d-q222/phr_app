@@ -12,6 +12,10 @@
 !/ai_notices.py
 !/ai_safety.py
 !/apple_health.py
+!/ccda.py
+!/clinical_codes.py
+!/hospital_records.py
+!/incoming.py
 !/concerns.py
 !/health_library.py
 !/body_map_config.py
