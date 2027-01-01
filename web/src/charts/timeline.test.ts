@@ -56,6 +56,11 @@ test("a medicine belongs to a part of the timeline only while it was recorded", 
   expect(story?.spans.map((span) => span.name)).toEqual(["Medicine 1", "Medicine 2"]);
 });
 
+test("a medicine started today is on the timeline", () => {
+  const story = storyOf(TODAY, { ...NOTHING, medicines: [{ id: 1, name: "Lisinopril", start_date: TODAY, end_date: null }] });
+  expect(story?.spans).toHaveLength(1);
+});
+
 test("the most serious flag is drawn last, so nothing covers it", () => {
   const { events } = happenedBy(TODAY, { ...NOTHING, labs: [lab(1, "2026-12-11", "Critical"), lab(2, "2026-12-12", "Normal"), lab(3, "2026-12-13", "High"), lab(4, "2026-12-14", null)] });
   expect(worstLast(events).map(([day]) => day)).toEqual(["2026-12-14", "2026-12-12", "2026-12-13", "2026-12-11"]);

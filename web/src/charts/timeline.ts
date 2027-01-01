@@ -51,8 +51,9 @@ const monthOf = (time: number) => new Date(time).getUTCFullYear() * 12 + new Dat
 
 export function storyOf(today: string, kept: Kept): Story | null {
   const { events } = happenedBy(today, kept);
-  const [first, last] = [events[0], events.at(-1)];
-  if (!first || !last) return null;
+  const first = events[0];
+  if (!first) return null;
+  const last = events.at(-1) ?? first;
   const spans = medicationSpans(kept.medicines, today).filter((span) => span.start <= dayNumber(today));
   const until = Math.max(dayNumber(last.day), ...spans.map((span) => Math.min(span.end, dayNumber(today))));
   const length = monthOf(until) - monthOf(dayNumber(first.day)) + 1;

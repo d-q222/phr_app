@@ -111,16 +111,30 @@ test("the timeline moves with the arrow keys and a touch, and stops at its ends"
   fireEvent.keyDown(slider, { key: "ArrowDown" });
   expect(shown()).toBe("January 2020");
   expect(screen.getByText("Annual labs ordered", { selector: "strong" })).toBeInTheDocument();
-  expect(screen.queryByText(/Severity/, { selector: ".told span" })).toBeNull();
+  const labs = screen.getByText("Annual labs ordered", { selector: "strong" }).closest("li")!;
+  expect(labs).toHaveTextContent(/^Annual labs ordered$/);
+  expect(labs.querySelectorAll("span, p")).toHaveLength(0);
   fireEvent.keyDown(slider, { key: "ArrowUp" });
   expect(shown()).toBe("February 2020");
   const picture = screen.getByRole("img", { name: /^Timeline\. From/ });
-  fireEvent.pointerDown(picture, { clientX: 590 });
+  fireEvent.keyDown(slider, { key: "a" });
+  expect(shown()).toBe("February 2020");
+  picture.getBoundingClientRect = () => new DOMRect(200, 0, 600, 300);
+  fireEvent.pointerDown(picture, { clientX: 790 });
   expect(shown()).toBe("March 2020");
-  fireEvent.pointerDown(picture, { clientX: 20 });
+  fireEvent.pointerDown(picture, { clientX: 500 });
+  expect(shown()).toBe("February 2020");
+  fireEvent.pointerDown(picture, { clientX: 220 });
   expect(shown()).toBe("January 2020");
   fireEvent.change(slider, { target: { value: String(Date.UTC(2020, 2, 10)) } });
   expect(shown()).toBe("March 2020");
+});
+
+test("a month with no medicine on record does not mention any", async () => {
+  fakeApi({ ...KEPT, "GET /api/people/1/records/medications": [] });
+  openApp("#/1/health_entries");
+  expect(await screen.findByRole("heading", { level: 2, name: "March 2020" })).toBeInTheDocument();
+  expect(screen.queryByText(/Medicines on record then/)).toBeNull();
 });
 
 test("a timeline that fails to load never reads as empty, and one with nothing draws nothing", async () => {
