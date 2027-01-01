@@ -201,6 +201,7 @@ def test_a_newer_export_replaces_changed_days_and_repeats_nothing(home):
     assert counted(first) == (0, 0, 4)
     assert db.export_all_tables(db_path=db_path) == before
     assert counted(newer) == (1, 1, 3)
+    assert counted(first) == (0, 0, 4)
     rows = services.list_items("wearable_records", alice, {"metric_type": "Steps"}, order_by="timestamp", descending=False, db_path=db_path)
     assert [(row["timestamp"], row["value"], row["source"]) for row in rows] == [
         ("2026-01-30", 6000, "Apple Health"),

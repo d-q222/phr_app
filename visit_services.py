@@ -19,6 +19,7 @@ MOST_READINGS = 30
 MOST_DAYS = 28
 MOST_SUGGESTIONS = 6
 SEVERE = 7
+MOST_QUOTED = 120
 PAIR = SYSTOLIC, DIASTOLIC = "Blood Pressure Systolic", "Blood Pressure Diastolic"
 PRESSURE = "Blood pressure"
 
@@ -41,6 +42,10 @@ def number_text(value: float) -> str:
 def dated_rows(rows: Rows, field: str) -> list[tuple[date, dict]]:
     found = [(moment, int(row["id"]), row) for row in rows if (moment := moment_of(row.get(field)))]
     return [(moment[0], row) for moment, _, row in sorted(found, key=lambda item: item[:2])]
+
+
+def has_result(lab: dict) -> bool:
+    return bool(text_of(lab.get("result_value")) or text_of(lab.get("numeric_value")))
 
 
 def result_text(lab: dict) -> str:
@@ -252,11 +257,16 @@ def ask_about_result(lab: dict, day: date, mine: str, me: str) -> str:
     return f"{owner} {lab['test_name']} was {result_text(lab)} on {day_text(day)}, and the lab flagged it {lab['flag']}. What does that mean for {me}?"
 
 
+def short(text: object) -> str:
+    written = text_of(text)
+    return written if len(written) <= MOST_QUOTED else f"{written[: MOST_QUOTED - 3].rstrip()}..."
+
+
 def ask_about_note(row: dict, day: date, wrote: str) -> str:
-    return f'{wrote} wrote down "{row["title"]}" on {day_text(day)}, severity {row["severity"]} of 10. Is there anything to follow up?'
+    return f'{wrote} wrote down "{short(row["title"])}" on {day_text(day)}, severity {row["severity"]} of 10. Is there anything to follow up?'
 
 
-def settled(person_id: int, since: date, db_path: Database = None) -> list[tuple[dict, dict, str]]:
+def critical_before(person_id: int, since: date, db_path: Database = None) -> list[tuple[dict, dict, str]]:
     by_test = {text_of(lab["test_name"]).casefold(): lab for lab in services.latest_labs(person_id, db_path=db_path)}
     found = []
     for day, lab in dated_rows(services.list_items("lab_results", person_id, {"flag": "Critical"}, db_path=db_path), "lab_date"):
@@ -264,7 +274,8 @@ def settled(person_id: int, since: date, db_path: Database = None) -> list[tuple
         later = day_of(newest.get("lab_date"))
         if day >= since and newest["id"] != lab["id"] and not is_source_flagged(newest.get("flag")) and later:
             first = f"The {lab['test_name']} result was flagged Critical on {day_text(day)}"
-            found.append((lab, newest, f"{first} and was {result_text(newest)} on {day_text(later)}. Does it need checking again?"))
+            newer = f"The newest result was {result_text(newest)} on {day_text(later)}." if has_result(newest) else "No result is written down since."
+            found.append((lab, newest, f"{first}. {newer} Does it need checking again?"))
     return found
 
 
@@ -276,7 +287,7 @@ def suggestions(person_id: int, since: date, db_path: Database = None) -> list[s
         for lab in sorted(latest, key=lambda row: text_of(row.get("flag")) != "Critical")
         if is_source_flagged(lab.get("flag")) and (day := day_of(lab.get("lab_date")))
     ]
-    found += [text for _, _, text in settled(person_id, since, db_path)]
+    found += [text for _, _, text in critical_before(person_id, since, db_path)]
     entries = services.list_items("health_entries", person_id, db_path=db_path)
     found += [
         ask_about_note(row, day, wrote)

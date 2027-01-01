@@ -292,7 +292,8 @@ def _save_reading(found: dict | None, row: Row, person_id: int, connection: Conn
         services.create_item("wearable_records", person_id, data, connection=connection)
         return "added"
     before = services.as_number(found["value"])
-    if before is not None and isclose(before, value) and found["unit"] == unit:
+    is_partial = metric in {STEPS, ACTIVE} and before is not None and before > value
+    if before is not None and (is_partial or isclose(before, value)) and found["unit"] == unit:
         return "already_there"
     db.update_record("wearable_records", found["id"], {"value": value, "unit": unit}, person_id=person_id, connection=connection)
     return "updated"

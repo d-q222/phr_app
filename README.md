@@ -157,8 +157,8 @@ On the iPhone, open Health, tap your picture, then Export All Health Data. The s
 - Hospital records (FHIR R4) of the kinds listed under FHIR below. Check that they belong to the open profile: the app
   cannot tell whose export it is.
 
-Importing again adds only what is new. A day whose number changed is replaced.
-
+Importing again adds only what is new. A day whose number changed is replaced, except that a day's steps and
+active minutes only go up, so an older export cannot undo a newer one.
 
 ## Backups and imports
 

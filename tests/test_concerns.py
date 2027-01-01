@@ -27,6 +27,40 @@ def lab(client, person, value, offset=-5, flag="", name="LDL Cholesterol", *, lo
     return add(client, person, "lab_results", **data, reference_low=low, reference_high=high)
 
 
+def test_a_range_with_only_an_upper_end_has_an_edge_too(home):
+    client, alice, *_ = home
+    for place, value in enumerate((80, 88, 95)):
+        lab(client, alice, value, -90 + 30 * place, low=None)
+    assert kinds(client, alice) == ["edge"]
+
+
+def test_a_number_with_a_comma_is_compared_and_a_less_than_is_not(home):
+    client, alice, bob, _ = home
+    for person, written, number in ((alice, "1,200", 1200), (bob, "<9", 9)):
+        add(
+            client,
+            person,
+            "lab_results",
+            test_name="Platelets",
+            result_value=written,
+            numeric_value=number,
+            lab_date=day(-2),
+            reference_low=30,
+            reference_high=400,
+        )
+    assert (kinds(client, alice), kinds(client, bob)) == (["outside"], [])
+
+
+def test_a_flagged_result_with_no_date_is_still_raised(home):
+    client, alice, bob, db_path = home
+    services.create_item(
+        "lab_results", alice, {"test_name": "Potassium", "result_value": "6.2", "flag": "Critical", "lab_date": "last spring"}, db_path=db_path
+    )
+    [item] = found(client, alice)
+    assert "No date is recorded" in item["seen"]
+    assert found(client, bob) == []
+
+
 def reading(client, person, metric, value, offset, unit="", clock="08:00"):
     return add(client, person, "wearable_records", metric_type=metric, value=value, unit=unit, timestamp=f"{day(offset)} {clock}")
 
@@ -80,13 +114,17 @@ def test_a_critical_result_is_urgent_only_while_it_is_fresh(home, offset, urgenc
     assert (item["urgency"], item["parts"], item["title"]) == (urgency, ["kidneys", "heart"], "Potassium was flagged Critical")
 
 
-def test_a_critical_result_that_settled_is_still_raised(home):
+@pytest.mark.parametrize(
+    ("value", "flag", "urgency", "says"),
+    [(4.7, "Normal", "visit", "inside the lab's range"), (6.9, "", "soon", "above the lab's range"), ("", "", "soon", "no result")],
+)
+def test_an_earlier_critical_result_is_still_raised_and_never_called_settled(home, value, flag, urgency, says):
     client, alice, *_ = home
     lab(client, alice, 6.2, -20, "Critical", "Potassium", low=3.5, high=5.1)
-    lab(client, alice, 4.7, -19, "Normal", "Potassium", low=3.5, high=5.1)
-    [item] = found(client, alice)
-    assert item["id"].startswith("settled:") and len(item["records"]) == 2
-    assert "6.2 mg/dL" in item["seen"] and "4.7 mg/dL" in item["seen"]
+    lab(client, alice, value, -19, flag, "Potassium", low=3.5, high=5.1)
+    item = next(item for item in found(client, alice) if item["id"].startswith("critical:"))
+    assert (item["urgency"], len(item["records"])) == (urgency, 2)
+    assert "6.2 mg/dL" in item["seen"] and says in item["seen"] and "settled" not in str(item)
 
 
 def test_an_old_flag_says_nothing_newer_is_recorded(home):
@@ -144,7 +182,88 @@ def test_blood_pressure_is_compared_only_for_an_adult_and_a_very_high_reading_sa
         assert "measure again" in items[0]["why"] and "emergency services" in items[0]["why"]
 
 
-@pytest.mark.parametrize(("last", "birthday", "raised"), [(189, ADULT, True), (191, ADULT, False), (230, ADULT, False), (150, CHILD, False)])
+@pytest.mark.parametrize("unit", ["mmHg", "", "mm Hg", "mm[Hg]"])
+@pytest.mark.parametrize("birthday", [ADULT, CHILD, None])
+def test_a_very_high_pressure_is_raised_however_it_is_written_and_for_anyone(home, born, unit, birthday):
+    client, alice, bob, _ = home
+    born(alice, birthday)
+    reading(client, alice, "Blood Pressure Systolic", 200, -1, unit, "08:00")
+    reading(client, alice, "Blood Pressure Diastolic", 125, -1, unit, "08:01")
+    pressure(client, alice, 150, 85, 0)
+    [item] = found(client, alice)
+    assert (item["urgency"], item["title"]) == ("now", "A very high blood pressure reading")
+    assert "The newest reading is 150/85 mmHg." in item["seen"]
+    assert found(client, bob) == []
+
+
+@pytest.mark.parametrize(
+    ("side", "value", "offset", "urgency"),
+    [("Diastolic", 125, -1, "now"), ("Systolic", 190, -10, "soon"), ("Systolic", 190, -40, None), ("Systolic", 190, 400, None), ("Diastolic", 90, -1, None)],
+)
+def test_one_half_of_a_pressure_reading_is_enough_and_only_while_recent(home, side, value, offset, urgency):
+    client, alice, *_ = home
+    reading(client, alice, f"Blood Pressure {side}", value, offset, "mmHg")
+    items = found(client, alice)
+    assert [item["urgency"] for item in items] == ([urgency] if urgency else [])
+    if urgency:
+        assert f"Blood Pressure {side} {value} mmHg" in items[0]["seen"]
+
+
+def test_readings_from_years_ago_are_not_this_persons_usual(home):
+    client, alice, *_ = home
+    for offset in range(-1500, -1490):
+        reading(client, alice, "Resting Heart Rate", 62 if offset < -1492 else 95, offset)
+    reading(client, alice, "Resting Heart Rate", 80, -1)
+    assert found(client, alice) == []
+
+
+def test_old_pressure_readings_do_not_count_as_recent(home, born):
+    client, alice, *_ = home
+    born(alice, ADULT)
+    for offset in (-1500, -1499):
+        pressure(client, alice, 160, 100, offset)
+    pressure(client, alice, 118, 74, 0)
+    assert found(client, alice) == []
+
+
+def test_a_metric_named_like_a_pair_but_holding_one_number_does_not_break_the_page(home):
+    client, alice, *_ = home
+    reading(client, alice, "Blood pressure", 120, -1, "mmHg")
+    assert found(client, alice) == []
+    assert found(client, alice, "measures")[0]["latest"] == "120 mmHg"
+
+
+def test_a_day_that_is_not_over_does_not_look_like_fewer_steps(home):
+    client, alice, *_ = home
+    for offset in range(-20, 0):
+        reading(client, alice, "Steps", 8000 + 20 * offset, offset)
+    reading(client, alice, "Steps", 0, 0)
+    assert found(client, alice) == []
+
+
+@pytest.mark.parametrize(
+    ("metric", "first", "last", "says"), [("Temperature", 98.6, 101.5, "Higher than 98.6"), ("Oxygen Saturation", 98, 95.1, "Lower than 98")]
+)
+def test_a_small_change_that_matters_is_not_called_the_same(home, metric, first, last, says):
+    client, alice, *_ = home
+    reading(client, alice, metric, first, -9)
+    reading(client, alice, metric, last, -1)
+    assert found(client, alice, "measures")[0]["said"].startswith(says)
+
+
+def test_a_slow_weight_loss_in_daily_weights_and_mixed_units_is_raised(home, born):
+    client, alice, *_ = home
+    born(alice, ADULT)
+    for step in range(100):
+        reading(client, alice, "Weight", 200 - step * 0.16, -200 + step * 2, "lb")
+    reading(client, alice, "Weight", 82, 0, "kg")
+    [item] = found(client, alice)
+    assert "82 kg" in item["seen"] and "200 lb" in item["seen"] and "8.7 kg" in item["ask"]
+
+
+@pytest.mark.parametrize(
+    ("last", "birthday", "raised"), [(190, ADULT, False), (189, ADULT, True), (191, ADULT, False), (230, ADULT, False), (150, CHILD, False)]
+)
 def test_losing_more_than_a_twentieth_of_body_weight_is_raised_for_an_adult(home, born, last, birthday, raised):
     client, alice, *_ = home
     born(alice, birthday)
@@ -165,6 +284,18 @@ def test_losing_more_than_a_twentieth_of_body_weight_is_raised_for_an_adult(home
         ("Back ache", 7, -10, ("severe", "visit")),
         ("Back ache", 6, -10, None),
         ("Chest pain on the stairs", 3, -100, None),
+        ("Chest pains", 3, 0, ("urgent", "now")),
+        ("Fainted at work", 3, 0, ("urgent", "now")),
+        ("Could not sleep, chest pain all night", 3, 0, ("urgent", "now")),
+        ("No relief from chest pain", 3, 0, ("urgent", "now")),
+        ("Never had chest pain like this", 3, 0, ("urgent", "now")),
+        ("No fever but sweating or chest pain", 3, 0, ("urgent", "now")),
+        ("Not sleeping well, sweating or chest pain", 3, 0, ("urgent", "now")),
+        ("No dizziness or chest pain", 3, 0, None),
+        ("No fever, cough, or chest pain", 3, 0, None),
+        ("Never had chest pain", 3, 0, None),
+        ("Denies any chest pain", 3, 0, None),
+        ("Didn't have chest pain", 3, 0, None),
     ],
 )
 def test_a_written_note_is_raised_when_it_is_urgent_or_severe_and_recent(home, title, severity, offset, expected):
@@ -183,8 +314,20 @@ def test_something_that_keeps_coming_back_is_raised_once(home):
         add(client, alice, "health_entries", title="Headache", entry_date=day(offset), severity=3)
     assert found(client, alice) == []
     add(client, alice, "health_entries", title="headache", entry_date=day(-1), severity=3)
+    for offset in (-40, -20):
+        add(client, alice, "health_entries", title="Morning walk", entry_date=day(offset))
+    add(client, alice, "health_entries", title="Morning walk", entry_date=day(-1))
     [item] = found(client, alice)
     assert "3 times in the last 90 days" in item["seen"]
+
+
+def test_a_long_title_still_makes_a_question_that_can_be_asked(home):
+    client, alice, *_ = home
+    add(client, alice, "health_entries", title="Back ache " * 60, entry_date=day(-1), severity=8)
+    visit = book(client, alice, 10)
+    [item] = found(client, alice)
+    ask(client, alice, visit, item["ask"])
+    assert found(client, alice)[0]["asked"]
 
 
 @pytest.mark.parametrize(
@@ -196,6 +339,27 @@ def test_a_medicine_taken_now_is_checked_against_the_allergies(home, medicine, s
         add(client, person, "medications", name=medicine, status=status)
     assert kinds(client, alice) == (["allergy"] if raised else [])
     assert found(client, bob) == []
+
+
+@pytest.mark.parametrize(
+    ("medicine", "allergen", "raised"),
+    [
+        ("Amoxicillin", "Penicillins", True),
+        ("Sulfamethoxazole", "Sulfa drugs", True),
+        ("Ibuprofen", "NSAIDs", True),
+        ("Vitamin D3", "Vitamin D3", True),
+        ("Ibuprofen", "Aspirin", False),
+        ("Ferrous sulfate", "Morphine sulfate", False),
+        ("Ferrous sulfate", "Sulfa drugs", False),
+        ("Levothyroxine sodium", "Diclofenac sodium", False),
+        ("Vitamin D3", "Vitamin B12", False),
+    ],
+)
+def test_an_allergy_matches_its_own_kind_of_medicine_and_not_a_shared_salt(home, medicine, allergen, raised):
+    client, alice, *_ = home
+    add(client, alice, "allergies", allergen=allergen)
+    add(client, alice, "medications", name=medicine, status="Active")
+    assert ("allergy" in kinds(client, alice)) is raised
 
 
 def test_the_same_medicine_listed_twice_is_raised(home):

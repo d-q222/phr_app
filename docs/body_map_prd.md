@@ -19,14 +19,15 @@ These replace anything below that says otherwise.
 | The newest result carries a lab flag | Visit; a call when it is Critical and at most 14 days old |
 | The newest result is outside the lab's printed range with no flag | Visit |
 | Three results in a row move toward the edge of the lab's range and end close to it | Visit |
-| A Critical result in the last 90 days has settled | Visit |
+| A result in the last 90 days was Critical and the newest has no flag | Visit when the newest is inside the range or marked Normal; otherwise a call |
+| A flagged result has no readable date | Visit |
 | A home reading is at least 10% from this person's own usual, in the direction that matters (oxygen: 3 points) | Visit |
 | An adult's home blood pressure averages 130 or 80 and above over three or more readings | Visit |
-| A blood pressure above 180 or 120 | Now within two days; a call after that |
+| Any blood pressure above 180 or 120 in the last 30 days, at any age, in either number | Now within two days; a call after that |
 | An adult lost more than 5% of their weight within a year | Visit |
 | A note uses a warning word, such as chest pain, and does not deny it | Now within a day; a call within 30 days |
-| A symptom is severity 7 or higher, or is written down three times in 90 days | Visit |
-| An active medicine matches a recorded allergy | Call |
+| A symptom is severity 7 or higher, or is written down three times in 90 days with a severity | Visit |
+| An active medicine matches a recorded allergy by name, or by the penicillin, sulfa or NSAID class | Call |
 | The same active medicine is listed twice | Visit |
 
 ## 1. Feature Name
