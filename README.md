@@ -33,7 +33,7 @@ The first version, in Streamlit, [is still up too](https://archmerephr.streamlit
   never detected from records, and the app never claims that one is current.
 - A provider summary and an emergency snapshot to print or download.
 - Bright colors, or dark ones if you choose them at the foot of a page. Every page fits a phone.
-- Imports from Apple Health exports, CSV, FHIR R4 and R5 bundles and JSON backups, and exports to FHIR and JSON.
+- Imports from patient portals (C-CDA summaries, FHIR files, SMART Health Cards), Apple Health exports, CSV, FHIR R4 and R5 bundles and JSON backups, and exports to FHIR and JSON.
 - Health insights: eight reports the app writes itself, such as lab results, medicines or the next visit.
 - Questions and reports answered from the records, by a free AI model on your own computer or, without one, by
   the app itself. Nothing is sent anywhere and there is no key or account.
@@ -145,6 +145,22 @@ Steps,7500,steps,2026-04-28,Manual
 `metric_type`, numeric `value`, and `timestamp` are required.
 
 
+## Hospital and clinic records
+
+Download your record from a patient portal and choose it on the Import and export page, for the open profile. The app
+reads a C-CDA summary (XML), a FHIR file (JSON), a SMART Health Card, or a zip holding any of these, up to 100 MB.
+
+- It keeps results with the lab's own range and flag, vital signs, medicines, allergies, problems, vaccines,
+  procedures, written report conclusions and visits. It lists every section and record it did not keep.
+- A file with another birth date than the profile's is refused. Without a birth date on both sides, the page shows the
+  name in the file so that you can check.
+- Common tests get one name, such as LDL Cholesterol, so that results from two labs line up. The source's own name is kept in
+  the notes.
+- What the source denies, cancels or takes back is never saved. Importing the same file again adds nothing.
+- The signature on a health card is not checked, because that needs the internet.
+
+This was built from the published formats and examples. No real patient's export has been tried yet.
+
 ## Apple Health import
 
 On the iPhone, open Health, tap your picture, then Export All Health Data. The server reads that `export.zip`, or the
@@ -181,6 +197,7 @@ Current mappings:
 - `appointments` -> `Appointment`
 - `reminders` -> `Task`
 - `Condition` -> `conditions` (**import only**)
+- `MedicationRequest`, `Immunization`, `Procedure`, `DiagnosticReport` with a conclusion, `Encounter` and vital signs (**import only**)
 
 Exports include human-readable text fields where local records do not have clinical terminology codes. Some EHRs may require additional implementation-guide profiles, OAuth/SMART authorization, or coded vocabularies before accepting imported data.
 

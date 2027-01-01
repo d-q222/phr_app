@@ -71,7 +71,7 @@ max-statements = 60
 [tool.vulture]
 min_confidence = 60
 ignore_decorators = ["@router.*", "@app.*", "@pytest.fixture*", "@event.*", "@field_validator*", "@model_validator*", "@declared_attr*"]
-ignore_names = ["redirect_request", "text_factory", "StartElementHandler", "do_*", "log_message", "model_config", "type_annotation_map", "__table_args__"]
+ignore_names = ["redirect_request", "text_factory", "*Handler", "do_*", "log_message", "model_config", "type_annotation_map", "__table_args__"]
 
 [tool.ty.src]
 include = ["*.py", "backend", "scripts"]

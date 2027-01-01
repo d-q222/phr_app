@@ -1565,6 +1565,58 @@
         }
       }
     },
+    "/api/people/{person_id}/import/health-record": {
+      "post": {
+        "summary": "Import Health Record",
+        "operationId": "import_health_record_api_people__person_id__import_health_record_post",
+        "parameters": [
+          {
+            "name": "person_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "maximum": 2147483647,
+              "minimum": 1,
+              "title": "Person Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HealthRecordImported"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/people/{person_id}/import/{kind}": {
       "post": {
         "summary": "Import Csv",
@@ -2979,6 +3031,59 @@
         },
         "type": "object",
         "title": "HTTPValidationError"
+      },
+      "HealthRecordImported": {
+        "properties": {
+          "counts": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "integer"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Counts"
+          },
+          "skipped": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Skipped"
+          },
+          "added": {
+            "type": "integer",
+            "title": "Added"
+          },
+          "already_there": {
+            "type": "integer",
+            "title": "Already There"
+          },
+          "patient": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Patient"
+          }
+        },
+        "type": "object",
+        "required": [
+          "counts",
+          "skipped",
+          "added",
+          "already_there",
+          "patient"
+        ],
+        "title": "HealthRecordImported"
       },
       "Home": {
         "properties": {

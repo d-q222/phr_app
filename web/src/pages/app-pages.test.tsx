@@ -417,3 +417,24 @@ test("the result of a restore stays on screen when it replaces the open profile"
   await click("Close this message");
   expect(screen.queryByText("One lab had no name.")).toBeNull();
 });
+
+test("a hospital file says whose it is, what came in and what was already there", async () => {
+  const path = "POST /api/people/1/import/health-record";
+  let answer = { counts: { lab_results: 3, allergies: 0 }, skipped: ["2 vaccine(s) the source says were not given."], added: 3, already_there: 4, patient: "Alex Rivera born 1982-04-12" };
+  fakeApi({ [path]: () => answer });
+  openApp("#/1/files");
+  const bring = async () => {
+    const box = await choose("Hospital or clinic records", "summary.xml");
+    await userEvent.click(box.getByRole("button", { name: "Import records" }));
+    return box;
+  };
+  const group = await bring();
+  expect(await group.findByText("The file is for Alex Rivera born 1982-04-12.")).toBeInTheDocument();
+  expect(group.getByText("lab results: 3")).toBeInTheDocument();
+  expect(group.queryByText(/allergies: 0/)).toBeNull();
+  expect(group.getByText("Already here, so not added again: 4")).toBeInTheDocument();
+  expect(group.getByText(/vaccine\(s\) the source says were not given/)).toBeInTheDocument();
+  answer = { ...answer, counts: { lab_results: 0, allergies: 0 }, skipped: [], added: 0, already_there: 7 };
+  await bring();
+  expect(await group.findByText("Everything this app can read in the file is already here.")).toBeInTheDocument();
+});

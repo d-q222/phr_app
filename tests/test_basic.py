@@ -1366,7 +1366,7 @@ def test_the_guard_measures_person_round_trip_loss_rather_than_declaring_it(tmp_
 
     assert fhir._lossy_person_columns(people) == set()
 
-    restored = fhir._person_from_patient(fhir._patient_resource(people[0]))
+    restored = fhir.person_from_patient(fhir._patient_resource(people[0]))
     for column in ("name", "date_of_birth", "sex", "relationship", "emergency_contact"):
         assert restored[column] == people[0][column], column
     assert fhir._lossy_person_columns([{**people[0], "sex": "Nonbinary"}]) == {"sex"}

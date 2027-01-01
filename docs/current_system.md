@@ -27,7 +27,7 @@ It runs three ways:
 | Services | `services.py`, `visit_services.py`, `body_map_*.py`, `condition_*.py` | Profile-scoped queries and summaries |
 | Rules | `validation.py`, `models.py` | Validation messages, controlled vocabularies |
 | Concerns | `concerns.py`, `health_library.py` | What is worth raising, by fixed rules, and the plain explanation of each test and organ |
-| Interchange | `imports_exports.py`, `fhir.py`, `apple_health.py` | CSV, JSON backup, FHIR R4 and R5, Apple Health exports |
+| Interchange | `imports_exports.py`, `fhir.py`, `ccda.py`, `hospital_records.py`, `apple_health.py`, `incoming.py`, `clinical_codes.py` | CSV, JSON backup, FHIR R4 and R5, hospital summaries, Apple Health exports |
 | AI | `ai_chat.py`, `ai_safety.py`, `ai_notices.py`, `ai_config.py`, `insights.py` | Answers, the output check, urgent questions, the local model, the rule-based report |
 | Storage | `db.py`, `backend/models.py` | Connections, allowlisted reads and writes, the schema |
 | Upgrades | `backend/upgrade.py`, `backend/migrations/` | Bringing an old file to the current schema |
@@ -72,9 +72,14 @@ lock is checked after the file has arrived.
 **Apple Health.** `POST /api/people/{person_id}/import/apple-health` takes the iPhone's `export.zip` or its `export.xml`,
 for one open profile. The whole file is read before the transaction opens. `export.xml` is streamed through expat. Its
 inline DTD is skipped, because some iOS versions write one that is not valid XML, and any `<!ENTITY` is refused. Nothing in the
-zip is written to disk. Limits on its entries and unpacked size are constants in `apple_health.py`. A reading is matched to
+zip is written to disk. Limits on its entries and unpacked size are constants in `incoming.py`. A reading is matched to
 an earlier one by source "Apple Health", metric and day (blood pressure: the exact time). Hospital records are matched
-by the columns in `SAME_RECORD`; one already here is never changed. A record file naming two patients is skipped.
+by the columns in `incoming.SAME_RECORD`; one already here is never changed. A record file naming two patients is skipped.
+
+**Hospital records.** `POST /api/people/{person_id}/import/health-record` takes one file for one open profile.
+`hospital_records.py` finds out what it is, `ccda.py` or `fhir.py` turns it into records, and a birth date that is not the
+profile's refuses the whole file. XML with a document type is refused, and so is nesting past `ccda.DEEPEST`. `incoming.py`
+holds the zip limits and the saving that Apple Health uses too.
 
 **AI question.** `POST .../chat` calls `ai_chat.ask`. It lists that profile's records, asks the local model, and
 gives the reply to `ai_safety.Gate`, which keeps only sentences it can prove. With no model, or nothing kept, the

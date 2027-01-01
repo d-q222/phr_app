@@ -1,6 +1,6 @@
 import { useState, type MouseEvent, type ReactNode } from "react";
 import { download, upload, type Person, type Schemas } from "../api/client";
-import { keyed } from "../format";
+import { formatDate, keyed } from "../format";
 import { Icon } from "../icons";
 import { useApp } from "../people";
 import { Dialog, isLocked, LateFailure, messageOf, Notice, PageTitle, useIsShown } from "../ui";
@@ -8,21 +8,27 @@ import "./app-pages.css";
 
 const EVERYONE_LOCKED = "Unlock every locked profile first. This covers everyone's records.";
 
-function Outcome({ result }: { result: Schemas["Imported"] }) {
+type Result = Schemas["Imported"] & Partial<Schemas["HealthRecordImported"] & Schemas["AppleHealthImported"]>;
+
+function Outcome({ result }: { result: Result }) {
+  const { patient, already_there: alreadyThere = 0, first_day: first, last_day: last } = result;
   const counts = result.counts && Object.entries(result.counts);
   const nothing = counts !== null && counts !== undefined && counts.every(([, count]) => count === 0);
   return (
-    <Notice tone={nothing ? "problem" : "good"}>
-      <p>{nothing ? "Nothing was imported." : counts ? "Import finished." : "Backup restored."}</p>
+    <Notice tone={nothing && !alreadyThere ? "problem" : "good"}>
+      {patient && <p>{`The file is for ${patient}.`}</p>}
+      <p>{nothing ? (alreadyThere ? "Everything this app can read in the file is already here." : "Nothing was imported.") : counts ? "Import finished." : "Backup restored."}</p>
       {!nothing && counts && (
         <ul>
-          {counts.map(([name, count]) => (
+          {counts.filter(([, count]) => count > 0).map(([name, count]) => (
             <li key={name}>
               {name.replaceAll("_", " ")}: {count}
             </li>
           ))}
         </ul>
       )}
+      {!nothing && first && last && <p>{`Readings from ${formatDate(first)} to ${formatDate(last)}.`}</p>}
+      {!nothing && alreadyThere > 0 && <p>{`Already here, so not added again: ${alreadyThere}`}</p>}
       {result.skipped.length > 0 && (
         <>
           <p>Skipped: {result.skipped.length}</p>
@@ -37,16 +43,16 @@ function Outcome({ result }: { result: Schemas["Imported"] }) {
   );
 }
 
-type ImporterProps = { title: string; button: string; accept: string; path: string; replaceable?: boolean; blocked?: boolean; personId?: number; sample?: string };
+type ImporterProps = { title: string; children?: ReactNode; button: string; accept: string; path: string; replaceable?: boolean; blocked?: boolean; personId?: number; sample?: string };
 
-function Importer({ title, button, accept, path, replaceable, blocked, personId, sample }: ImporterProps) {
+function Importer({ title, button, accept, path, replaceable, blocked, personId, sample, children }: ImporterProps) {
   const { reloadPeople, recordsReplaced, announce } = useApp();
   const [file, setFile] = useState<File | null>(null);
   const [round, setRound] = useState(0);
   const [replace, setReplace] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [result, setResult] = useState<Schemas["Imported"] | null>(null);
+  const [result, setResult] = useState<Result | null>(null);
   const [failure, setFailure] = useState<ReactNode>(null);
   const isShown = useIsShown();
   const heading = `${title[0]?.toUpperCase()}${title.slice(1)}`;
@@ -77,6 +83,7 @@ function Importer({ title, button, accept, path, replaceable, blocked, personId,
   return (
     <div className="importer" role="group" aria-label={heading}>
       <h3>{heading}</h3>
+      {children}
       {result && <Outcome result={result} />}
       {failure}
       <label>
@@ -161,8 +168,24 @@ export function Files({ person }: { person: Person }) {
     <>
       <PageTitle title="Import and export">Bring records in, or save a copy. Exported files are not encrypted.</PageTitle>
       {!demo && (
-        <section aria-label="Import CSV">
-          <h2>Import CSV for {person.name}</h2>
+        <section aria-label="Bring records in">
+          <h2>Bring in records for {person.name}</h2>
+          <Importer title="hospital or clinic records" button="Import records" accept=".xml,.json,.zip,.smart-health-card" path={`/api/people/${person.id}/import/health-record`} personId={person.id}>
+            <p>Most hospitals and clinics let you download your record. Sign in to the patient portal and look for “Download my record”, “Export” or “Health summary”. Choose the zip, XML or JSON file it gives you.</p>
+            <p className="quiet small">Brings results, vital signs, medicines, allergies, problems, vaccines, procedures and visits. SMART Health Cards work too. A file with someone else’s birth date is refused.</p>
+          </Importer>
+          <Importer title="Apple Health" button="Import Apple Health" accept=".zip,.xml" path={`/api/people/${person.id}/import/apple-health`} personId={person.id}>
+            <p>On the iPhone, open Health, tap your picture, then “Export All Health Data”. Send the zip to this computer and choose it here.</p>
+            <p className="quiet small">
+              Brings steps, active minutes, sleep, heart rate, oxygen, weight and blood pressure, from an Apple Watch or any device that saves to Apple Health, and hospital records kept there. The file does not say whose it is, so check that it belongs to {person.name}.
+              You can import a newer export later. Only what is new is added.
+            </p>
+          </Importer>
+        </section>
+      )}
+      {!demo && (
+        <section aria-label="Import a spreadsheet">
+          <h2>Import a spreadsheet for {person.name}</h2>
           <Importer title="labs CSV" button="Import labs" accept=".csv,text/csv" path={`/api/people/${person.id}/import/labs`} sample="/api/samples/labs" personId={person.id} />
           <Importer title="wearables CSV" button="Import wearables" accept=".csv,text/csv" path={`/api/people/${person.id}/import/wearables`} sample="/api/samples/wearables" personId={person.id} />
         </section>
