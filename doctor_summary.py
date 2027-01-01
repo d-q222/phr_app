@@ -5,7 +5,6 @@ from datetime import date
 
 import services
 import visit_services
-from healthy_living import months_old
 from models import is_source_flagged
 from visit_services import DIASTOLIC, LOOK_BACK, PRESSURE, SEVERE, SYSTOLIC, Database, Rows, count_of, day_text, has_result, joined, result_text, short, text_of
 
@@ -167,9 +166,10 @@ def _period(start: str | None, end: str | None) -> str:
 
 
 def _opening(person: dict, period: str, left_out: list[str]) -> list[str]:
-    day = services.day_of(person.get("date_of_birth"))
-    age = f" ({count_of(months_old(day, date.today()) // 12, 'year')} old)" if day and day <= date.today() else ""
-    born = f"{_day(person['date_of_birth'])}{age}" if text_of(person.get("date_of_birth")) else "Not recorded"
+    age = services.age_of(person)
+    born = (
+        f"{_day(person['date_of_birth'])}{'' if age is None else f' ({count_of(age, "year")} old)'}" if text_of(person.get("date_of_birth")) else "Not recorded"
+    )
     return [
         "# Provider Summary",
         "",
