@@ -435,8 +435,16 @@ The selector remains front-view only and depends on JavaScript/custom-component 
 selectbox remains the fallback. The SVG remains replaceable as long as its clickable regions retain
 Part 1 canonical IDs.
 
-## The overview (React)
+## The 3D explorer (React)
 
-Before a part is chosen, the figure fills the parts that have records and marks those whose newest result the lab flagged.
-A list beside it gives the counts. `GET /api/people/{person_id}/body-map` returns every part from one read of the records,
-and a test checks that it agrees with each part's own page. It replaced `GET /api/body-parts` and the body part menu.
+- `web/src/body/Explorer.tsx` is the list of systems, the stage and the panel beside it. Home and the Body map page share
+  it. `scene.ts` is the only file that knows three.js, and it loads apart from the page. `Figure.tsx` is the flat figure
+  for browsers without WebGL.
+- Shapes are in `web/src/body/models`, one file per layer, made by `scripts/build_body_model.py` in Blender from the
+  sets credited in the README. Each shape is named by its canonical body part. `tests/test_body_model.py` reads every file
+  back and checks that each part can be drawn and lies inside the body.
+- Colored organs have records, pale ones have none, and a mark means something to raise. Organ colors carry no meaning
+  about health.
+- `GET /body-map` gives systems and parts, `/measures` each test with its range and direction, `/concerns` what stands out.
+  Plain explanations are in `health_library.py`.
+- The figure is an adult body for everyone, child or adult, and the page says it is not a picture of the person.

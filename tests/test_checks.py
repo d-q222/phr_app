@@ -20,6 +20,7 @@ MISTAKES = {
     "database left open": ("tool.py", "with sqlite3.connect" + "(path) as file:\n    pass\n", "never closes"),
     "committed records": ("family.db", "x", "never be committed"),
     "doc about a missing file": ("README.md", "See `gone/away.py`.\n", "not here"),
+    "package left out": ("web/package-lock.json", '{"packages": {"": {}, "node_modules/a": {"peerDependencies": {"b": "1"}}}}', "needs b"),
 }
 
 
@@ -39,6 +40,7 @@ def test_a_clean_project_passes(project):
 @pytest.mark.parametrize("mistake", MISTAKES)
 def test_each_project_rule_catches_its_mistake(project, mistake):
     name, text, reason = MISTAKES[mistake]
+    (project / name).parent.mkdir(exist_ok=True)
     (project / name).write_text(text)
     found = list(check_project.problems())
     assert found

@@ -13,7 +13,7 @@ const ADDED = "Walkthrough vitamin";
 const NO_MODEL_NOTICE = "Until then the app writes each answer itself";
 const VISIT = "Walkthrough checkup";
 const QUESTION = "Is the new vitamin recorded?";
-const ADDED_ROWS = { medications: 1, appointments: 1, reminders: 2 };
+const ADDED_ROWS = { medications: 1, appointments: 1, reminders: 3 };
 const PASSWORD = "walkthrough-only";
 const PHONE = { width: 390, height: 844 };
 const PERSON_COLORS = 6;
@@ -201,22 +201,37 @@ const steps = {
       check(seen.size === choices.length, `two choices gave ${person.name} the same report`);
     }
   },
-  "the body map says where the records are and keeps your place": async () => {
-    await page.setViewportSize(PHONE);
-    await visit(alex.id, "body-map");
-    const row = page.locator(".body-parts button").first();
-    const [name, count] = [await row.locator("strong").innerText(), parseInt(await row.locator("span").innerText())];
-    await page.locator(`.body-figure [aria-label^="${name}, ${count} record"]`).click();
-    await page.getByRole("heading", { level: 2, name }).waitFor();
-    await settled();
-    const counted = await page.locator(".counts dd").first().innerText();
-    check(Number(counted) === count, `${name} has ${counted} records, but the list said ${count}`);
-    const top = await page.getByRole("button", { name: "All body parts" }).evaluate((element) => element.getBoundingClientRect().top);
-    check(top >= 0 && top < PHONE.height, `the records open ${Math.round(top)}px down, off the screen`);
-    await button("All body parts").click();
-    await row.click();
-    await button("All body parts").press("Enter");
-    check((await page.evaluate(() => document.activeElement.innerText)).startsWith(name), "going back lost your place in the list");
+  "the body turns, shows a system, and says where the records are": async () => {
+    for (const size of [WINDOW, PHONE]) {
+      await page.setViewportSize(size);
+      await visit(alex.id, "body-map");
+      await page.locator('.stage-3d[aria-busy="false"] canvas').waitFor({ timeout: 30_000 });
+      const stage = page.locator(".stage-3d canvas");
+      const look = async () => {
+        await page.waitForTimeout(1500);
+        return (await stage.screenshot()).toString("base64");
+      };
+      const front = await look();
+      await button("Turn right").click();
+      check(front !== (await look()), "the body did not turn");
+      await page.getByRole("button", { name: /^Heart and blood vessels/ }).click();
+      await page.getByRole("heading", { level: 2, name: "Heart and blood vessels" }).waitFor();
+      await button("Whole body").click();
+      const row = page.locator(".part-list button").first();
+      const [name, count] = [await row.locator("strong").innerText(), parseInt(await row.locator("small").innerText())];
+      await row.click();
+      await page.getByRole("heading", { level: 2, name, exact: true }).waitFor();
+      await settled();
+      await page.locator(".counts dd").first().waitFor();
+      const counted = await page.locator(".counts dd").first().innerText();
+      check(Number(counted) === count, `${name} has ${counted} records, but the list said ${count}`);
+      const top = await button("All parts").evaluate((element) => element.getBoundingClientRect().top);
+      check(top >= 0 && top < size.height, `the part opens ${Math.round(top)}px down, off the screen`);
+      await picture(`body-${size.width}`);
+      await button("All parts").press("Enter");
+      await page.getByRole("heading", { name: "Where the records are" }).waitFor();
+      check((await page.evaluate(() => document.activeElement.innerText)).startsWith(name), "going back lost your place in the list");
+    }
     await page.setViewportSize(WINDOW);
   },
   "wide tables stay tables on a computer": async () => {
@@ -282,6 +297,15 @@ const steps = {
     await picture("folder");
     await visit(maya.id, "visits");
     check((await page.getByText(VISIT).count()) + (await page.getByText(QUESTION).count()) === 0, `${maya.name} was given the visit too`);
+  },
+  "a concern becomes a question for the visit": async () => {
+    await visit(alex.id, "dashboard");
+    const concern = page.locator(".concern").first();
+    await concern.locator("summary").click();
+    const ask = await concern.locator(".concern-ask").innerText();
+    await concern.getByRole("button", { name: "Put the question in the visit folder" }).click();
+    await concern.getByRole("link", { name: "in the visit folder" }).click();
+    await page.locator(".questions").getByText(ask).waitFor();
   },
   "the date slider answers the keyboard and the mouse": async () => {
     await visit(alex.id, "results");

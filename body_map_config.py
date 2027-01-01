@@ -186,7 +186,50 @@ def _relationships(primary: tuple[str, ...], secondary: tuple[str, ...] = ()) ->
     return tuple(MappingRelationship(item, "primary") for item in primary) + tuple(MappingRelationship(item, "secondary") for item in secondary)
 
 
+def _about(relevance: RelevanceType, name: str, aliases: tuple[str, ...], parts: tuple[BodyPartId, ...], system: BodySystemId) -> RecordMappingDefinition:
+    mapping = RecordBodyMapping(_relationships(parts[:1], parts[1:]), _relationships((system,)), relevance, "medium")
+    return RecordMappingDefinition(name, aliases, mapping)
+
+
+_HEART, _SUGAR, _MOVING = "cardiovascular", "endocrine_metabolic", "musculoskeletal"
+
 _DEFAULT_MAPPING_DEFINITIONS = (
+    _about("risk_marker", "total cholesterol", ("cholesterol",), ("heart",), _HEART),
+    _about("injury_marker", "troponin i", ("troponin t", "high sensitivity troponin i", "high sensitivity troponin t"), ("heart",), _HEART),
+    _about("organ_function_marker", "potassium", (), ("kidneys", "heart"), "renal_urinary"),
+    _about("organ_function_marker", "sodium", (), ("kidneys",), "renal_urinary"),
+    _about("systemic_marker", "vitamin d", ("25 hydroxy vitamin d", "vitamin d 25 hydroxy"), ("bones",), _MOVING),
+    _about("systemic_marker", "ige", ("total ige",), ("lymph_nodes",), "immune_lymphatic"),
+    _about("systemic_marker", "eosinophils", (), ("lymph_nodes",), "immune_lymphatic"),
+    _about("wearable_metric", "blood pressure", ("blood pressure systolic", "blood pressure diastolic"), ("heart",), _HEART),
+    _about("wearable_metric", "heart rate", (), ("heart",), _HEART),
+    _about("wearable_metric", "resting heart rate", (), ("heart",), _HEART),
+    _about("wearable_metric", "heart rate variability", (), ("heart",), _HEART),
+    _about("wearable_metric", "oxygen saturation", (), ("lungs",), "respiratory"),
+    _about("wearable_metric", "peak flow", (), ("lungs",), "respiratory"),
+    _about("wearable_metric", "sleep", (), ("brain",), "neurologic"),
+    _about("wearable_metric", "steps", (), ("muscles", "heart"), _MOVING),
+    _about("wearable_metric", "active minutes", (), ("muscles", "heart"), _MOVING),
+    _about("wearable_metric", "weight", (), ("general_body",), "general_preventive"),
+    _about("wearable_metric", "temperature", (), ("general_body",), "general_preventive"),
+    _about("diagnosis", "high cholesterol", ("hyperlipidemia", "hypercholesterolemia"), ("heart",), _HEART),
+    _about("diagnosis", "hypertension", ("high blood pressure",), ("heart",), _HEART),
+    _about("diagnosis", "prediabetes", ("diabetes", "type 1 diabetes", "type 2 diabetes"), ("pancreas",), _SUGAR),
+    _about("diagnosis", "vitamin d deficiency", (), ("bones",), _MOVING),
+    _about("diagnosis", "osteoporosis", ("osteopenia",), ("bones",), _MOVING),
+    _about("diagnosis", "asthma", ("copd",), ("lungs",), "respiratory"),
+    _about("diagnosis", "migraine", ("migraines",), ("brain",), "neurologic"),
+    _about("diagnosis", "chronic kidney disease", (), ("kidneys",), "renal_urinary"),
+    _about("diagnosis", "hypothyroidism", ("hyperthyroidism",), ("thyroid",), _SUGAR),
+    _about("diagnosis", "eczema", ("psoriasis",), ("skin",), "dermatologic"),
+    _about("medication", "lisinopril", ("losartan", "amlodipine", "metoprolol", "hydrochlorothiazide"), ("heart",), _HEART),
+    _about("medication", "atorvastatin", ("rosuvastatin", "simvastatin", "pravastatin"), ("heart",), _HEART),
+    _about("medication", "metformin", ("insulin",), ("pancreas",), _SUGAR),
+    _about("medication", "levothyroxine", (), ("thyroid",), _SUGAR),
+    _about("medication", "albuterol", ("albuterol inhaler",), ("lungs",), "respiratory"),
+    _about("medication", "cetirizine", ("loratadine", "fexofenadine"), ("lymph_nodes",), "immune_lymphatic"),
+    _about("medication", "epinephrine auto injector", ("epinephrine",), ("lymph_nodes",), "immune_lymphatic"),
+    _about("medication", "vitamin d3", (), ("bones",), _MOVING),
     RecordMappingDefinition(
         "ldl",
         ("LDL cholesterol",),
@@ -274,7 +317,7 @@ _DEFAULT_MAPPING_DEFINITIONS = (
     ),
     RecordMappingDefinition(
         "crp",
-        ("C-reactive protein",),
+        ("C-reactive protein", "hs-CRP", "high sensitivity CRP"),
         RecordBodyMapping(
             _relationships(("general_body",)),
             _relationships(("general_preventive",), ("immune_lymphatic",)),
@@ -361,5 +404,6 @@ DEFAULT_RECORD_MAPPINGS, DEFAULT_RECORD_MAPPING_ALIASES = build_record_mapping_r
 def get_default_record_mapping(record_name: str) -> RecordBodyMapping | None:
     if isinstance(record_name, str) and record_name.strip() == "EGFR":
         return None
-    key = DEFAULT_RECORD_MAPPING_ALIASES.get(normalize_record_name(record_name))
+    written = normalize_record_name(record_name)
+    key = "ige" if written.endswith(" ige") else DEFAULT_RECORD_MAPPING_ALIASES.get(written)
     return DEFAULT_RECORD_MAPPINGS.get(key) if key else None

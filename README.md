@@ -7,7 +7,7 @@ a folder to take to the next visit, charts, and a one-page emergency card.
 **[Try the demo](https://phr-demo-alpha.vercel.app)**. It shows a fictional family and cannot save anything.
 The first version, in Streamlit, [is still up too](https://archmerephr.streamlit.app).
 
-![Home for a fictional person: a folder for the visit on Monday, with three of six sheets in it](docs/images/home.png)
+![Home for a fictional person: a body to turn, a list of body systems, and what in the records is worth raising with a doctor](docs/images/home.png)
 
 ## Before you use it
 
@@ -19,6 +19,9 @@ The first version, in Streamlit, [is still up too](https://archmerephr.streamlit
 
 ## What it does
 
+- A 3D body on the first page. Turn it, pick a system or an organ, and see what is recorded there, what each test
+  measures, the lab's own range and which way the numbers are going.
+- Things worth raising with a doctor, found by fixed rules, each with a question to ask. They are not a diagnosis.
 - A folder for the next visit: tick what to take, write what to ask or pick a question from the records, and print it.
 - One test at a time, with a slider that shows what was known on any date and what else was recorded around then.
 - An emergency card one click away on every page.
@@ -28,10 +31,9 @@ The first version, in Streamlit, [is still up too](https://archmerephr.streamlit
 - Charts of labs and home readings. Color and shape show the flag the lab gave. The app never grades a number.
 - Tracked conditions with the records commonly kept for them, attributed to whoever reported them. They are
   never detected from records, and the app never claims that one is current.
-- A body map that shows where the records are, and keeps older flagged results in view beside newer ones.
 - A provider summary and an emergency snapshot to print or download.
 - Bright colors, or dark ones if you choose them at the foot of a page. Every page fits a phone.
-- Imports from CSV, FHIR R4 and R5 bundles and JSON backups, and exports to FHIR and JSON.
+- Imports from Apple Health exports, CSV, FHIR R4 and R5 bundles and JSON backups, and exports to FHIR and JSON.
 - Health insights: eight reports the app writes itself, such as lab results, medicines or the next visit.
 - Questions and reports answered from the records, by a free AI model on your own computer or, without one, by
   the app itself. Nothing is sent anywhere and there is no key or account.
@@ -143,6 +145,21 @@ Steps,7500,steps,2026-04-28,Manual
 `metric_type`, numeric `value`, and `timestamp` are required.
 
 
+## Apple Health import
+
+On the iPhone, open Health, tap your picture, then Export All Health Data. The server reads that `export.zip`, or the
+`export.xml` inside it, up to 100 MB, into the open profile. It keeps:
+
+- Steps and active minutes: each day's total from the one device that counted most.
+- Sleep: hours asleep, given to the day the night ended. Sleeps less than three hours apart count as one night.
+- Resting heart rate, heart rate variability and oxygen saturation: each day's average.
+- Weight: the last of each day. Blood pressure: every measurement.
+- Hospital records (FHIR R4) of the kinds listed under FHIR below. Check that they belong to the open profile: the app
+  cannot tell whose export it is.
+
+Importing again adds only what is new. A day whose number changed is replaced, except that a day's steps and
+active minutes only go up, so an older export cannot undo a newer one.
+
 ## Backups and imports
 
 A JSON backup holds every record. Restoring one can add to what is there or replace it.
@@ -239,3 +256,12 @@ test. It still reads language, so it lowers risk and is not a guarantee, and it 
 - No encryption on disk.
 - No live connection to a health system, watch or phone. Bring data in as files.
 - FHIR files carry plain text where a record has no clinical code, so some systems may not accept them.
+
+## Credits
+
+The body is made from two free anatomy sets. Their shapes were joined, simplified and smoothed for this app, and a few
+small organs were drawn for it.
+
+- BodyParts3D, © The Database Center for Life Science, licensed under CC Attribution 4.0 International.
+- Browne, Kristen, and Heidi Schlehlein. 2024. "3D Reference Organ for Lung, Male v1.4."
+  https://doi.org/10.48539/HBM532.KLZD.394. Accessed January 1, 2027. CC BY 4.0.

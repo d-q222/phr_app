@@ -1028,11 +1028,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/BodyPart"
-                  },
-                  "title": "Response Body Map Api People  Person Id  Body Map Get"
+                  "$ref": "#/components/schemas/BodyMap"
                 }
               }
             }
@@ -1099,6 +1095,96 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/BodyArea"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/people/{person_id}/measures": {
+      "get": {
+        "summary": "Measures",
+        "operationId": "measures_api_people__person_id__measures_get",
+        "parameters": [
+          {
+            "name": "person_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "maximum": 2147483647,
+              "minimum": 1,
+              "title": "Person Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Measure"
+                  },
+                  "title": "Response Measures Api People  Person Id  Measures Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/people/{person_id}/concerns": {
+      "get": {
+        "summary": "List Concerns",
+        "operationId": "list_concerns_api_people__person_id__concerns_get",
+        "parameters": [
+          {
+            "name": "person_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "maximum": 2147483647,
+              "minimum": 1,
+              "title": "Person Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Concern"
+                  },
+                  "title": "Response List Concerns Api People  Person Id  Concerns Get"
                 }
               }
             }
@@ -1421,6 +1507,58 @@
                 "schema": {
                   "$ref": "#/components/schemas/HTTPValidationError"
                 }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/people/{person_id}/import/apple-health": {
+      "post": {
+        "summary": "Import Apple Health",
+        "operationId": "import_apple_health_api_people__person_id__import_apple_health_post",
+        "parameters": [
+          {
+            "name": "person_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "maximum": 2147483647,
+              "minimum": 1,
+              "title": "Person Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AppleHealthImported"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
               }
             }
           }
@@ -1926,6 +2064,76 @@
         ],
         "title": "AiSettings"
       },
+      "AppleHealthImported": {
+        "properties": {
+          "counts": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "integer"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Counts"
+          },
+          "skipped": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Skipped"
+          },
+          "added": {
+            "type": "integer",
+            "title": "Added"
+          },
+          "updated": {
+            "type": "integer",
+            "title": "Updated"
+          },
+          "already_there": {
+            "type": "integer",
+            "title": "Already There"
+          },
+          "first_day": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Day"
+          },
+          "last_day": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Day"
+          }
+        },
+        "type": "object",
+        "required": [
+          "counts",
+          "skipped",
+          "added",
+          "updated",
+          "already_there",
+          "first_day",
+          "last_day"
+        ],
+        "title": "AppleHealthImported"
+      },
       "BodyArea": {
         "properties": {
           "status": {
@@ -1964,6 +2172,30 @@
         ],
         "title": "BodyArea"
       },
+      "BodyMap": {
+        "properties": {
+          "systems": {
+            "items": {
+              "$ref": "#/components/schemas/BodySystem"
+            },
+            "type": "array",
+            "title": "Systems"
+          },
+          "parts": {
+            "items": {
+              "$ref": "#/components/schemas/BodyPart"
+            },
+            "type": "array",
+            "title": "Parts"
+          }
+        },
+        "type": "object",
+        "required": [
+          "systems",
+          "parts"
+        ],
+        "title": "BodyMap"
+      },
       "BodyPart": {
         "properties": {
           "id": {
@@ -1990,12 +2222,55 @@
             "type": "string",
             "title": "Name"
           },
+          "about": {
+            "type": "string",
+            "title": "About"
+          },
+          "learn": {
+            "type": "string",
+            "title": "Learn"
+          },
           "systems": {
             "items": {
-              "type": "string"
+              "type": "string",
+              "enum": [
+                "cardiovascular",
+                "respiratory",
+                "neurologic",
+                "gastrointestinal_hepatobiliary",
+                "renal_urinary",
+                "endocrine_metabolic",
+                "hematologic",
+                "immune_lymphatic",
+                "musculoskeletal",
+                "dermatologic",
+                "reproductive",
+                "general_preventive"
+              ]
             },
             "type": "array",
             "title": "Systems"
+          },
+          "related_systems": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "cardiovascular",
+                "respiratory",
+                "neurologic",
+                "gastrointestinal_hepatobiliary",
+                "renal_urinary",
+                "endocrine_metabolic",
+                "hematologic",
+                "immune_lymphatic",
+                "musculoskeletal",
+                "dermatologic",
+                "reproductive",
+                "general_preventive"
+              ]
+            },
+            "type": "array",
+            "title": "Related Systems"
           },
           "records": {
             "type": "integer",
@@ -2032,7 +2307,10 @@
         "required": [
           "id",
           "name",
+          "about",
+          "learn",
           "systems",
+          "related_systems",
           "records",
           "latest_date",
           "flagged"
@@ -2179,6 +2457,38 @@
         ],
         "title": "BodyRecord"
       },
+      "BodySystem": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "enum": [
+              "cardiovascular",
+              "respiratory",
+              "neurologic",
+              "gastrointestinal_hepatobiliary",
+              "renal_urinary",
+              "endocrine_metabolic",
+              "hematologic",
+              "immune_lymphatic",
+              "musculoskeletal",
+              "dermatologic",
+              "reproductive",
+              "general_preventive"
+            ],
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "BodySystem"
+      },
       "Change": {
         "properties": {
           "name": {
@@ -2269,6 +2579,91 @@
           "question"
         ],
         "title": "ChatRequest"
+      },
+      "Concern": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "urgency": {
+            "type": "string",
+            "enum": [
+              "now",
+              "soon",
+              "visit"
+            ],
+            "title": "Urgency"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "seen": {
+            "type": "string",
+            "title": "Seen"
+          },
+          "why": {
+            "type": "string",
+            "title": "Why"
+          },
+          "ask": {
+            "type": "string",
+            "title": "Ask"
+          },
+          "asked": {
+            "type": "boolean",
+            "title": "Asked"
+          },
+          "parts": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "heart",
+                "lungs",
+                "brain",
+                "liver",
+                "kidneys",
+                "stomach_intestines",
+                "bones",
+                "muscles",
+                "skin",
+                "thyroid",
+                "pancreas",
+                "lymph_nodes",
+                "reproductive_organs",
+                "general_body"
+              ]
+            },
+            "type": "array",
+            "title": "Parts"
+          },
+          "learn": {
+            "type": "string",
+            "title": "Learn"
+          },
+          "records": {
+            "items": {
+              "$ref": "#/components/schemas/RecordRef"
+            },
+            "type": "array",
+            "title": "Records"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "urgency",
+          "title",
+          "seen",
+          "why",
+          "ask",
+          "asked",
+          "parts",
+          "learn",
+          "records"
+        ],
+        "title": "Concern"
       },
       "ConditionRecords": {
         "properties": {
@@ -2908,6 +3303,179 @@
         ],
         "title": "Line"
       },
+      "Measure": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "lab",
+              "reading"
+            ],
+            "title": "Kind"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "unit": {
+            "type": "string",
+            "title": "Unit"
+          },
+          "latest": {
+            "type": "string",
+            "title": "Latest"
+          },
+          "date": {
+            "type": "string",
+            "title": "Date"
+          },
+          "flag": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Flag"
+          },
+          "low": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Low"
+          },
+          "high": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "High"
+          },
+          "place": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "below",
+                  "inside",
+                  "above"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Place"
+          },
+          "direction": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "up",
+                  "down",
+                  "steady"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Direction"
+          },
+          "said": {
+            "type": "string",
+            "title": "Said"
+          },
+          "about": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "About"
+          },
+          "learn": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Learn"
+          },
+          "parts": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "heart",
+                "lungs",
+                "brain",
+                "liver",
+                "kidneys",
+                "stomach_intestines",
+                "bones",
+                "muscles",
+                "skin",
+                "thyroid",
+                "pancreas",
+                "lymph_nodes",
+                "reproductive_organs",
+                "general_body"
+              ]
+            },
+            "type": "array",
+            "title": "Parts"
+          },
+          "points": {
+            "items": {
+              "$ref": "#/components/schemas/Point"
+            },
+            "type": "array",
+            "title": "Points"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "name",
+          "unit",
+          "latest",
+          "date",
+          "flag",
+          "low",
+          "high",
+          "place",
+          "direction",
+          "said",
+          "about",
+          "learn",
+          "parts",
+          "points"
+        ],
+        "title": "Measure"
+      },
       "NewPassword": {
         "properties": {
           "password": {
@@ -3222,6 +3790,41 @@
         ],
         "title": "PersonOut"
       },
+      "Point": {
+        "properties": {
+          "date": {
+            "type": "string",
+            "title": "Date"
+          },
+          "value": {
+            "type": "number",
+            "title": "Value"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text"
+          },
+          "flag": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Flag"
+          }
+        },
+        "type": "object",
+        "required": [
+          "date",
+          "value",
+          "text",
+          "flag"
+        ],
+        "title": "Point"
+      },
       "Question": {
         "properties": {
           "id": {
@@ -3299,6 +3902,24 @@
           "left_out"
         ],
         "title": "ReadingSummary"
+      },
+      "RecordRef": {
+        "properties": {
+          "table": {
+            "type": "string",
+            "title": "Table"
+          },
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "table",
+          "id"
+        ],
+        "title": "RecordRef"
       },
       "RecordType": {
         "properties": {

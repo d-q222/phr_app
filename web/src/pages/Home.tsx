@@ -1,12 +1,14 @@
-import { useCallback } from "react";
+import { useCallback, useState } from "react";
 import { api, send, type Person, type Schemas } from "../api/client";
+import { Explorer, useBody, type BodyData } from "../body/Explorer";
 import { Flag } from "../flags";
 import { countOf, dayInWords, grouped, isFlagged } from "../format";
 import { Icon } from "../icons";
 import { hrefFor } from "../route";
+import { voiceOf } from "../people";
 import { Load, useLoad } from "../ui";
 import { Days } from "./Days";
-import { useFolder, type Folder } from "./folder";
+import { useFolder, type Folder, type FolderState } from "./folder";
 import { LeftQuestions } from "./Questions";
 import { ToDo } from "./ToDo";
 import { useEditor } from "./useEditor";
@@ -39,11 +41,18 @@ function Overview({ person, data, editor, reload }: { person: Person; data: Home
   if (!data.has_records) return <Start person={person} open={editor.open} />;
   return (
     <>
-      {folder ? <NextVisit key={`${folder.visit.id} ${folder.visit.appointment_date}`} person={person} folder={folder} /> : <NoVisit person={person} open={editor.open} />}
+      {folder ? (
+        <NextVisit key={`${folder.visit.id} ${folder.visit.appointment_date}`} person={person} folder={folder} />
+      ) : (
+        <>
+          <Body person={person} />
+          <NoVisit open={editor.open} />
+        </>
+      )}
       <LeftQuestions person={person} left={left_questions} onAnswered={reload} />
       <div className="columns">
         <ToDo person={person} items={to_do} />
-        <Flagged person={person} flags={flags} />
+        <FlaggedBefore person={person} flags={flags} />
       </div>
       <Changes person={person} changes={changes} />
       <Days days={days} />
@@ -51,31 +60,53 @@ function Overview({ person, data, editor, reload }: { person: Person; data: Home
   );
 }
 
+function Body({ person, folder }: { person: Person; folder?: FolderState }) {
+  const body = useBody(person);
+  const [selected, setSelected] = useState<BodyData["map"]["parts"][number]["id"] | null>(null);
+  const { your } = voiceOf(person);
+  return (
+    <>
+      <header className="home-title">
+        <h1>What {your} records show</h1>
+        <p className="quiet">Turn the body and pick a system or a part to look closer.</p>
+      </header>
+      <Load from={body} what="Body areas">
+        {(data) => <Explorer person={person} data={data} folder={folder} selected={selected} onSelect={setSelected} />}
+      </Load>
+    </>
+  );
+}
+
 function NextVisit({ person, folder }: { person: Person; folder: Folder }) {
   const state = useFolder(person, folder);
   return (
-    <VisitFolder person={person} state={state}>
-      <a className="button primary" href={hrefFor(person.id, "visits", Number(folder.visit.id))}>
-        Open the folder
-      </a>
-    </VisitFolder>
+    <>
+      <Body person={person} folder={state} />
+      <section aria-label="Next visit">
+        <VisitFolder person={person} state={state} heading="h2">
+          <a className="button primary" href={hrefFor(person.id, "visits", Number(folder.visit.id))}>
+            Open the folder
+          </a>
+        </VisitFolder>
+      </section>
+    </>
   );
 }
 
 type Open = ReturnType<typeof useEditor>["open"];
 
-function NoVisit({ person, open }: { person: Person; open: Open }) {
+function NoVisit({ open }: { open: Open }) {
   return (
-    <header className="no-visit">
-      <h1>{person.name}</h1>
-      <p>No visit is booked. When one is, this page helps gather what to take and what to ask.</p>
+    <section className="no-visit">
+      <h2>No visit is booked</h2>
+      <p>When one is, this page helps gather what to take and what to ask.</p>
       {open && (
         <button className="primary" onClick={() => open("appointments")}>
           <Icon name="plus" />
           Add a visit
         </button>
       )}
-    </header>
+    </section>
   );
 }
 
@@ -111,37 +142,21 @@ function Start({ person, open }: { person: Person; open: Open }) {
 
 const valueOf = (lab: HomeData["flags"][number]["latest"]) => [lab.result_value || lab.numeric_value, lab.unit].filter((part) => part !== null && part !== "").join(" ");
 
-function FlagList({ person, flags }: { person: Person; flags: HomeData["flags"] }) {
-  return (
-    <ul className={flags.some((item) => item.current) ? "flag-list" : "flag-list is-past"}>
-      {flags.map(({ test, current, flagged, latest }) => (
-        <li key={`${test} ${latest.id}`}>
-          <a href={hrefFor(person.id, "results", test)}>{test}</a>
-          <Flag flag={flagged.flag} />
-          <small>
-            {current
-              ? `${valueOf(latest)}, ${dayInWords(latest.lab_date)}`
-              : `Flagged ${dayInWords(flagged.lab_date)}. Newest: ${valueOf(latest)}, ${dayInWords(latest.lab_date)}, ${latest.flag || "no flag"}.`}
-          </small>
-        </li>
-      ))}
-    </ul>
-  );
-}
-
-function Flagged({ person, flags }: { person: Person; flags: HomeData["flags"] }) {
-  const now = flags.filter((item) => item.current);
+function FlaggedBefore({ person, flags }: { person: Person; flags: HomeData["flags"] }) {
   const before = flags.filter((item) => !item.current);
+  if (!before.length) return null;
   return (
-    <section aria-label="Flagged by the lab">
-      <h2>Flagged by the lab</h2>
-      {now.length ? <FlagList person={person} flags={now} /> : <p className="quiet">No newest result has a flag.</p>}
-      {before.length > 0 && (
-        <>
-          <h3 className="past-flags">Flagged before</h3>
-          <FlagList person={person} flags={before} />
-        </>
-      )}
+    <section aria-label="Flagged by the lab before">
+      <h2>Flagged by the lab before</h2>
+      <ul className="flag-list is-past">
+        {before.map(({ test, flagged, latest }) => (
+          <li key={`${test} ${latest.id}`}>
+            <a href={hrefFor(person.id, "results", test)}>{test}</a>
+            <Flag flag={flagged.flag} />
+            <small>{`Flagged ${dayInWords(flagged.lab_date)}. Newest: ${valueOf(latest)}, ${dayInWords(latest.lab_date)}, ${latest.flag || "no flag"}.`}</small>
+          </li>
+        ))}
+      </ul>
     </section>
   );
 }

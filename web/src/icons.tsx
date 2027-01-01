@@ -22,6 +22,9 @@ const PATHS = {
   back: "M15 5l-7 7 7 7",
   forward: "M9 5l7 7-7 7",
   print: "M7 9V4h10v5M7 17H5a1 1 0 0 1-1-1v-6a1 1 0 0 1 1-1h14a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1h-2M7 14h10v6H7Z",
+  minus: "M5 12h14",
+  turnLeft: "M8 5 4 9l4 4M4 9h10a5.500 5.500 0 0 1 0 11h-3",
+  turnRight: "M16 5l4 4-4 4M20 9H10a5.500 5.500 0 0 0 0 11h3",
   close: "M6 6l12 12M18 6 6 18",
 };
 

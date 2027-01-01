@@ -26,7 +26,8 @@ It runs three ways:
 | Access | `backend/access.py` | Sessions, locks, which profile a request may touch |
 | Services | `services.py`, `visit_services.py`, `body_map_*.py`, `condition_*.py` | Profile-scoped queries and summaries |
 | Rules | `validation.py`, `models.py` | Validation messages, controlled vocabularies |
-| Interchange | `imports_exports.py`, `fhir.py` | CSV, JSON backup, FHIR R4 and R5 |
+| Concerns | `concerns.py`, `health_library.py` | What is worth raising, by fixed rules, and the plain explanation of each test and organ |
+| Interchange | `imports_exports.py`, `fhir.py`, `apple_health.py` | CSV, JSON backup, FHIR R4 and R5, Apple Health exports |
 | AI | `ai_chat.py`, `ai_safety.py`, `ai_notices.py`, `ai_config.py`, `insights.py` | Answers, the output check, urgent questions, the local model, the rule-based report |
 | Storage | `db.py`, `backend/models.py` | Connections, allowlisted reads and writes, the schema |
 | Upgrades | `backend/upgrade.py`, `backend/migrations/` | Bringing an old file to the current schema |
@@ -34,7 +35,7 @@ It runs three ways:
 `db.py` uses SQLAlchemy Core over the tables in `backend/models.py`. Records travel as plain dicts.
 Request bodies for records are dicts too, checked against the field list and `validation.py`.
 
-The five main pages and the "All records" index are listed in `web/src/pages/index.ts`. Home comes from one request,
+The six main pages and the "All records" index are listed in `web/src/pages/index.ts`. Home comes from one request,
 `GET /api/people/{person_id}/home`. What a visit's folder holds is kept as reminders: `docs/design/README.md`.
 
 ## 3. A request's path
@@ -67,6 +68,13 @@ existing" with FHIR is refused when the bundle cannot restore what would be dele
 (`fhir.refuse_unrestorable_clear`). A backup from another install adds its people under new ids, because
 both number them from 1. A FHIR record that names someone the bundle does not hold is skipped. The
 lock is checked after the file has arrived.
+
+**Apple Health.** `POST /api/people/{person_id}/import/apple-health` takes the iPhone's `export.zip` or its `export.xml`,
+for one open profile. The whole file is read before the transaction opens. `export.xml` is streamed through expat. Its
+inline DTD is skipped, because some iOS versions write one that is not valid XML, and any `<!ENTITY` is refused. Nothing in the
+zip is written to disk. Limits on its entries and unpacked size are constants in `apple_health.py`. A reading is matched to
+an earlier one by source "Apple Health", metric and day (blood pressure: the exact time). Hospital records are matched
+by the columns in `SAME_RECORD`; one already here is never changed. A record file naming two patients is skipped.
 
 **AI question.** `POST .../chat` calls `ai_chat.ask`. It lists that profile's records, asks the local model, and
 gives the reply to `ai_safety.Gate`, which keeps only sentences it can prove. With no model, or nothing kept, the
@@ -125,7 +133,8 @@ newer app is refused. A new revision carries its own frozen copy of the schema i
 - Filters run in the browser. A record whose date cannot be read stays in a date filter.
 - An edit sends only the changed fields.
 - Each problem in a refused form appears beside its field.
-- Flags and charts show only what the source gave. No number is graded.
+- Flags show only what the source gave. What stands out comes from the rules in `docs/body_map_prd.md`.
+- The 3D body loads apart from the page, and the flat figure takes its place without WebGL: `docs/body_map_implementation_notes.md`.
 - Server and AI text is drawn as Markdown with links and images turned into plain words.
 - **How a lock clears the screen.** Any 423 reloads the profile list, and a locked profile's page is
   replaced by the password form. While a protected profile is open, the client also asks again each

@@ -31,6 +31,7 @@ const main = (id: string, title: string, icon: IconName, personComponent: Page["
 
 export const MAIN_PAGES: IndexPage[] = [
   main("dashboard", "Home", "home", Home),
+  main("body-map", "Body map", "body", BodyMap),
   main("results", "Results", "results", Results),
   main("medicines", "Medicines", "medicines", Medicines),
   main("visits", "Visits", "visits", Visits),
@@ -56,7 +57,6 @@ export const RECORD_GROUPS: { title: string; pages: IndexPage[] }[] = [
     pages: [
       about("chat", "Ask the records", "chat", "Ask in your own words. The answer comes only from the records.", Chat),
       about("insights", "Health insights", "insights", "A written overview of a part of the records.", Insights),
-      about("body-map", "Body map", "body", "Records grouped by the part of the body.", BodyMap),
     ],
   },
   {

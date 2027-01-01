@@ -19,6 +19,7 @@ MOST_READINGS = 30
 MOST_DAYS = 28
 MOST_SUGGESTIONS = 6
 SEVERE = 7
+MOST_QUOTED = 120
 PAIR = SYSTOLIC, DIASTOLIC = "Blood Pressure Systolic", "Blood Pressure Diastolic"
 PRESSURE = "Blood pressure"
 
@@ -43,6 +44,10 @@ def dated_rows(rows: Rows, field: str) -> list[tuple[date, dict]]:
     return [(moment[0], row) for moment, _, row in sorted(found, key=lambda item: item[:2])]
 
 
+def has_result(lab: dict) -> bool:
+    return bool(text_of(lab.get("result_value")) or text_of(lab.get("numeric_value")))
+
+
 def result_text(lab: dict) -> str:
     value = text_of(lab.get("result_value")) or text_of(lab.get("numeric_value"))
     return f"{value or 'No result recorded'} {text_of(lab.get('unit'))}".strip()
@@ -59,6 +64,10 @@ def _reminders(person_id: int, db_path: Database) -> Rows:
 
 def _open_questions(person_id: int, db_path: Database) -> Rows:
     return [row for row in reversed(_reminders(person_id, db_path)) if row.get("reminder_type") == QUESTION and row.get("status") not in CLOSED]
+
+
+def asked(person_id: int, db_path: Database = None) -> set[str]:
+    return {text_of(row["title"]) for row in _open_questions(person_id, db_path)}
 
 
 def _visit_days(person_id: int, db_path: Database) -> dict[str, dict]:
@@ -237,29 +246,51 @@ def _packed(person_id: int, visit: dict, db_path: Database) -> Rows:
     return [row for row in _reminders(person_id, db_path) if row.get("reminder_type") == PREPARED and row["due_date"] == visit["appointment_date"]]
 
 
-def suggestions(person_id: int, since: date, db_path: Database = None) -> list[str]:
-    person = services.get_person(person_id, db_path=db_path) or {}
+def voice_of(person: dict) -> tuple[str, str, str]:
     is_self = text_of(person.get("relationship")).casefold() in {"self", ""}
     name = text_of(person.get("name")).split(" ")[0]
-    mine, me, wrote = ("my", "me", "I") if is_self else (f"{name}'s", name, "We")
-    latest = services.latest_labs(person_id, db_path=db_path)
+    return ("my", "me", "I") if is_self else (f"{name}'s", name, "We")
+
+
+def ask_about_result(lab: dict, day: date, mine: str, me: str) -> str:
+    owner = mine[0].upper() + mine[1:]
+    return f"{owner} {lab['test_name']} was {result_text(lab)} on {day_text(day)}, and the lab flagged it {lab['flag']}. What does that mean for {me}?"
+
+
+def short(text: object) -> str:
+    written = text_of(text)
+    return written if len(written) <= MOST_QUOTED else f"{written[: MOST_QUOTED - 3].rstrip()}..."
+
+
+def ask_about_note(row: dict, day: date, wrote: str) -> str:
+    return f'{wrote} wrote down "{short(row["title"])}" on {day_text(day)}, severity {row["severity"]} of 10. Is there anything to follow up?'
+
+
+def critical_before(person_id: int, since: date, db_path: Database = None) -> list[tuple[dict, dict, str]]:
+    by_test = {text_of(lab["test_name"]).casefold(): lab for lab in services.latest_labs(person_id, db_path=db_path)}
     found = []
-    for lab in sorted(latest, key=lambda row: text_of(row.get("flag")) != "Critical"):
-        if is_source_flagged(lab.get("flag")) and (day := day_of(lab.get("lab_date"))):
-            owner = mine[0].upper() + mine[1:]
-            found.append(
-                f"{owner} {lab['test_name']} was {result_text(lab)} on {day_text(day)}, and the lab flagged it {lab['flag']}. What does that mean for {me}?"
-            )
-    by_test = {text_of(lab["test_name"]).casefold(): lab for lab in latest}
     for day, lab in dated_rows(services.list_items("lab_results", person_id, {"flag": "Critical"}, db_path=db_path), "lab_date"):
         newest = by_test.get(text_of(lab["test_name"]).casefold(), lab)
-        if day >= since and newest["id"] != lab["id"] and not is_source_flagged(newest.get("flag")) and (later := day_of(newest.get("lab_date"))):
-            found.append(
-                f"The {lab['test_name']} result was flagged Critical on {day_text(day)} and was {result_text(newest)} on {day_text(later)}. Does it need checking again?"
-            )
+        later = day_of(newest.get("lab_date"))
+        if day >= since and newest["id"] != lab["id"] and not is_source_flagged(newest.get("flag")) and later:
+            first = f"The {lab['test_name']} result was flagged Critical on {day_text(day)}"
+            newer = f"The newest result was {result_text(newest)} on {day_text(later)}." if has_result(newest) else "No result is written down since."
+            found.append((lab, newest, f"{first}. {newer} Does it need checking again?"))
+    return found
+
+
+def suggestions(person_id: int, since: date, db_path: Database = None) -> list[str]:
+    mine, me, wrote = voice_of(services.get_person(person_id, db_path=db_path) or {})
+    latest = services.latest_labs(person_id, db_path=db_path)
+    found = [
+        ask_about_result(lab, day, mine, me)
+        for lab in sorted(latest, key=lambda row: text_of(row.get("flag")) != "Critical")
+        if is_source_flagged(lab.get("flag")) and (day := day_of(lab.get("lab_date")))
+    ]
+    found += [text for _, _, text in critical_before(person_id, since, db_path)]
     entries = services.list_items("health_entries", person_id, db_path=db_path)
     found += [
-        f'{wrote} wrote down "{row["title"]}" on {day_text(day)}, severity {row["severity"]} of 10. Is there anything to follow up?'
+        ask_about_note(row, day, wrote)
         for day, row in reversed(dated_rows(entries, "entry_date"))
         if day >= since and (services.as_number(row.get("severity")) or 0) >= SEVERE
     ]
@@ -278,7 +309,7 @@ def folder(person_id: int, visit: dict, db_path: Database = None) -> dict:
     since, is_same_provider = _since(person_id, visit, db_path)
     packed = {text_of(row["title"]) for row in _packed(person_id, visit, db_path)}
     questions = questions_for(person_id, visit, db_path)
-    asked = {text_of(row["title"]) for row in questions}
+    already = {text_of(row["title"]) for row in questions}
     sheets = []
     for key, (title, build) in SHEETS.items():
         sheet = build(person_id, since, db_path)
@@ -291,7 +322,7 @@ def folder(person_id: int, visit: dict, db_path: Database = None) -> dict:
         "since_last_visit": is_same_provider,
         "sheets": sheets,
         "questions": [{"id": row["id"], "text": row["title"]} for row in questions],
-        "suggestions": [text for text in suggestions(person_id, since, db_path) if text not in asked],
+        "suggestions": [text for text in suggestions(person_id, since, db_path) if text not in already],
     }
 
 

@@ -1,6 +1,6 @@
 # Handoff
 
-The app is finished as a local, free prototype, with an interface built around the next visit. The demo is live. Updated 2026-12-30.
+The app is finished as a local, free prototype, with a 3D body and the next visit first. The demo is live. Updated 2027-01-01.
 
 ## Done
 - React client, FastAPI, SQLite, profile locks, typed schema with safe upgrades (PRs 27 to 31).
@@ -8,13 +8,16 @@ The app is finished as a local, free prototype, with an interface built around t
   writes the answer itself when nothing can be shown (ADR-0005, PR 32).
 - Home is a folder for the next visit: what to take, what to ask, print it. Results shows one test at a time with a date
   slider. `docs/design/README.md` says how it looks and why, and how a folder is kept without a new table.
-- Everything the Streamlit app did has a place here, compared feature by feature, except its in-app demo mode: the public
-  demo replaces it.
+- Home opens with a 3D body: systems, organs, what is worth raising and a question for each (`docs/body_map_prd.md`, top).
+- The old Streamlit demo is frozen at tag `streamlit-final`; `app.py` only starts it.
 - `start.command` opens the app in a browser. There is no Mac app, online provider or key.
 - Every mistake met so far is a check in `scripts/verify.sh` or CI. `docs/current_system.md` §11 lists them.
 
 ## Next
-- Let two or three people use it for a real visit and watch where they stop. Nothing else is planned.
+- Finish imports: Apple Health on the import page, more FHIR record kinds, hospital summary files (C-CDA).
+- Bring back what the old app had and this one lacks: tracked conditions on Home, an explanation for any record, and
+  choosing what goes into a health insight. Check the requirements line by line.
+- Later: a "Stay healthy" page on movement, food, sleep and checkups, with learning links.
 
 ## Know before you start
 - `./scripts/verify.sh` runs everything side by side, one line per check. `./scripts/verify.sh --lint` takes two seconds.

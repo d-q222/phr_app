@@ -32,7 +32,7 @@
       "rules": { "eslint/no-await-in-loop": "off" }
     },
     {
-      "files": ["src/pages/BodyMap.tsx", "src/pages/Files.tsx"],
+      "files": ["src/body/Figure.tsx", "src/pages/Files.tsx"],
       "rules": { "jsx-a11y/prefer-tag-over-role": "off" }
     }
   ],

@@ -1,4 +1,4 @@
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, test, vi } from "vitest";
 import type { RecordType } from "../api/client";
@@ -87,11 +87,14 @@ test("conditions that fail to load never read as none", async () => {
 
 const YEAR = new Date().getFullYear();
 const PARTS = {
-  "GET /api/people/1/body-map": [
-    { id: "liver", name: "Liver", systems: ["Digestive"], records: 0, latest_date: null, flagged: null },
-    { id: "lungs", name: "Lungs", systems: ["Respiratory"], records: 9, latest_date: `${YEAR}-01-01`, flagged: "earlier" },
-    { id: "heart", name: "Heart", systems: ["Cardiovascular"], records: 2, latest_date: `${YEAR}-03-01`, flagged: "now" },
-  ],
+  "GET /api/people/1/body-map": {
+    systems: [],
+    parts: [
+      { id: "liver", name: "Liver", about: "It cleans the blood.", learn: "https://medlineplus.gov/liverdiseases.html", systems: [], related_systems: [], records: 0, latest_date: null, flagged: null },
+      { id: "lungs", name: "Lungs", about: "", learn: "", systems: [], related_systems: [], records: 9, latest_date: `${YEAR}-01-01`, flagged: "earlier" },
+      { id: "heart", name: "Heart", about: "", learn: "", systems: [], related_systems: [], records: 2, latest_date: `${YEAR}-03-01`, flagged: "now" },
+    ],
+  },
 };
 const record = (id: number, date: string, flagged: string | null) => ({
   source_table: "lab_results",
@@ -116,11 +119,11 @@ test("the body map works from the keyboard and says which flags are earlier", as
   });
   openApp("#/1/body-map");
   const heart = await screen.findByRole("button", { name: "Heart, 2 records, flagged by the lab now" });
-  expect(screen.getAllByRole("listitem").filter((item) => item.closest(".body-parts")).map((item) => item.textContent)).toEqual([
+  expect(screen.getAllByRole("listitem").filter((item) => item.closest(".part-list")).map((item) => item.textContent)).toEqual([
     "Heart2 records, newest March 1Flagged by the lab now",
     "Lungs9 records, newest January 1Flagged earlier",
   ]);
-  expect(screen.getByText("Nothing recorded for: Liver.")).toBeInTheDocument();
+  expect(screen.getByText(/Nothing recorded for/)).toHaveTextContent("Nothing recorded for liver.");
   heart.focus();
   await userEvent.keyboard("{Enter}");
   expect(heart).toHaveAttribute("aria-pressed", "true");
@@ -132,8 +135,9 @@ test("the body map works from the keyboard and says which flags are earlier", as
   screen.getByRole("button", { name: "Liver, nothing recorded" }).focus();
   await userEvent.keyboard(" ");
   expect(await screen.findByText(/No records found for this body area/)).toBeInTheDocument();
-  await userEvent.click(screen.getByRole("button", { name: "All body parts" }));
+  await userEvent.click(screen.getByRole("button", { name: "All parts" }));
   expect(screen.getByRole("heading", { name: "Where the records are" })).toBeInTheDocument();
+  await waitFor(() => expect(screen.getByRole("button", { name: "liver" })).toHaveFocus());
 });
 
 test("a body area that fails to load never reads as none", async () => {

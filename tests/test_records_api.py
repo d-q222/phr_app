@@ -191,15 +191,15 @@ def test_the_body_overview_agrees_with_each_part_and_covers_one_person(home):
         client.post(url(alice, "lab_results"), json=creatinine | {"lab_date": day, "flag": flag})
     client.post(url(alice, "lab_results"), json=creatinine | {"test_name": "LDL Cholesterol", "lab_date": "2026-01-02", "flag": "High"})
     for person in (alice, bob):
-        for part in client.get(f"/api/people/{person}/body-map").json():
+        for part in client.get(f"/api/people/{person}/body-map").json()["parts"]:
             area = client.get(f"/api/people/{person}/body-map/{part['id']}").json()
             flagged = {"current": "now", "historical": "earlier"}
             words = {flagged[row["flagged"]] for row in area["records"] if row["flagged"]}
             assert (part["records"], part["latest_date"]) == (len(area["records"]), area["latest_date"])
             assert part["flagged"] == ("now" if "now" in words else "earlier" if words else None)
-    found = {part["id"]: part["flagged"] for part in client.get(f"/api/people/{alice}/body-map").json() if part["flagged"]}
+    found = {part["id"]: part["flagged"] for part in client.get(f"/api/people/{alice}/body-map").json()["parts"] if part["flagged"]}
     assert (found["kidneys"], found["heart"]) == ("earlier", "now")
-    assert not any(part["flagged"] for part in client.get(f"/api/people/{bob}/body-map").json())
+    assert not any(part["flagged"] for part in client.get(f"/api/people/{bob}/body-map").json()["parts"])
 
 
 def test_a_date_range_must_run_forwards(home):
