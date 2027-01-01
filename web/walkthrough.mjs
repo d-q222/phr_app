@@ -320,6 +320,19 @@ const steps = {
     check((await slider.getAttribute("aria-valuetext")) !== before, "a click on the slider changed nothing");
     await picture("slider");
   },
+  "the timeline moves through the months": async () => {
+    await visit(alex.id, "health_entries");
+    const slider = page.getByRole("slider", { name: "Time" });
+    const told = page.locator(".told h2");
+    const last = await told.innerText();
+    await slider.press("ArrowLeft");
+    const before = await told.innerText();
+    check(before !== last, "the left arrow told the same month again");
+    const box = await page.locator(".timeline-chart svg").first().boundingBox();
+    await page.mouse.click(box.x + box.width * 0.1, box.y + 40);
+    check((await told.innerText()) !== before, "a touch on the picture changed nothing");
+    await picture("timeline");
+  },
   "the emergency card opens over any page": async () => {
     await button("Emergency card").click();
     const card = dialog(`Emergency card for ${alex.name}`);

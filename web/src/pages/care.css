@@ -229,3 +229,17 @@ main .no-visit .primary { border-color: var(--on-person); color: var(--on-ink); 
   .habit { grid-template-columns: minmax(0, 1fr); padding-block: 1.5rem; }
 }
 .every { margin: 2.5rem 0 1rem; }
+.told { margin-top: 0; }
+.told > p { max-width: 44rem; margin-bottom: 1.25rem; }
+.told h2 { margin-top: 1.5rem; }
+.told-days { display: grid; gap: 1.25rem; margin-block: 1rem 2rem; padding: 0; list-style: none; }
+.told-days > li { display: grid; grid-template-columns: 10rem minmax(0, 1fr); gap: 0.5rem 1.5rem; padding-top: 1.25rem; border-top: 1px solid var(--line); }
+.told-days h3 small { display: block; font-weight: 450; }
+.told-days > li > ul { display: grid; gap: 0.875rem; }
+.told-days > li > ul > li { display: grid; grid-template-columns: 1.5rem minmax(0, 1fr); gap: 0.75rem; }
+.told-days .icon { width: 1.5rem; height: 1.5rem; }
+.told-results { display: flex; flex-wrap: wrap; gap: 0.25rem 1.75rem; }
+@media (max-width: 48rem) {
+  .told-days > li { grid-template-columns: minmax(0, 1fr); }
+  .told-days h3 small { display: inline; margin-left: 0.375rem; }
+}

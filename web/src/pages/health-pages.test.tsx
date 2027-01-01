@@ -16,6 +16,7 @@ const type = (table: RecordType["table"], title: string, first: string): RecordT
   fields: [{ ...field(first, "text"), required: true }],
 });
 const TYPES = [type("lab_results", "Labs", "test_name"), type("wearable_records", "Wearables", "metric_type"), type("conditions", "Tracked conditions", "condition_name")];
+const NOTES_TYPE = type("health_entries", "Health timeline", "title");
 const START = { "GET /api/record-types": TYPES };
 
 const LABS = [
@@ -61,6 +62,91 @@ test("wearables with nothing to chart show no chart", async () => {
   openApp("#/1/wearable_records");
   expect(await screen.findByText("Steps")).toBeInTheDocument();
   expect(screen.queryByRole("img")).toBeNull();
+});
+
+const KEPT = {
+  "GET /api/record-types": [...TYPES, NOTES_TYPE],
+  "GET /api/people/1/records/health_entries": [
+    { id: 1, title: "Chest pain", entry_date: "2020-03-13", severity: 7, note: "Called the clinic." },
+    { id: 2, title: "Annual labs ordered", entry_date: "2020-01-02", severity: null, note: null },
+  ],
+  "GET /api/people/1/records/appointments": [{ id: 1, title: "Urgent visit", provider: "Dr. Lee", appointment_date: "2020-03-13", status: "Completed", notes: "Sent home." }],
+  "GET /api/people/1/records/lab_results": [
+    { id: 1, test_name: "Albumin", lab_date: "2020-03-13", numeric_value: 4, unit: "g/dL", flag: "Normal" },
+    { id: 2, test_name: "Potassium", lab_date: "2020-03-13", numeric_value: 6.2, unit: "mmol/L", flag: "Critical" },
+  ],
+  "GET /api/people/1/records/medications": [
+    { id: 1, name: "Lisinopril", start_date: "2020-01-05", end_date: "2020-03-20", status: "Completed" },
+    { id: 2, name: "Cetirizine", start_date: "2020-02-05", end_date: "2020-03-25", status: "Paused" },
+    { id: 3, name: "Magnesium", start_date: null, end_date: null, status: "Unknown" },
+  ],
+};
+
+test("the timeline tells one month at a time: notes, visits, results with their flag, and medicines", async () => {
+  fakeApi(KEPT);
+  openApp("#/1/health_entries");
+  const told = within(await screen.findByRole("region", { name: "What happened when" }));
+  expect(told.getByRole("heading", { level: 2, name: "March 2020" })).toBeInTheDocument();
+  expect(told.getAllByRole("heading", { level: 3 }).map((day) => day.textContent)).toEqual(["March 25, 2020 Wednesday", "March 20, 2020 Friday", "March 13, 2020 Friday"]);
+  expect(told.getByText("Medicines on record then: Lisinopril, Cetirizine (paused).")).toBeInTheDocument();
+  expect(told.getByText("Severity 7 of 10")).toBeInTheDocument();
+  expect(told.getByText("Called the clinic.")).toBeInTheDocument();
+  expect(told.getByText("Dr. Lee")).toBeInTheDocument();
+  expect(told.getAllByRole("link").map((link) => link.textContent)).toEqual(["Potassium", "Albumin"]);
+  expect(told.getByText("Critical")).toBeInTheDocument();
+  expect(told.queryByText("Normal")).toBeNull();
+  expect(screen.getByText(/1 record has no date that can be read and is not on the timeline/)).toBeInTheDocument();
+});
+
+test("the timeline moves with the arrow keys and a touch, and stops at its ends", async () => {
+  fakeApi(KEPT);
+  openApp("#/1/health_entries");
+  const slider = await screen.findByRole("slider", { name: "Time" });
+  const shown = () => slider.getAttribute("aria-valuetext");
+  fireEvent.keyDown(slider, { key: "ArrowRight" });
+  expect(shown()).toBe("March 2020");
+  fireEvent.keyDown(slider, { key: "ArrowLeft" });
+  expect(shown()).toBe("February 2020");
+  fireEvent.keyDown(slider, { key: "ArrowDown" });
+  fireEvent.keyDown(slider, { key: "ArrowDown" });
+  expect(shown()).toBe("January 2020");
+  expect(screen.getByText("Annual labs ordered", { selector: "strong" })).toBeInTheDocument();
+  const labs = screen.getByText("Annual labs ordered", { selector: "strong" }).closest("li")!;
+  expect(labs).toHaveTextContent(/^Annual labs ordered$/);
+  expect(labs.querySelectorAll("span, p")).toHaveLength(0);
+  fireEvent.keyDown(slider, { key: "ArrowUp" });
+  expect(shown()).toBe("February 2020");
+  const picture = screen.getByRole("img", { name: /^Timeline\. From/ });
+  fireEvent.keyDown(slider, { key: "a" });
+  expect(shown()).toBe("February 2020");
+  picture.getBoundingClientRect = () => new DOMRect(200, 0, 600, 300);
+  fireEvent.pointerDown(picture, { clientX: 790 });
+  expect(shown()).toBe("March 2020");
+  fireEvent.pointerDown(picture, { clientX: 500 });
+  expect(shown()).toBe("February 2020");
+  fireEvent.pointerDown(picture, { clientX: 220 });
+  expect(shown()).toBe("January 2020");
+  fireEvent.change(slider, { target: { value: String(Date.UTC(2020, 2, 10)) } });
+  expect(shown()).toBe("March 2020");
+});
+
+test("a month with no medicine on record does not mention any", async () => {
+  fakeApi({ ...KEPT, "GET /api/people/1/records/medications": [] });
+  openApp("#/1/health_entries");
+  expect(await screen.findByRole("heading", { level: 2, name: "March 2020" })).toBeInTheDocument();
+  expect(screen.queryByText(/Medicines on record then/)).toBeNull();
+});
+
+test("a timeline that fails to load never reads as empty, and one with nothing draws nothing", async () => {
+  const empty = Object.fromEntries(["health_entries", "appointments", "lab_results", "medications"].map((table) => [`GET /api/people/1/records/${table}`, []]));
+  fakeApi({ ...KEPT, ...empty });
+  const first = openApp("#/1/health_entries");
+  expect(await screen.findByRole("heading", { name: "Every note" })).toBeInTheDocument();
+  expect(screen.queryByRole("region", { name: "What happened when" })).toBeNull();
+  first.unmount();
+  fakeApi({ ...KEPT, "GET /api/people/1/records/medications": refusal(503, "Busy.") });
+  openApp("#/1/health_entries");
+  expect(await screen.findByText(/the timeline.*Busy\./i)).toBeInTheDocument();
 });
 
 test("each kind of reading says its newest value and its change, and lab results stay out", async () => {

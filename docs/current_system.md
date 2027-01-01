@@ -134,7 +134,7 @@ newer app is refused. A new revision carries its own frozen copy of the schema i
 - Addresses are `#/<person id>/<page>`, or `#/family` and `#/settings`.
 - **One page for every record type.** `RECORD_TYPES` in `backend/records.py` is served at
   `GET /api/record-types`. `RecordPage` and `RecordForm` draw lists, filters and forms from it.
-  Every table sorts by any column. Wearables opens with each kind of reading, its change in words and a small chart, and adds averages, which never mix units. Labs and wearables add a trend chart, tracked conditions add an overview above, and reminders add
+  Every table sorts by any column. Health timeline opens with notes, visits, results and medicines on one picture and tells the chosen month in words. Wearables opens with each kind of reading, its change in words and a small chart, and adds averages, which never mix units. Labs and wearables add a trend chart, tracked conditions add an overview above, and reminders add
   "Mark complete" and "Dismiss".
 - Filters run in the browser. A record whose date cannot be read stays in a date filter.
 - An edit sends only the changed fields.
