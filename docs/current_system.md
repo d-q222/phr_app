@@ -241,7 +241,8 @@ chosen from the code's own fingerprint, so the same code always gets the same on
 across all the code, not only what changed.
 
 A planned break counts as noticed only when the failure is in the test itself: a crash or a hang in the app proves
-nothing. The tests must pass again afterwards, and may not read the code they test.
+nothing. The tests must pass again afterwards, and may not read the code they test. Every test written in
+the files must run and pass, so one that is switched off in any way stops the change.
 
 What this cannot show: a promise nobody wrote down, a reason that is untrue, or a break no test and no promise covers.
 

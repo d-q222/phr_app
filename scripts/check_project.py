@@ -159,6 +159,8 @@ def missing_packages(lock: str) -> Iterator[str]:
 
 
 def problems() -> Iterator[str]:
+    hidden = subprocess.run(["git", "ls-files", "-ci", "--exclude-standard"], cwd=ROOT, capture_output=True, text=True, check=True).stdout
+    yield from (f"{name}: .gitignore hides this file from the linters" for name in hidden.splitlines())
     for name in tracked():
         path = ROOT / name
         if FORBIDDEN_FILES.search(name):
