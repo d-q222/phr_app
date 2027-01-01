@@ -12,11 +12,14 @@ The app is finished as a local, free prototype, with a 3D body and the next visi
 - Everything the old app did is here. `docs/migration_map.md` says where each screen went.
 - The old Streamlit demo is frozen at tag `streamlit-final`; `app.py` only starts it.
 - `start.command` opens the app in a browser. There is no Mac app, online provider or key.
+- "Stay healthy" gives official advice on movement, food, sleep and checkups for the person's age (`healthy_living.py`).
+- `docs/promises.toml` lists what the app promises. CI breaks the app on purpose to test each one and writes a proof page,
+  live at `/proof.html`. AGENTS.md §10.1 has the commit lines a change needs.
 - Every mistake met so far is a check in `scripts/verify.sh` or CI. `docs/current_system.md` §11 lists them.
 
 ## Next
 - Try a real patient-portal download and a real iPhone export. Both readers were built from published formats only.
-- Later: a "Stay healthy" page on movement, food, sleep and checkups, with learning links.
+- The Streamlit demo is down until its owner restarts it at share.streamlit.io. The code it needs is on main.
 
 ## Know before you start
 - `./scripts/verify.sh` runs everything side by side, one line per check. `./scripts/verify.sh --lint` takes two seconds.

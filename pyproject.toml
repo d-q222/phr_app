@@ -13,7 +13,7 @@ dependencies = [
 files = ["pandas"]
 
 [dependency-groups]
-dev = ["actionlint-py", "httpx2", "psycopg[binary]", "pytest", "pytest-xdist", "ruff", "shellcheck-py", "ty", "vulture"]
+dev = ["actionlint-py", "httpx2", "psycopg[binary]", "pytest", "pytest-cov", "pytest-xdist", "ruff", "shellcheck-py", "ty", "vulture"]
 
 [tool.uv]
 package = false
@@ -61,7 +61,7 @@ max-statements = 60
 "tests/*" = ["PLR0913", "PLR0915", "PT011", "PT012", "PT018", "S", "SLF001", "DTZ", "ARG", "TID251"]
 "conftest.py" = ["S", "SLF001"]
 "app.py" = ["S603", "S607"]
-"scripts/*" = ["T201", "S311", "S603", "S607"]
+"scripts/*" = ["T201", "S311", "S314", "S603", "S607"]
 "scripts/check_demo.py" = ["S310", "TID251"]
 "backend/local.py" = ["T201", "TID251"]
 "ai_config.py" = ["S310", "TID251"]

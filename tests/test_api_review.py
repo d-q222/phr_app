@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import random
+from pathlib import Path
 
 import pytest
 
@@ -11,6 +12,7 @@ import services
 import validation
 from tests.test_records_api import VALID, url
 
+SAMPLE = Path(__file__).parents[1] / "sample_test_data.json"
 PATIENT = {"resourceType": "Patient", "id": "p1", "name": [{"text": "Pat"}]}
 
 
@@ -477,3 +479,16 @@ def test_no_restore_loses_moves_or_doubles_a_record(tmp_path, seed):
         assert held(here) == together(ours, theirs)
     imports_exports.import_json_backup(imports_exports.export_json_backup(db_path=here), db_path=here)
     assert held(here) == together(ours, theirs)
+
+
+def test_a_backup_brings_back_every_record_of_every_kind(tmp_path):
+    there, here = tmp_path / "there.db", tmp_path / "here.db"
+    for path in (there, here):
+        db.init_db(path)
+    imports_exports.import_json_backup(SAMPLE.read_text(), db_path=there)
+    imports_exports.import_json_backup(imports_exports.export_json_backup(db_path=there), db_path=here)
+    sent, kept = json.loads(SAMPLE.read_text())["tables"], db.export_all_tables(db_path=here)
+    assert {table: len(rows) for table, rows in kept.items()} == {table: len(sent[table]) for table in db.TABLES}
+    assert all(rows for rows in kept.values())
+    for table, rows in db.export_all_tables(db_path=there).items():
+        assert kept[table] == rows

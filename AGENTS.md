@@ -242,6 +242,21 @@ During iteration, run focused tests, for example:
 .venv/bin/python -m pytest -q tests/test_basic.py -k "profile or export"
 ```
 
+### 10.1 Claims need proof
+
+`docs/promises.toml` lists what the app promises, in words a patient can read. CI breaks the app in a copy the way each
+promise describes, and the promise holds up only when its tests notice. It also makes small random breaks in the lines a
+change touched; at most 20 in 100 may go unnoticed.
+
+- A change to the app needs a commit line `Promise: <id>`, or a new or changed promise, or
+  `Promise: none because <reason>`.
+- A change that removes or edits an existing check, adds a way to switch one off, or touches a file that decides what
+  passes needs a commit line `Check change: <where> because <reason>`. The owner reads these reasons, so write them for
+  someone who does not read code. Never use one to get past a failure you do not understand.
+- New behavior a person relies on is a new promise, with a break its test notices. Something nobody has checked goes
+  under `unproven`, and leaves only when it has been checked.
+- Before pushing: `.venv/bin/python scripts/prove.py`, then `.venv/bin/python scripts/guard.py origin/main HEAD`.
+
 Requirements:
 
 - Add a regression test for every bug fix.

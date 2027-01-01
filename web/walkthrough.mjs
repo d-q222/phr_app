@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -386,6 +386,7 @@ const steps = {
 };
 
 let failed = 0;
+const passed = [];
 try {
   browser = await chromium.launch({ channel: "chrome" });
   await openApp(await startApp());
@@ -394,6 +395,7 @@ try {
     try {
       await step();
       check(problems.length === 0, [...new Set(problems)].join("; "));
+      passed.push(name);
       say(`ok    ${name}  ${((Date.now() - began) / 1000).toFixed(1)}s`);
     } catch (error) {
       failed = 1;
@@ -410,5 +412,6 @@ try {
   await stopApp();
   await rm(folder, { recursive: true, force: true });
 }
+await writeFile(path.join(pictures, "steps.json"), JSON.stringify({ passed, all: Object.keys(steps) }));
 say(`Pictures: ${pictures}`);
 process.exitCode = failed;

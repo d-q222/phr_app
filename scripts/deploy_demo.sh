@@ -17,6 +17,12 @@ read_link() { python3 -c 'import json, sys; print(json.load(open(".vercel/projec
 VERCEL_ORG_ID="$(read_link orgId)" VERCEL_PROJECT_ID="$(read_link projectId)"
 export VERCEL_ORG_ID VERCEL_PROJECT_ID
 
-VERSION="$(git rev-parse HEAD)"
+VERSION="$(git rev-parse origin/main)"
+RUN="$(gh run list --workflow verify.yml --event push --commit "$VERSION" --json databaseId --jq '.[0].databaseId // empty')"
+[[ -n "$RUN" ]] || stop 'GitHub has not started checking this version yet. Try again in a minute.'
+gh run watch "$RUN" --exit-status >/dev/null || stop 'GitHub did not pass this version, so it is not deployed.'
+rm -rf web/public/proof web/public/proof.html
+gh run download "$RUN" --name proof-page --dir web/public
+grep -q "data-version=\"$VERSION\"" web/public/proof.html || stop 'The proof page is about another version.'
 npx --yes vercel deploy --prod --yes --build-env "VITE_VERSION=$VERSION"
 exec python3 scripts/check_demo.py "$VERSION"

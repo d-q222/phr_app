@@ -62,7 +62,7 @@ function HabitCard({ person, habit }: { person: Person; habit: Schemas["Habit"] 
             <a href={hrefFor(person.id, "results", reading.name)}>{reading.name} in the records</a>: {reading.latest} on {dayInWords(reading.date)}. {reading.said}
           </p>
         ))}
-        {habit.ideas.length > 0 && <Ideas person={person} ideas={habit.ideas} />}
+        {habit.ideas[0] && <Ideas person={person} ideas={habit.ideas} />}
         <div>
           <h3>Learn more</h3>
           <p className="habit-links">

@@ -132,6 +132,7 @@ PAID_AI = by_pattern(
 )
 LEFT_OPEN = by_pattern(r"with sqlite3\.connect\(", "this saves but never closes the file; use closing(sqlite3.connect(...))")
 LITERAL_COLOR = by_pattern(r"#[0-9a-fA-F]{3,8}\b|\brgba?\(", "a color outside web/src/styles.css, so dark mode and contrast miss it; use a variable")
+LOOSE_ACTION = by_pattern(r"uses: (?!\./)(?!\S+@[0-9a-f]{40}\b).*", "a borrowed action must be pinned to one exact version, by its 40-letter code")
 LOCK = "web/package-lock.json"
 FORBIDDEN_FILES = re.compile(r"\.(?:db|sqlite3?|pem|key|p12)$|(?:^|/)\.env|(?:^|/)secrets\.|^data/|(?:^|/)node_modules/|(?:^|/)dist/")
 
@@ -179,6 +180,8 @@ def problems() -> Iterator[str]:
             checks = [comments]
         if name in LIVE_DOCS:
             checks.append(missing_references)
+        if name.startswith(".github/"):
+            checks.append(LOOSE_ACTION)
         if path.suffix == ".css" and name.startswith("web/src/") and name != "web/src/styles.css":
             checks.append(LITERAL_COLOR)
         for check in checks:

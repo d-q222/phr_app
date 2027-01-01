@@ -1,0 +1,340 @@
+[[promise]]
+id = "one-person-at-a-time"
+area = "Privacy"
+says = "One person's records never show up on another person's pages, reports or body map."
+tests = [
+  "tests/test_records_api.py::test_reports_carry_only_the_open_profile",
+  "tests/test_records_api.py::test_another_persons_record_looks_like_no_record",
+  "tests/test_body_map_services.py::test_each_record_type_is_found_for_its_own_person_only",
+]
+steps = ["every page opens for everyone and shows only their records"]
+[[promise.sabotage]]
+what = "every list of records ignores whose records it was asked for"
+file = "db.py"
+find = "    if person_id is not None and \"person_id\" in TABLE_COLUMNS[table]:"
+replace = "    if False:"
+[[promise.sabotage]]
+what = "a record can be changed from another person's page"
+file = "db.py"
+find = "    return [*where, columns.person_id == person_id] if person_scoped else where"
+replace = "    return where"
+
+[[promise]]
+id = "locked-means-locked"
+area = "Privacy"
+says = "A profile with a password shows nothing until the right password is typed."
+tests = [
+  "tests/test_access.py::test_a_locked_profile_is_masked_and_every_route_refuses_it",
+  "tests/test_records_api.py::test_no_route_answers_for_a_locked_profile",
+  "tests/test_access.py::test_a_wrong_password_opens_nothing",
+]
+steps = ["a password hides a profile on every page", "only the right password opens it"]
+[[promise.sabotage]]
+what = "the lock is never checked"
+file = "backend/access.py"
+find = "    if is_locked(request, person):\n        raise HTTPException(423, \"This profile is locked\")"
+replace = "    if False:\n        raise HTTPException(423, \"This profile is locked\")"
+[[promise.sabotage]]
+what = "any password is accepted"
+file = "backend/access.py"
+find = "        raise HTTPException(403, \"Incorrect password\")"
+replace = "        pass"
+
+[[promise]]
+id = "locks-itself"
+area = "Privacy"
+says = "An unlocked profile locks again after 15 quiet minutes."
+tests = ["tests/test_access.py::test_a_quiet_session_locks_itself"]
+[[promise.sabotage]]
+what = "the quiet time is ten hours"
+file = "backend/access.py"
+find = "IDLE_SECONDS = 15 * 60"
+replace = "IDLE_SECONDS = 600 * 60"
+
+[[promise]]
+id = "stays-on-this-computer"
+area = "Privacy"
+says = "The AI runs on this computer. Records are never sent to another one."
+tests = ["tests/test_ai_config.py::test_no_other_computer_is_ever_asked"]
+steps = ["every page opens for everyone and shows only their records"]
+[[promise.sabotage]]
+what = "the AI may be on any computer"
+file = "ai_config.py"
+find = "return parts.scheme == \"http\" and (host == \"localhost\" or ip_address(host).is_loopback)"
+replace = "return True"
+
+[[promise]]
+id = "private-files"
+area = "Privacy"
+says = "Other accounts on the same computer cannot open the record file."
+tests = ["tests/test_storage.py::test_health_files_are_private_to_this_user"]
+[[promise.sabotage]]
+what = "the file is readable by everyone"
+file = "db.py"
+find = "private = {path: 0o600,"
+replace = "private = {path: 0o644,"
+
+[[promise]]
+id = "other-sites-refused"
+area = "Privacy"
+says = "Another website open in the same browser cannot change the records."
+tests = ["tests/test_access.py::test_other_sites_cannot_write_or_borrow_the_address"]
+[[promise.sabotage]]
+what = "requests from other sites are let in"
+file = "backend/main.py"
+find = "elif is_write and _is_from_another_site(request):"
+replace = "elif False:"
+
+[[promise]]
+id = "upgrade-loses-nothing"
+area = "Keeping records"
+says = "Updating the app never loses or changes a record, and a failed update changes nothing."
+tests = [
+  "tests/test_storage.py::test_the_upgrade_notices_a_changed_record",
+  "tests/test_storage.py::test_a_failed_upgrade_leaves_the_file_untouched",
+]
+[[promise.sabotage]]
+what = "the before and after are not compared"
+file = "backend/upgrade.py"
+find = "            if new.get(table) != records:"
+replace = "            if False:"
+[[promise.sabotage]]
+what = "a failed update is saved anyway"
+file = "backend/upgrade.py"
+find = "            connection.connection.rollback()\n            if backup"
+replace = "            connection.connection.commit()\n            if backup"
+
+[[promise]]
+id = "backup-comes-back-whole"
+area = "Keeping records"
+says = "A backup holds everything and brings back the same records."
+tests = ["tests/test_api_review.py::test_a_backup_brings_back_every_record_of_every_kind"]
+steps = ["a backup holds everything and restores to the same records", "a restart keeps the records and the lock"]
+[[promise.sabotage]]
+what = "every backup leaves out allergies"
+file = "db.py"
+find = "    return {table: list_records(table, order_by=\"id\", descending=False, db_path=db_path) for table in TABLES}"
+replace = "    return {table: list_records(table, order_by=\"id\", descending=False, db_path=db_path) if table != \"allergies\" else [] for table in TABLES}"
+
+[[promise]]
+id = "bad-file-changes-nothing"
+area = "Bringing records in"
+says = "A broken or unsafe file changes nothing."
+tests = [
+  "tests/test_basic.py::test_labs_csv_import_is_atomic_when_an_item_fails",
+  "tests/test_basic.py::test_fhir_import_is_atomic_when_an_item_fails",
+  "tests/test_hospital_records.py::test_a_card_or_zip_that_unpacks_too_far_is_refused",
+]
+[[promise.sabotage]]
+what = "the size a zip unpacks to is not checked"
+file = "incoming.py"
+find = "    if len(entries) > MOST_ENTRIES or unpacked > MOST_BYTES or unpacked > max(ALWAYS_ALLOWED_BYTES, packed * MOST_SQUEEZED):"
+replace = "    if False:"
+[[promise.sabotage]]
+what = "half of a broken file is kept"
+file = "db.py"
+find = "            connection.execute(text(\"BEGIN IMMEDIATE\"))\n        yield connection"
+replace = "            connection.execute(text(\"BEGIN IMMEDIATE\"))\n        try:\n            yield connection\n        finally:\n            connection.connection.commit()"
+
+[[promise]]
+id = "right-patient-only"
+area = "Bringing records in"
+says = "A hospital file about someone else is refused, even when it is mixed into the right person's zip."
+tests = ["tests/test_hospital_records.py::test_the_wrong_persons_file_or_a_broken_one_changes_nothing"]
+[[promise.sabotage]]
+what = "different names in one zip are accepted"
+file = "hospital_records.py"
+find = " or not all(_is_one_name(one, other) for one in names for other in names)"
+replace = ""
+[[promise.sabotage]]
+what = "another birth date is accepted"
+file = "hospital_records.py"
+find = "    if born and kept and not kept.startswith(born):"
+replace = "    if False:"
+
+[[promise]]
+id = "doses-kept-as-written"
+area = "Bringing records in"
+says = "A dose is kept as the hospital wrote it: 1 and 0.5 never run together into 10.5."
+tests = ["tests/test_hospital_records.py::test_words_in_separate_cells_never_run_together"]
+[[promise.sabotage]]
+what = "words from separate cells are joined with no space"
+file = "ccda.py"
+find = "return \" \".join(\" \".join(element.itertext()).split())"
+replace = "return \" \".join(\"\".join(element.itertext()).split())"
+
+[[promise]]
+id = "left-out-is-named"
+area = "Bringing records in"
+says = "Whatever the app could not read in a hospital file is named on the screen, not dropped in silence."
+tests = ["tests/test_hospital_records.py::test_nothing_is_lost_without_being_named"]
+[[promise.sabotage]]
+what = "an entry it cannot read is dropped in silence"
+file = "ccda.py"
+find = "            if not read:\n"
+replace = "            if False:\n"
+
+[[promise]]
+id = "no-doubles"
+area = "Bringing records in"
+says = "Bringing in the same file twice adds nothing the second time."
+tests = [
+  "tests/test_hospital_records.py::test_importing_again_or_twice_in_one_zip_adds_nothing_and_touches_nobody_else",
+  "tests/test_apple_health.py::test_a_newer_export_replaces_changed_days_and_repeats_nothing",
+]
+[[promise.sabotage]]
+what = "records already here are not recognized"
+file = "incoming.py"
+find = "        if found is data:"
+replace = "        if True:"
+[[promise.sabotage]]
+what = "a day already brought in from a phone is added again"
+file = "apple_health.py"
+find = "        return \"already_there\""
+replace = "        pass"
+
+[[promise]]
+id = "never-grades-a-number"
+area = "Medical safety"
+says = "The app never calls a number high or low on its own. Only the lab's flag or the lab's own range does."
+tests = [
+  "tests/test_concerns.py::test_a_result_without_a_range_or_flag_is_never_judged",
+  "tests/test_body_map_summary.py::test_raw_values_do_not_create_abnormal_flags",
+]
+[[promise.sabotage]]
+what = "every result counts as flagged"
+file = "models.py"
+find = "    return str(flag or \"\").strip().lower() not in UNFLAGGED"
+replace = "    return True"
+
+[[promise]]
+id = "old-flags-stay"
+area = "Medical safety"
+says = "An earlier flag stays visible after a newer normal result."
+tests = [
+  "tests/test_body_map_summary.py::test_newer_unflagged_record_preserves_old_flag_as_historical",
+  "tests/test_concerns.py::test_an_earlier_critical_result_is_still_raised_and_never_called_settled",
+]
+[[promise.sabotage]]
+what = "the body map forgets earlier flags"
+file = "body_map_summary.py"
+find = "if parsed < latest_date and _flag(record)[0] == \"abnormal\")"
+replace = "if False)"
+[[promise.sabotage]]
+what = "an earlier critical result is not raised"
+file = "concerns.py"
+find = "        if day is None:\n            continue\n        number = number_after_edit"
+replace = "        if True:\n            continue\n        number = number_after_edit"
+
+[[promise]]
+id = "ai-only-repeats-records"
+area = "Medical safety"
+says = "An AI sentence that the records do not prove is never shown."
+tests = [
+  "tests/test_ai_safety.py::test_false_or_unsupported_sentences_are_not_shown",
+  "tests/test_ai_safety.py::test_known_attacks_show_nothing_unsafe",
+]
+[[promise.sabotage]]
+what = "every sentence passes the check"
+file = "ai_safety.py"
+find = "        raise problem or _Refused(\"names no record\")"
+replace = "        return Checked(shown, ())"
+
+[[promise]]
+id = "emergency-line"
+area = "Medical safety"
+says = "Words that sound like an emergency always bring up the emergency line."
+tests = ["tests/test_ai_safety.py::test_a_possible_emergency_always_gets_the_emergency_line"]
+[[promise.sabotage]]
+what = "the emergency words are ignored"
+file = "ai_notices.py"
+find = "    return bool(_EMERGENCY.search(_plain(question)))"
+replace = "    return False"
+
+[[promise]]
+id = "allergy-conflict"
+area = "Medical safety"
+says = "A medicine taken now that matches a recorded allergy is raised."
+tests = ["tests/test_concerns.py::test_a_medicine_taken_now_is_checked_against_the_allergies"]
+[[promise.sabotage]]
+what = "allergies are never compared with medicines"
+file = "concerns.py"
+find = "        if _is_same_medicine(row[\"name\"], allergy[\"allergen\"])"
+replace = "        if False"
+
+[[promise]]
+id = "advice-fits-age"
+area = "Medical safety"
+says = "Healthy living advice matches the person's age, and without a birth date the app does not guess one."
+tests = [
+  "tests/test_healthy_living.py::test_advice_changes_on_the_birthday_the_guideline_names",
+  "tests/test_healthy_living.py::test_without_a_usable_birth_date_no_age_is_guessed",
+]
+[[promise.sabotage]]
+what = "a missing birth date is treated as age 40"
+file = "healthy_living.py"
+find = "    age = months_old(born, today or date.today()) if born else None"
+replace = "    age = months_old(born, today or date.today()) if born else 480"
+[[promise.sabotage]]
+what = "a birthday counts a month early"
+file = "healthy_living.py"
+find = " - (today.day < born.day)"
+replace = ""
+
+[[promise]]
+id = "concerns-become-questions"
+area = "Using it"
+says = "Something worth raising can be put on the list for the next visit."
+tests = ["tests/test_concerns.py::test_a_concern_put_in_the_folder_says_so_and_the_most_urgent_comes_first"]
+steps = ["a concern becomes a question for the visit", "a visit's folder keeps what is put in it"]
+[[promise.sabotage]]
+what = "the least urgent comes first"
+file = "concerns.py"
+find = "key=lambda item: URGENCIES.index(item.urgency))]"
+replace = "key=lambda item: -URGENCIES.index(item.urgency))]"
+
+[[promise]]
+id = "charts-read-out"
+area = "Using it"
+says = "Every chart says what it shows, and reads out the point you touch."
+tests = ["web/src/pages/health-pages.test.tsx::labs chart the numbers, keep the source's flag and mention what is not charted"]
+steps = ["every page can be read, bright and dark, in every person's color", "every page fits a phone"]
+[[promise.sabotage]]
+what = "touching a chart reads out nothing"
+file = "web/src/charts/Charts.tsx"
+find = "setNear(nearestMark(event.currentTarget, event, width));"
+replace = "setNear(event ? null : nearestMark(event.currentTarget, event, width));"
+
+[[promise]]
+id = "demo-cannot-be-changed"
+area = "The public demo"
+says = "Visitors to the public demo see made-up people only and cannot change anything."
+tests = [
+  "tests/test_api.py::test_demo_refuses_every_write",
+  "tests/test_api.py::test_a_public_host_is_always_the_demo",
+]
+[[promise.sabotage]]
+what = "the demo lets visitors write"
+file = "backend/main.py"
+find = "        elif is_write and settings.demo and not request.url.path.endswith(DEMO_REPORTS):"
+replace = "        elif False:"
+[[promise.sabotage]]
+what = "a public copy can hold real records"
+file = "backend/config.py"
+find = "    return bool(os.getenv(\"VERCEL\"))"
+replace = "    return False"
+
+[[unproven]]
+says = "Files from real hospitals and a real iPhone. The readers were built from the published formats and made-up files."
+
+[[unproven]]
+says = "Medical wording. Facts were checked against official pages, but no doctor or nurse has reviewed the app."
+
+[[unproven]]
+says = "Every possible AI sentence. Known attacks are blocked, but free text can always be reworded."
+
+[[unproven]]
+says = "A deliberate attack on the server by a security expert."
+
+[[unproven]]
+says = "Safari, Firefox and screen readers. The walkthrough uses Chrome."
