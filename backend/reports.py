@@ -12,6 +12,7 @@ from pydantic import Field as Limit
 import ai_chat
 import ai_config
 import concerns
+import doctor_summary
 import healthy_living
 import insights
 import services
@@ -51,7 +52,7 @@ def provider_summary(
     timeline: bool = True,
     wearables: bool = True,
 ) -> str:
-    return services.generate_provider_summary(person["id"], *dates.as_text(), labs, timeline, wearables, db_path=db_path)
+    return doctor_summary.write(person["id"], *dates.as_text(), labs, timeline, wearables, db_path=db_path)
 
 
 @router.get(ONE + "/emergency-snapshot", response_class=PlainTextResponse)

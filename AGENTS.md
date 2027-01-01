@@ -48,6 +48,7 @@ Keep responsibilities separated:
 - `apple_health.py`: readings and hospital records from an Apple Health export, for one open profile.
 - `fhir.py`: local-record/FHIR conversion and validation boundaries.
 - `insights.py`: the rule-based report.
+- `doctor_summary.py`: the summary a doctor reads.
 - `ai_chat.py`: turns one profile's records into facts, asks the model, and writes the answer itself when needed.
 - `ai_safety.py`: shows an AI sentence only when its whole shape and every fact in it can be checked.
 - `ai_notices.py`: questions that need the emergency line, or that only a clinician can answer.

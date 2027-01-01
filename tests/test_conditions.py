@@ -7,6 +7,7 @@ import pytest
 
 import condition_config
 import db
+import doctor_summary
 import services
 from backend.demo import SAMPLE_DATA_PATH, create_demo_database
 from backend.records import RECORD_TYPES
@@ -206,7 +207,7 @@ def test_provider_summary_includes_only_this_profiles_conditions(db_path):
     _add("conditions", selected, {"condition_name": "Hypertension", "source": "Primary Care"}, db_path)
     _add("conditions", other, {"condition_name": "Prediabetes", "source": "Cardiologist"}, db_path)
 
-    summary = services.generate_provider_summary(selected, db_path=db_path)
+    summary = doctor_summary.write(selected, db_path=db_path)
 
     assert "## Tracked Conditions" in summary
     assert "Hypertension (reported by Primary Care)" in summary
@@ -230,7 +231,7 @@ def test_emergency_snapshot_includes_only_this_profiles_conditions(db_path):
 def test_summaries_report_no_conditions_without_implying_absence_of_illness(db_path):
     person_id = _person(db_path)
 
-    summary = services.generate_provider_summary(person_id, db_path=db_path)
+    summary = doctor_summary.write(person_id, db_path=db_path)
     snapshot = services.generate_emergency_snapshot(person_id, db_path=db_path)
 
     for document in (summary, snapshot):

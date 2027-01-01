@@ -270,6 +270,8 @@ dialog > h2 { margin-bottom: 1rem; font-size: 1.5rem; }
   .side, .toolbar, .no-print, footer, button, .back { display: none !important; }
   .app { display: block; background: none; }
   main { max-width: none; padding: 0; }
+  .report h2 { break-after: avoid; }
+  .report li { break-inside: avoid; }
 }
 
 .slow-start { padding: 2rem; animation: appear 0s 4s both; }

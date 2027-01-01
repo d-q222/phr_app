@@ -62,12 +62,12 @@ def _reminders(person_id: int, db_path: Database) -> Rows:
     return services.list_items("reminders", person_id, order_by="due_date", descending=False, db_path=db_path)
 
 
-def _open_questions(person_id: int, db_path: Database) -> Rows:
+def open_questions(person_id: int, db_path: Database) -> Rows:
     return [row for row in reversed(_reminders(person_id, db_path)) if row.get("reminder_type") == QUESTION and row.get("status") not in CLOSED]
 
 
 def asked(person_id: int, db_path: Database = None) -> set[str]:
-    return {text_of(row["title"]) for row in _open_questions(person_id, db_path)}
+    return {text_of(row["title"]) for row in open_questions(person_id, db_path)}
 
 
 def _visit_days(person_id: int, db_path: Database) -> dict[str, dict]:
@@ -79,7 +79,7 @@ def questions_for(person_id: int, visit: dict, db_path: Database = None) -> Rows
     days = _visit_days(person_id, db_path)
     coming = upcoming(person_id, db_path)
     is_next = bool(coming) and coming[0]["id"] == visit["id"]
-    rows = [row for row in _open_questions(person_id, db_path) if row["due_date"] == visit["appointment_date"] or (is_next and row["due_date"] not in days)]
+    rows = [row for row in open_questions(person_id, db_path) if row["due_date"] == visit["appointment_date"] or (is_next and row["due_date"] not in days)]
     return sorted(rows, key=lambda row: int(row["id"]))
 
 
@@ -88,7 +88,7 @@ def left_from_earlier(person_id: int, db_path: Database = None) -> Rows:
     today = date.today()
     has_next = bool(upcoming(person_id, db_path))
     found: dict[int | None, dict] = {}
-    for row in sorted(_open_questions(person_id, db_path), key=lambda row: int(row["id"])):
+    for row in sorted(open_questions(person_id, db_path), key=lambda row: int(row["id"])):
         visit = days.get(row["due_date"])
         if (visit and ((day_of(row["due_date"]) or today) < today or visit.get("status") == "Completed")) or not (visit or has_next):
             question = {"id": row["id"], "text": row["title"]}

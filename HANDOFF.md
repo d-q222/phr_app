@@ -7,6 +7,7 @@ The app is finished as a local, free prototype, with a 3D body and the next visi
 - The AI runs in Ollama on this computer. `ai_safety.py` shows a sentence only when the records prove it, and the app
   writes the answer itself when nothing can be shown (ADR-0005, PR 32).
 - Health timeline draws notes, visits, results and medicines on one picture and tells the chosen month in words.
+- The provider summary leads with questions and what the lab flagged, and counts whatever it leaves out (`doctor_summary.py`).
 - Home is a folder for the next visit: what to take, what to ask, print it. Results shows one test at a time with a date
   slider. `docs/design/README.md` says how it looks and why, and how a folder is kept without a new table.
 - Home opens with a 3D body: systems, organs, what is worth raising and a question for each (`docs/body_map_prd.md`, top).

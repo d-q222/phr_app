@@ -344,7 +344,8 @@ def test_a_critical_result_is_found_whatever_its_date_or_flag_looks_like(home):
     snapshot = client.get(f"/api/people/{alice}/emergency-snapshot").text
     assert all(text in snapshot for text in ("2026-05-01: K", "04/28/2026: Na", "April 2026: Na"))
     summary = client.get(f"/api/people/{alice}/provider-summary?start=2026-05-01&end=2026-05-31").text
-    assert "04/28/2026: Na" in summary and "April 2026: Na" in summary and "2025-01-01: Na" not in summary
+    assert "- **Na**: no result written [HH], 04/28/2026" in summary and "- **Na**: no result written [Critical], April 2026" in summary
+    assert "January 1, 2025" not in summary
 
 
 @pytest.mark.sqlite_only
