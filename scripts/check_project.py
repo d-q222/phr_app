@@ -34,6 +34,7 @@ KNOWN_HOSTS = {
     "phr-demo-alpha.vercel.app",
     "archmerephr.streamlit.app",
     "github.com",
+    "medlineplus.gov",
 }
 MADE_LATER = {".vercel/project.json"}
 LIVE_DOCS = {

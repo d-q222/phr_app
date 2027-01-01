@@ -265,6 +265,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/people/{person_id}/measures": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Measures */
+        get: operations["measures_api_people__person_id__measures_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/people/{person_id}/concerns": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Concerns */
+        get: operations["list_concerns_api_people__person_id__concerns_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/people/{person_id}/insights": {
         parameters: {
             query?: never;
@@ -600,6 +634,13 @@ export interface components {
             /** Records */
             records: components["schemas"]["BodyRecord"][];
         };
+        /** BodyMap */
+        BodyMap: {
+            /** Systems */
+            systems: components["schemas"]["BodySystem"][];
+            /** Parts */
+            parts: components["schemas"]["BodyPart"][];
+        };
         /** BodyPart */
         BodyPart: {
             /**
@@ -609,8 +650,14 @@ export interface components {
             id: "heart" | "lungs" | "brain" | "liver" | "kidneys" | "stomach_intestines" | "bones" | "muscles" | "skin" | "thyroid" | "pancreas" | "lymph_nodes" | "reproductive_organs" | "general_body";
             /** Name */
             name: string;
+            /** About */
+            about: string;
+            /** Learn */
+            learn: string;
             /** Systems */
-            systems: string[];
+            systems: ("cardiovascular" | "respiratory" | "neurologic" | "gastrointestinal_hepatobiliary" | "renal_urinary" | "endocrine_metabolic" | "hematologic" | "immune_lymphatic" | "musculoskeletal" | "dermatologic" | "reproductive" | "general_preventive")[];
+            /** Related Systems */
+            related_systems: ("cardiovascular" | "respiratory" | "neurologic" | "gastrointestinal_hepatobiliary" | "renal_urinary" | "endocrine_metabolic" | "hematologic" | "immune_lymphatic" | "musculoskeletal" | "dermatologic" | "reproductive" | "general_preventive")[];
             /** Records */
             records: number;
             /** Latest Date */
@@ -645,6 +692,16 @@ export interface components {
             /** Flagged */
             flagged: ("current" | "historical") | null;
         };
+        /** BodySystem */
+        BodySystem: {
+            /**
+             * Id
+             * @enum {string}
+             */
+            id: "cardiovascular" | "respiratory" | "neurologic" | "gastrointestinal_hepatobiliary" | "renal_urinary" | "endocrine_metabolic" | "hematologic" | "immune_lymphatic" | "musculoskeletal" | "dermatologic" | "reproductive" | "general_preventive";
+            /** Name */
+            name: string;
+        };
         /** Change */
         Change: {
             /** Name */
@@ -675,6 +732,32 @@ export interface components {
              * @default []
              */
             history: components["schemas"]["Turn"][];
+        };
+        /** Concern */
+        Concern: {
+            /** Id */
+            id: string;
+            /**
+             * Urgency
+             * @enum {string}
+             */
+            urgency: "now" | "soon" | "visit";
+            /** Title */
+            title: string;
+            /** Seen */
+            seen: string;
+            /** Why */
+            why: string;
+            /** Ask */
+            ask: string;
+            /** Asked */
+            asked: boolean;
+            /** Parts */
+            parts: ("heart" | "lungs" | "brain" | "liver" | "kidneys" | "stomach_intestines" | "bones" | "muscles" | "skin" | "thyroid" | "pancreas" | "lymph_nodes" | "reproductive_organs" | "general_body")[];
+            /** Learn */
+            learn: string;
+            /** Records */
+            records: components["schemas"]["RecordRef"][];
         };
         /** ConditionRecords */
         ConditionRecords: {
@@ -866,6 +949,44 @@ export interface components {
             /** Note */
             note: string | null;
         };
+        /** Measure */
+        Measure: {
+            /** Id */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "lab" | "reading";
+            /** Name */
+            name: string;
+            /** Unit */
+            unit: string;
+            /** Latest */
+            latest: string;
+            /** Date */
+            date: string;
+            /** Flag */
+            flag: string | null;
+            /** Low */
+            low: number | null;
+            /** High */
+            high: number | null;
+            /** Place */
+            place: ("below" | "inside" | "above") | null;
+            /** Direction */
+            direction: ("up" | "down" | "steady") | null;
+            /** Said */
+            said: string;
+            /** About */
+            about: string | null;
+            /** Learn */
+            learn: string | null;
+            /** Parts */
+            parts: ("heart" | "lungs" | "brain" | "liver" | "kidneys" | "stomach_intestines" | "bones" | "muscles" | "skin" | "thyroid" | "pancreas" | "lymph_nodes" | "reproductive_organs" | "general_body")[];
+            /** Points */
+            points: components["schemas"]["Point"][];
+        };
         /** NewPassword */
         NewPassword: {
             /** Password */
@@ -948,6 +1069,17 @@ export interface components {
             /** Password Hint */
             password_hint?: string | null;
         };
+        /** Point */
+        Point: {
+            /** Date */
+            date: string;
+            /** Value */
+            value: number;
+            /** Text */
+            text: string;
+            /** Flag */
+            flag: string | null;
+        };
         /** Question */
         Question: {
             /** Id */
@@ -975,6 +1107,13 @@ export interface components {
             count: number;
             /** Left Out */
             left_out: number;
+        };
+        /** RecordRef */
+        RecordRef: {
+            /** Table */
+            table: string;
+            /** Id */
+            id: number;
         };
         /** RecordType */
         RecordType: {
@@ -1678,7 +1817,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["BodyPart"][];
+                    "application/json": components["schemas"]["BodyMap"];
                 };
             };
             /** @description Validation Error */
@@ -1711,6 +1850,68 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["BodyArea"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    measures_api_people__person_id__measures_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                person_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Measure"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_concerns_api_people__person_id__concerns_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                person_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Concern"][];
                 };
             };
             /** @description Validation Error */

@@ -49,6 +49,7 @@ _RECORD_ADAPTERS = {
     "health_entries": ("health_entry", "title", "entry_date", "severity", None, None, "note"),
     "appointments": ("appointment", "title", "appointment_date", None, None, "status", "notes"),
     "wearable_records": ("wearable", "metric_type", "timestamp", "value", "unit", None, None),
+    "conditions": ("condition", "condition_name", "noted_date", None, None, None, "notes"),
 }
 
 _STORED_RELEVANCE_TYPES: dict[str, RelevanceType] = {
@@ -57,6 +58,7 @@ _STORED_RELEVANCE_TYPES: dict[str, RelevanceType] = {
     "health_entries": "symptom",
     "appointments": "appointment_or_note",
     "wearable_records": "wearable_metric",
+    "conditions": "diagnosis",
 }
 
 _SYSTEM_ALIASES = (

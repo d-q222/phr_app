@@ -11,6 +11,7 @@ from pydantic import Field as Limit
 
 import ai_chat
 import ai_config
+import concerns
 import insights
 import services
 import validation
@@ -18,11 +19,12 @@ from ai_safety import Record as CheckedRecord
 from backend.access import DbPath, OpenPerson
 from backend.records import Record, refuse
 from backend.visits import Group
-from body_map_config import BODY_PARTS, BODY_SYSTEMS, BodyPartId
+from body_map_config import BODY_PARTS, BodyPartId, BodySystemId
 from body_map_services import NormalizedBodyRecord, get_records_for_body_part, records_by_body_part
 from body_map_summary import summarize_body_part_health
 from condition_config import get_condition_primary_metric, get_condition_record_mapping
 from condition_services import get_records_for_condition
+from health_library import PARTS, SYSTEMS
 
 router = APIRouter(prefix="/api")
 ONE = "/people/{person_id}"
@@ -102,10 +104,23 @@ def condition_records(person: OpenPerson, db_path: DbPath) -> list[ConditionReco
 class BodyPart(BaseModel):
     id: BodyPartId
     name: str
-    systems: list[str]
+    about: str
+    learn: str
+    systems: list[BodySystemId]
+    related_systems: list[BodySystemId]
     records: int
     latest_date: str | None
     flagged: Literal["now", "earlier"] | None
+
+
+class BodySystem(BaseModel):
+    id: BodySystemId
+    name: str
+
+
+class BodyMap(BaseModel):
+    systems: list[BodySystem]
+    parts: list[BodyPart]
 
 
 class BodyRecord(BaseModel):
@@ -131,7 +146,7 @@ class BodyArea(BaseModel):
 
 
 @router.get(ONE + "/body-map")
-def body_map(person: OpenPerson, db_path: DbPath) -> list[BodyPart]:
+def body_map(person: OpenPerson, db_path: DbPath) -> BodyMap:
     found = []
     for name, records in records_by_body_part(person["id"], db_path=db_path).items():
         part, summary = BODY_PARTS[name], summarize_body_part_health(records)
@@ -140,13 +155,16 @@ def body_map(person: OpenPerson, db_path: DbPath) -> list[BodyPart]:
             BodyPart(
                 id=part.id,
                 name=part.display_name,
-                systems=[BODY_SYSTEMS[item].display_name for item in part.primary_systems],
+                about=PARTS[part.id].about,
+                learn=PARTS[part.id].learn,
+                systems=list(part.primary_systems),
+                related_systems=list(part.related_systems),
                 records=len(records),
                 latest_date=summary.latest_relevant_date,
                 flagged="now" if is_flagged_now else "earlier" if summary.historical_flagged_records else None,
             )
         )
-    return found
+    return BodyMap(systems=[BodySystem(id=key, name=name) for key, name in SYSTEMS.items()], parts=found)
 
 
 @router.get(ONE + "/body-map/{part}")
@@ -183,6 +201,60 @@ def body_area(part: BodyPartId, person: OpenPerson, db_path: DbPath) -> BodyArea
         latest_date=summary.latest_relevant_date,
         records=[out(record) for record in records],
     )
+
+
+class Point(BaseModel):
+    date: str
+    value: float
+    text: str
+    flag: str | None
+
+
+class Measure(BaseModel):
+    id: str
+    kind: Literal["lab", "reading"]
+    name: str
+    unit: str
+    latest: str
+    date: str
+    flag: str | None
+    low: float | None
+    high: float | None
+    place: Literal["below", "inside", "above"] | None
+    direction: Literal["up", "down", "steady"] | None
+    said: str
+    about: str | None
+    learn: str | None
+    parts: list[BodyPartId]
+    points: list[Point]
+
+
+@router.get(ONE + "/measures")
+def measures(person: OpenPerson, db_path: DbPath) -> list[Measure]:
+    return [Measure.model_validate(item) for item in concerns.measures(person["id"], db_path)]
+
+
+class RecordRef(BaseModel):
+    table: str
+    id: int
+
+
+class Concern(BaseModel):
+    id: str
+    urgency: Literal["now", "soon", "visit"]
+    title: str
+    seen: str
+    why: str
+    ask: str
+    asked: bool
+    parts: list[BodyPartId]
+    learn: str
+    records: list[RecordRef]
+
+
+@router.get(ONE + "/concerns")
+def list_concerns(person: OpenPerson, db_path: DbPath) -> list[Concern]:
+    return [Concern.model_validate(item) for item in concerns.concerns(person["id"], db_path)]
 
 
 class InsightRequest(DateRange):
