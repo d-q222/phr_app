@@ -2,12 +2,17 @@ from __future__ import annotations
 
 import re
 from collections import defaultdict
-from datetime import date
+from datetime import date, timedelta
 from math import isfinite
 from pathlib import Path
 
 import db
 from models import is_source_flagged
+
+LOOK_BACK = timedelta(days=182)
+SEVERE = 7
+NEWEST_NOTES = 5
+ALLERGY_ORDER = {"severe": 0, "mild": 2}
 
 _CLOCK = re.compile(r"(\d{1,2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?\s*(?:([ap])\.?m\b)?", re.IGNORECASE)
 
@@ -34,6 +39,11 @@ def day_of(written: object) -> date | None:
         return date.fromisoformat(str(written or "")[:10])
     except ValueError:
         return None
+
+
+def age_of(person: dict) -> int | None:
+    born, today = day_of(person.get("date_of_birth")), date.today()
+    return None if born is None or born > today else today.year - born.year - ((today.month, today.day) < (born.month, born.day))
 
 
 def moment_of(written: object) -> tuple[date, int] | None:
@@ -145,11 +155,6 @@ def newest_of_each_test(rows: list[dict]) -> list[dict]:
     for lab in sorted(dated, key=lambda lab: (lab["lab_date"], int(lab.get("id") or 0)), reverse=True):
         latest_by_test.setdefault(str(lab["test_name"]).lower(), lab)
     return [*latest_by_test.values(), *undated]
-
-
-def recent_health_entries(person_id: int, limit: int = 5, db_path: Path | str | None = None) -> list[dict]:
-    db_path = db.DB_PATH if db_path is None else db_path
-    return list_items("health_entries", person_id, order_by="entry_date", descending=True, limit=limit, db_path=db_path)
 
 
 def upcoming_appointments(person_id: int, db_path: Path | str | None = None) -> list[dict]:
@@ -317,35 +322,78 @@ def condition_lines(person_id: int, db_path: Path | str | None = None) -> list[s
 
 
 def _as_markdown(rows: list[dict]) -> list[dict]:
-    return [{key: re.sub(r"([\\`*_~])", r"\\\1", value) if isinstance(value, str) else value for key, value in row.items()} for row in rows]
+    return [{key: re.sub(r"([\\`*_~])", r"\\\1", " ".join(value.split())) if isinstance(value, str) else value for key, value in row.items()} for row in rows]
+
+
+def _may_be_taken(medication: dict) -> bool:
+    status = str(medication.get("status") or "").strip().lower()
+    ended = _parse_iso_date(medication.get("end_date"))
+    return status == "paused" or (status == "unknown" and not (ended and ended < date.today()))
+
+
+def _lab_text(lab: dict) -> str:
+    return " ".join(f"{lab.get('result_value') or lab.get('numeric_value') or ''} {lab.get('unit') or ''} [{lab.get('flag') or 'Not flagged'}]".split())
+
+
+def _labs_to_know(person_id: int, since: date, db_path: Path | str) -> list[str]:
+    newest = _as_markdown(latest_labs(person_id, db_path=db_path))
+    shown = {lab["id"] for lab in newest}
+    now = [f"- {lab['lab_date']}: {lab['test_name']} {_lab_text(lab)}" for lab in newest if is_source_flagged(lab.get("flag"))]
+    by_test = {lab["test_name"].lower(): lab for lab in reversed(newest) if day_of(lab.get("lab_date"))}
+    before = []
+    for lab in _as_markdown(list_items("lab_results", person_id, order_by="lab_date", db_path=db_path)):
+        day = day_of(lab.get("lab_date"))
+        if lab["id"] in shown or str(lab.get("flag") or "").strip().lower() != "critical" or not day or day < since:
+            continue
+        later = by_test.get(lab["test_name"].lower())
+        newer = f", newest {_lab_text(later)} on {later['lab_date']}" if later else ""
+        before.append(f"- {lab['lab_date']}: {lab['test_name']} {_lab_text(lab)}{newer}")
+    return now + before
+
+
+def _notes_to_know(person_id: int, since: date, db_path: Path | str) -> list[str]:
+    entries = _as_markdown(list_items("health_entries", person_id, order_by="entry_date", descending=True, db_path=db_path))
+    lines = []
+    for position, entry in enumerate(entries):
+        severity = as_number(entry.get("severity")) or 0
+        is_severe = severity >= SEVERE and (day_of(entry.get("entry_date")) or since) >= since
+        if position < NEWEST_NOTES or is_severe:
+            lines.append(f"- {entry['entry_date']}: {entry['title']}" + (f" (severity {severity:g} of 10)" if severity >= SEVERE else ""))
+    return lines
 
 
 def generate_emergency_snapshot(person_id: int, db_path: Path | str | None = None) -> str:
     db_path = db.DB_PATH if db_path is None else db_path
     person = _as_markdown([get_person(person_id, db_path=db_path) or {}])[0]
     allergies = _as_markdown(list_items("allergies", person_id, order_by="allergen", descending=False, db_path=db_path))
-    meds = _as_markdown(active_medications(person_id, db_path=db_path))
-    critical_labs = [lab for lab in _as_markdown(latest_labs(person_id, db_path=db_path)) if is_source_flagged(lab.get("flag"))]
-    entries = _as_markdown(recent_health_entries(person_id, limit=5, db_path=db_path))
+    allergies.sort(key=lambda allergy: ALLERGY_ORDER.get(str(allergy.get("severity") or "").lower(), 1))
+    medicines = _as_markdown(list_items("medications", person_id, order_by="name", descending=False, db_path=db_path))
+    unsure = [row for row in medicines if not is_active(row) and _may_be_taken(row)]
+    since, age = date.today() - LOOK_BACK, age_of(person)
+    none = ["None recorded."]
+
+    def told(row: dict) -> str:
+        return " ".join(["-", row["name"], *(row[field] for field in ("dose", "frequency") if row.get(field) not in {None, "", "Unknown"})])
+
     lines = [
         "# Emergency Snapshot",
         "",
         f"**Name:** {person.get('name', '')}",
-        f"**Date of Birth:** {person.get('date_of_birth') or ''}",
+        f"**Date of Birth:** {person.get('date_of_birth') or 'Not recorded.'}{f' (age {age})' if age is not None else ''}",
         f"**Emergency Contact:** {person.get('emergency_contact') or 'Not recorded.'}",
+        f"**Written:** {date.today().isoformat()}",
         "",
         "## Allergies",
     ]
-    lines += [f"- {a['allergen']}: {a.get('reaction') or ''} ({a.get('severity') or 'severity unknown'})" for a in allergies] or ["None recorded."]
-    lines += ["", "## Tracked Conditions"]
-    lines += condition_lines(person_id, db_path=db_path)
-    lines += ["", "## Active Medications"]
-    lines += [f"- {m['name']} {m.get('dose') or ''} {m.get('frequency') or ''}".strip() for m in meds] or ["None recorded."]
-    lines += ["", "## Key Health Notes"]
-    lines += [f"- {e['entry_date']}: {e['title']}" for e in entries] or ["None recorded."]
-    lines += ["", "## Recent Critical/Abnormal Labs"]
-    lines += [
-        f"- {lab['lab_date']}: {lab['test_name']} {lab.get('result_value') or lab.get('numeric_value') or ''} {lab.get('unit') or ''} [{lab.get('flag')}]".strip()
-        for lab in critical_labs
-    ] or ["None recorded."]
+    lines += [f"- {a['allergen']}: {a.get('reaction') or 'reaction not recorded'} ({a.get('severity') or 'severity unknown'})" for a in allergies] or none
+    lines += ["", "## Tracked Conditions", *condition_lines(person_id, db_path=db_path)]
+    lines += ["", "## Active Medications", *([told(row) for row in medicines if is_active(row)] or none)]
+    if unsure:
+        lines += [
+            "",
+            "## Paused, or Not Sure If Still Taken",
+            *(f"{told(row)} ({'paused' if row['status'].lower() == 'paused' else 'not sure'})" for row in unsure),
+        ]
+    lines += ["", "## Recent Critical/Abnormal Labs", *(_labs_to_know(person_id, since, db_path) or none)]
+    lines += ["", "## Key Health Notes", *(_notes_to_know(person_id, since, db_path) or none)]
     return "\n".join(lines)

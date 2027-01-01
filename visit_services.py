@@ -1,12 +1,12 @@
 from __future__ import annotations
 
 from collections import defaultdict
-from datetime import date, timedelta
+from datetime import date
 from pathlib import Path
 
 import services
 from models import is_source_flagged
-from services import day_of, moment_of
+from services import LOOK_BACK, SEVERE, day_of, moment_of
 from validation import parse_plain_decimal
 
 QUESTION = "Question for a visit"
@@ -14,11 +14,9 @@ PREPARED = "Appointment prep"
 OVER = {"Completed", "Canceled", "Missed"}
 CLOSED = {"Completed", "Dismissed"}
 RECORDS = ("medications", "allergies", "conditions", "lab_results", "wearable_records", "health_entries", "appointments", "reminders")
-LOOK_BACK = timedelta(days=182)
 MOST_READINGS = 30
 MOST_DAYS = 28
 MOST_SUGGESTIONS = 6
-SEVERE = 7
 MOST_QUOTED = 120
 PAIR = SYSTOLIC, DIASTOLIC = "Blood Pressure Systolic", "Blood Pressure Diastolic"
 PRESSURE = "Blood pressure"

@@ -587,8 +587,7 @@ def _medicine_concerns(medicines: Rows, allergies: Rows, voice: tuple[str, str, 
 
 
 def _is_adult(person: dict) -> bool:
-    born, today = services.day_of(person.get("date_of_birth")), date.today()
-    return born is not None and today.year - born.year - ((today.month, today.day) < (born.month, born.day)) >= ADULT
+    return (services.age_of(person) or 0) >= ADULT
 
 
 def concerns(person_id: int, db_path: Database = None, items: Rows | None = None) -> Rows:

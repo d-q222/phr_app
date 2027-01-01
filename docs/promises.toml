@@ -252,6 +252,37 @@ find = "    return bool(_EMERGENCY.search(_plain(question)))"
 replace = "    return False"
 
 [[promise]]
+id = "emergency-card-keeps-what-matters"
+area = "Medical safety"
+says = "The emergency card keeps recent critical results, severe notes and medicines that may still be taken, with severe allergies first."
+tests = [
+  "tests/test_emergency_card.py::test_a_critical_result_stays_on_the_card_after_a_normal_one",
+  "tests/test_emergency_card.py::test_a_medicine_that_may_still_be_taken_is_on_the_card",
+  "tests/test_emergency_card.py::test_a_severe_note_is_not_pushed_off_by_newer_small_ones",
+  "tests/test_emergency_card.py::test_severe_allergies_come_first_and_mild_ones_last",
+]
+[[promise.sabotage]]
+what = "a critical result leaves the card once a newer one is normal"
+file = "services.py"
+find = 'return now + before'
+replace = 'return now'
+[[promise.sabotage]]
+what = "medicines that may still be taken are left off"
+file = "services.py"
+find = 'if not is_active(row) and _may_be_taken(row)]'
+replace = 'if False]'
+[[promise.sabotage]]
+what = "a severe note is pushed off by newer ones"
+file = "services.py"
+find = 'if position < NEWEST_NOTES or is_severe:'
+replace = 'if position < NEWEST_NOTES:'
+[[promise.sabotage]]
+what = "allergies are in alphabetical order, whatever their severity"
+file = "services.py"
+find = 'ALLERGY_ORDER.get(str(allergy.get("severity") or "").lower(), 1)'
+replace = '0'
+
+[[promise]]
 id = "allergy-conflict"
 area = "Medical safety"
 says = "A medicine taken now that matches a recorded allergy is raised."
