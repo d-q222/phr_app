@@ -9,9 +9,11 @@ from io import BytesIO
 import pytest
 
 import db
+import fhir
 import hospital_records
 import incoming
 import services
+from models import is_source_flagged
 
 DAY = "20260105"
 
@@ -343,9 +345,9 @@ def test_a_fhir_file_from_a_hospital_brings_every_kind_of_record(take):
     ]
     assert [(row["title"], row["status"]) for row in kept("appointments")] == [("Office visit", "Completed")]
     assert sorted(answer["skipped"]) == [
-        "1 DiagnosticReport: This report has no written conclusion. Its results are read on their own.",
-        "1 Immunization: The source says this was not done.",
-        "1 MedicationRequest: This medicine was only proposed.",
+        "1 DiagnosticReport (Lipid panel): This report has no written conclusion. Its results are read on their own.",
+        "1 Immunization (Tetanus): The source says this was not done.",
+        "1 MedicationRequest (Insulin): This medicine was only proposed.",
     ]
 
 
@@ -370,9 +372,13 @@ LAB = labs(observation(loinc("x", "Sodium"), number("140", "mmol/L")))
     [
         (summary(LAB, born="19900101"), "someone born on 1990-01-01"),
         (bundle(fhir_lab(), birthDate="1990-01-01"), "someone born on 1990-01-01"),
-        (zipped(a_xml=summary(LAB), b_xml=summary(LAB, born="19900101")), "different birth dates"),
+        (zipped(a_xml=summary(LAB), b_xml=summary(LAB, born="19900101")), "more than one patient"),
         (zipped(a_xml=summary(LAB, born=""), b_xml=summary(LAB, born="", name=("Bob", "Example"))), "more than one patient"),
         ({"resourceType": "Bundle", "entry": [{"resource": patient()}, {"resource": patient(id="q")}]}, "more than one patient"),
+        (zipped(a_xml=summary(LAB), b_xml=summary(LAB, born="", name=("Bob", "Example"))), "more than one patient"),
+        (zipped(a_xml=summary(LAB), b_xml=summary(LAB, name=("Bob", "Example"))), "more than one patient"),
+        (zipped(a_json=json.dumps(bundle()), b_json=json.dumps(fhir_lab(subject={"reference": "Patient/bob"}))), "more than one patient"),
+        (summary(LAB, born="", name=("Bob", "Example")), "This file is for Bob Example, and this profile is Alice"),
         (summary(LAB, header='<!DOCTYPE x [<!ENTITY a "b">]>'), "its own XML rules"),
         (summary("<a>" * 300 + "</a>" * 300), "nested far deeper"),
         (summary(LAB)[:-40], "damaged or incomplete"),
@@ -391,6 +397,10 @@ LAB = labs(observation(loinc("x", "Sodium"), number("140", "mmol/L")))
         "two births",
         "two names",
         "two patients",
+        "unborn",
+        "twins",
+        "someone else's result",
+        "another name",
         "entity",
         "deep",
         "cut",
@@ -431,3 +441,203 @@ def test_a_locked_profile_takes_no_records(home, take):
     client.post(f"/api/people/{bob}/lock")
     assert client.post(f"/api/people/{bob}/import/health-record", content=summary(LAB, born="")).status_code == 423
     assert rows(bob, "lab_results", db_path) == rows(alice, "lab_results", db_path) == []
+
+
+def test_words_in_separate_cells_never_run_together(take):
+    told = '<text><reference value="#sig"/></text>'
+    sheet = '<table><tr ID="sig"><td>Take 1</td><td>0.5 mg tablet</td></tr></table>'
+    _, kept = take(summary(section("10160-0", "Medications", medicine("Prednisone", extra=told), text=sheet)))
+    assert [row["dose"] for row in kept("medications")] == ["Take 1 0.5 mg tablet"]
+
+
+def test_the_worst_reaction_is_never_understated(home, take):
+    def reaction(name, severity):
+        nested = f'<entryRelationship><observation>{loinc("SEV", "")}<value xsi:type="CD" displayName="{severity}"/></observation></entryRelationship>'
+        return f'<entryRelationship typeCode="MFST"><observation><value xsi:type="CD" displayName="{name}"/>{nested}</observation></entryRelationship>'
+
+    whole = allergy(loinc("1", "Latex"))
+    start = whole.index('<entryRelationship typeCode="MFST">')
+    both = whole[:start] + reaction("Rash", "Mild") + reaction("Anaphylaxis", "Life threatening severity") + "</observation></entryRelationship></act>"
+    take(summary(section("48765-2", "Allergies", both)))
+    _, kept = take(
+        bundle(
+            {
+                "resourceType": "AllergyIntolerance",
+                "code": {"text": "Peanut"},
+                "patient": {"reference": "Patient/p"},
+                "reaction": [{"manifestation": [{"text": "Rash"}], "severity": "mild"}, {"manifestation": [{"text": "Anaphylaxis"}], "severity": "severe"}],
+            }
+        )
+    )
+    assert [(row["reaction"], row["severity"]) for row in kept("allergies")[-2:]] == [("Rash, Anaphylaxis", "Severe")] * 2
+
+
+def test_vaccines_known_only_by_number_keep_apart(take):
+    def shot(code):
+        coding = [{"system": "http://hl7.org/fhir/sid/cvx", "code": code}]
+        return {"resourceType": "Immunization", "status": "completed", "vaccineCode": {"coding": coding}, "occurrenceDateTime": "2025-10-01"}
+
+    answer, kept = take(card({"vc": {"credentialSubject": {"fhirBundle": bundle(shot("208"), shot("150"), shot("9999"))}}}))
+    assert [row["title"] for row in kept("health_entries")] == ["Vaccine: COVID-19 (Pfizer)", "Vaccine: Flu", "Vaccine: name not given"]
+    assert "source code 9999" in kept("health_entries")[-1]["note"]
+    assert answer["already_there"] == 0
+
+
+def test_a_patient_named_by_address_and_by_id_is_one_patient(take):
+    whole = bundle(fhir_lab(subject={"reference": "urn:uuid:11"}))
+    whole["entry"][0]["fullUrl"] = "urn:uuid:11"
+    assert take(whole)[0]["added"] == 1
+
+
+def test_a_medicine_with_only_a_year_is_kept_with_the_year_in_words(take):
+    _, kept = take(summary(section("10160-0", "Medications", medicine("Warfarin", start="2019"))))
+    [found] = kept("medications")
+    assert (found["start_date"], found["status"], found["notes"]) == (None, "Active", "The source gives the start only as 2019.")
+
+
+def test_nothing_is_lost_without_being_named(take):
+    wrapped = f"<act><entryRelationship>{medicine('Warfarin')}</entryRelationship></act>"
+    answer, _ = take(
+        summary(
+            section("48765-2", "Allergies", text="Penicillin"),
+            section("10160-0", "Medications", wrapped),
+            section("11369-6", "Immunizations", medicine("Tetanus", "completed", start="2019")),
+            labs(observation(loinc("x", "Ferritin"), "")),
+        )
+    )
+    assert sorted(answer["skipped"]) == [
+        "1 entry this app could not read under Medications.",
+        "1 lab result not saved (Ferritin): The source gives no result that can be read.",
+        "1 section written only as text, which this app cannot sort into records: Allergies.",
+        "1 vaccine not saved (Vaccine: Tetanus): Entry date must be a valid YYYY-MM-DD date.",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("value", "written"),
+    [
+        ('<value xsi:type="RTO_PQ_PQ"><numerator value="1"/><denominator value="640"/></value>', "1:640"),
+        ('<value xsi:type="CD" code="10828004"/>', "10828004"),
+        ('<value xsi:type="ED"><reference value="#r1"/></value>', "Growth of E. coli"),
+        ('<value xsi:type="CD" nullFlavor="OTH"><originalText>Positive</originalText></value>', "Positive"),
+        ('<value xsi:type="IVL_INT"><high value="5" inclusive="false"/></value>', "<5"),
+    ],
+)
+def test_unusual_kinds_of_result_are_still_read(take, value, written):
+    _, kept = take(summary(labs(observation(loinc("x", "Assay"), value), text='<content ID="r1">Growth of E. coli</content>')))
+    assert [(lab["result_value"], lab["numeric_value"]) for lab in kept("lab_results")] == [(written, None)]
+
+
+@pytest.mark.parametrize(
+    ("mark", "flag"),
+    [
+        ('code="POS"', "POS"),
+        ('code="DET" displayName="Detected"', "Detected"),
+        ('code="HH"', "Critical"),
+        ('code="NEG"', "NEG"),
+        ('code="ND" displayName="Not detected"', "Not detected"),
+    ],
+)
+def test_a_flag_keeps_the_sources_word(take, mark, flag):
+    made = observation(loinc("x", "Culture"), number("1", "1")).replace("</observation>", f"<interpretationCode {mark}/></observation>")
+    assert [lab["flag"] for lab in take(summary(labs(made)))[1]("lab_results")] == [flag]
+    assert is_source_flagged(flag) is (flag not in {"NEG", "Not detected"})
+
+
+def test_a_problem_that_ended_says_when_and_its_rank_is_no_problem(take):
+    ended = problem("Pneumonia", onset="").replace('<low value=""/>', '<low nullFlavor="UNK"/><high value="20100201"/>')
+    rank = '<entryRelationship typeCode="REFR"><observation><value xsi:type="CD" displayName="High priority"/></observation></entryRelationship>'
+    _, kept = take(summary(section("11450-4", "Problems", ended.replace("</act>", f"{rank}</act>"))))
+    assert [(row["condition_name"], row["noted_date"], row["notes"]) for row in kept("conditions")] == [
+        ("Pneumonia", None, "The source gives an end date of 2010-02-01.")
+    ]
+
+
+def test_parts_of_one_fhir_test_and_odd_ids_are_read(take):
+    parts = [
+        {"code": {"text": "Hemoglobin"}, "valueQuantity": {"value": 6.1, "unit": "g/dL"}, "interpretation": [{"coding": [{"code": "LL"}]}]},
+        {"code": {"text": "Platelets"}},
+    ]
+    pressure = [{"code": coded("", code), "valueQuantity": {"value": value, "unit": "mm[Hg]"}} for code, value in (("8480-6", 190), ("8462-4", 125))]
+    answer, kept = take(
+        bundle(
+            fhir_lab(code={"text": "Blood count"}, valueQuantity=None, component=parts),
+            {"resourceType": "Observation", "id": "eLaBq7", "code": coded("BP", "85354-9"), "effectiveDateTime": "2026-01-05T10:00:00Z", "component": pressure},
+        )
+    )
+    assert [(lab["test_name"], lab["numeric_value"], lab["flag"]) for lab in kept("lab_results")] == [("Hemoglobin", 6.1, "Critical")]
+    assert [row["value"] for row in kept("wearable_records")] == [190, 125]
+    assert answer["skipped"] == ["1 Observation (Blood count): The source gives no result that can be read."]
+
+
+def test_no_known_allergy_is_not_an_allergy(take):
+    answer, _ = take(bundle({"resourceType": "AllergyIntolerance", "code": {"text": "No known allergies"}, "patient": {"reference": "Patient/p"}}))
+    assert answer["skipped"] == ["1 AllergyIntolerance (No known allergies): The source says there is no known allergy."]
+
+
+def test_one_prescription_on_its_own_is_read_and_a_warning_not_to_take_it_is_not(take):
+    asked = {
+        "resourceType": "MedicationRequest",
+        "status": "active",
+        "intent": "order",
+        "medicationReference": {"reference": "Medication/9", "display": "Lisinopril 10 mg"},
+    }
+    assert take(asked | {"doNotPerform": True})[0]["added"] == 0
+    assert [row["name"] for row in take(asked)[1]("medications")] == ["Lisinopril 10 mg"]
+
+
+def test_the_same_reading_in_two_formats_is_one_and_different_ones_are_not(take):
+    def pulse(value, when):
+        return observation(loinc("8867-4", "Heart rate"), number(value, "/min"), when=when)
+
+    readings = section("8716-3", "Vital signs", panel(pulse("60", "20260105"), pulse("131", "20260105"), pulse("72", "202601051430-0500")))
+    potassium = labs(observation(loinc("2823-3", "Potassium"), number("4.10", "mmol/L")))
+    same = {
+        "resourceType": "Observation",
+        "category": [{"coding": [{"code": "vital-signs"}]}],
+        "code": coded("HR", "8867-4"),
+        "effectiveDateTime": "2026-01-05T19:30:00Z",
+    }
+    take(summary(readings, potassium))
+    answer, kept = take(
+        bundle(same | {"valueQuantity": {"value": 72, "unit": "/min"}}, fhir_lab(code=coded("K", "2823-3"), valueQuantity={"value": 4.1, "unit": "mmol/L"}))
+    )
+    assert (answer["added"], answer["already_there"]) == (0, 2)
+    assert [row["value"] for row in kept("wearable_records")] == [60, 131, 72]
+
+
+def test_what_is_only_planned_or_canceled_is_not_saved_as_done(take):
+    planned = medicine("Flu", "active").replace("<substanceAdministration ", '<substanceAdministration moodCode="INT" ')
+    visit = f'<encounter moodCode="INT">{loinc("1", "Visit")}<effectiveTime value="20270601"/></encounter>'
+    dropped = f'<encounter>{loinc("1", "Visit")}<statusCode code="cancelled"/><effectiveTime value="{DAY}"/></encounter>'
+    answer, kept = take(summary(section("11369-6", "Immunizations", planned), section("46240-8", "Encounters", visit, dropped)))
+    assert answer["added"] == 0 and kept("appointments") == []
+    assert sorted(answer["skipped"]) == ["1 vaccine(s) the source says were not given.", "2 visit(s) planned or canceled."]
+
+
+def test_different_tests_never_share_one_line(take):
+    made = [
+        observation(loinc(code, name), number(value, "x")) for code, name, value in (("62292-8", "25-OH vitamin D", "32"), ("1989-3", "25-OH vitamin D3", "18"))
+    ]
+    assert [lab["test_name"] for lab in take(summary(labs(*made)))[1]("lab_results")] == ["Vitamin D", "25-OH vitamin D3"]
+
+
+def test_replacing_everything_never_empties_a_kind_of_record(home):
+    _, alice, _, db_path = home
+    services.create_item("health_entries", alice, {"title": "Headache", "entry_date": "2026-01-01"}, db_path=db_path)
+    before = db.export_all_tables(db_path=db_path)
+    for swap in (
+        {"resourceType": "DiagnosticReport", "status": "final", "code": {"text": "Panel"}},
+        {
+            "resourceType": "Procedure",
+            "status": "completed",
+            "code": {"text": "X"},
+            "performedDateTime": "2020-01-01",
+            "subject": {"reference": "Patient/none"},
+        },
+    ):
+        whole = json.loads(fhir.export_bundle(db_path=db_path))
+        whole["entry"] = [item for item in whole["entry"] if item["resource"].get("code", {}).get("text") != "Headache"] + [{"resource": swap}]
+        with pytest.raises(ValueError):
+            fhir.import_bundle(json.dumps(whole), clear_existing=True, db_path=db_path)
+        assert db.export_all_tables(db_path=db_path) == before
