@@ -197,6 +197,7 @@ const steps = {
         check(found.length === 0, `${name} is hard to read:\n${found.slice(0, 8).join("\n")}`);
         seen.add(report.slice(report.indexOf("\n")));
         await picture(`insight-${person.id}-${name.split(" ")[0].toLowerCase()}`);
+        if (name !== choices[0]) await Promise.all([page.waitForResponse((response) => response.url().endsWith("/insights")), page.locator(".pick", { hasText: name }).click()]);
       }
       check(seen.size === choices.length, `two choices gave ${person.name} the same report`);
     }
