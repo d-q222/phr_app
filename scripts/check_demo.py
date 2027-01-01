@@ -8,6 +8,7 @@ import urllib.error
 import urllib.request
 
 DEMO = "https://phr-demo-alpha.vercel.app"
+STREAMLIT_HEALTH = "https://archmerephr.streamlit.app/~/+/_stcore/health"
 FAMILY = ["Alex Rivera", "Maya Rivera"]
 NEEDED_HEADERS = {"content-security-policy", "x-content-type-options", "referrer-policy", "strict-transport-security", "x-frame-options"}
 
@@ -21,6 +22,15 @@ def call(path: str, body: dict | None = None) -> tuple[int, bytes, set[str]]:
     except urllib.error.HTTPError as error:
         with error:
             return error.code, error.read(), {name.lower() for name in error.headers}
+
+
+def is_streamlit_up() -> bool:
+    with_cookies = urllib.request.build_opener(urllib.request.HTTPCookieProcessor())
+    try:
+        with with_cookies.open(STREAMLIT_HEALTH, timeout=30) as reply:
+            return reply.read().strip() == b"ok"
+    except urllib.error.URLError:
+        return False
 
 
 def problems(version: str) -> list[str]:
@@ -49,6 +59,8 @@ def problems(version: str) -> list[str]:
     status, answer, _ = call(f"/api/people/{person}/chat", {"question": "What medications am I currently taking?", "history": []})
     if status != 200 or "Lisinopril" not in json.loads(answer).get("text", ""):
         found.append(f"a question is not answered from the records: {status}")
+    if not is_streamlit_up():
+        found.append("the older Streamlit demo is down")
     return found
 
 

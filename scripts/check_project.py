@@ -32,6 +32,8 @@ KNOWN_HOSTS = {
     "openapi.vercel.sh",
     "phr-app.local",
     "phr-demo-alpha.vercel.app",
+    "archmerephr.streamlit.app",
+    "github.com",
 }
 MADE_LATER = {".vercel/project.json"}
 LIVE_DOCS = {
