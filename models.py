@@ -19,7 +19,7 @@ BODY_SYSTEMS = [
 
 MEDICATION_STATUSES = ["Active", "Paused", "Completed", "Stopped", "Unknown"]
 LAB_FLAGS = ["Normal", "High", "Low", "Abnormal", "Critical", "Unknown"]
-_UNFLAGGED = {
+UNFLAGGED = {
     "",
     "normal",
     "n",
@@ -34,11 +34,20 @@ _UNFLAGGED = {
     "preliminary",
     "pending",
     "corrected",
+    "neg",
+    "nd",
+    "nr",
+    "non-reactive",
+    "nonreactive",
+    "s",
+    "susceptible",
+    "u",
+    "d",
 }
 
 
 def is_source_flagged(flag: object) -> bool:
-    return str(flag or "").strip().lower() not in _UNFLAGGED
+    return str(flag or "").strip().lower() not in UNFLAGGED
 
 
 REMINDER_STATUSES = ["Upcoming", "Completed", "Dismissed", "Overdue"]

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from collections.abc import Iterable
+
 SOURCE = "Hospital record"
 TESTS = {
     "2093-3": "Total Cholesterol",
@@ -10,8 +12,6 @@ TESTS = {
     "2571-8": "Triglycerides",
     "2160-0": "Creatinine",
     "33914-3": "eGFR",
-    "48642-3": "eGFR",
-    "48643-1": "eGFR",
     "62238-1": "eGFR",
     "98979-8": "eGFR",
     "3094-0": "BUN",
@@ -28,7 +28,6 @@ TESTS = {
     "718-7": "Hemoglobin",
     "1988-5": "CRP",
     "30522-7": "hs-CRP",
-    "1989-3": "Vitamin D",
     "62292-8": "Vitamin D",
     "10839-9": "Troponin I",
     "711-2": "Eosinophils",
@@ -48,6 +47,60 @@ VITALS = {
     "9279-1": "Breathing Rate",
     "39156-5": "Body Mass Index",
 }
+VACCINES = {
+    "03": "MMR",
+    "08": "Hepatitis B",
+    "10": "Polio",
+    "20": "DTaP",
+    "21": "Chickenpox",
+    "33": "Pneumococcal (PPSV23)",
+    "43": "Hepatitis B",
+    "52": "Hepatitis A",
+    "83": "Hepatitis A",
+    "88": "Flu",
+    "94": "MMR and chickenpox",
+    "106": "DTaP",
+    "110": "DTaP, hepatitis B and polio",
+    "113": "Td",
+    "114": "Meningococcal",
+    "115": "Tdap",
+    "120": "DTaP, Hib and polio",
+    "133": "Pneumococcal (PCV13)",
+    "140": "Flu",
+    "141": "Flu",
+    "150": "Flu",
+    "152": "Pneumococcal",
+    "158": "Flu",
+    "165": "HPV",
+    "185": "Flu",
+    "187": "Shingles",
+    "197": "Flu",
+    "205": "Flu",
+    "207": "COVID-19 (Moderna)",
+    "208": "COVID-19 (Pfizer)",
+    "210": "COVID-19 (AstraZeneca)",
+    "211": "COVID-19 (Novavax)",
+    "212": "COVID-19 (Janssen)",
+    "213": "COVID-19",
+    "215": "Pneumococcal (PCV15)",
+    "216": "Pneumococcal (PCV20)",
+    "217": "COVID-19 (Pfizer)",
+    "218": "COVID-19 (Pfizer)",
+    "219": "COVID-19 (Pfizer)",
+    "221": "COVID-19 (Moderna)",
+    "228": "COVID-19 (Moderna)",
+    "229": "COVID-19 (Moderna)",
+    "300": "COVID-19 (Pfizer)",
+    "301": "COVID-19 (Pfizer)",
+    "302": "COVID-19 (Pfizer)",
+    "308": "COVID-19 (Pfizer)",
+    "309": "COVID-19 (Pfizer)",
+    "310": "COVID-19 (Pfizer)",
+    "311": "COVID-19 (Moderna)",
+    "312": "COVID-19 (Moderna)",
+    "313": "COVID-19 (Novavax)",
+}
+SEVERITIES = (("Severe", ("severe", "life", "fatal")), ("Moderate", ("moderate",)), ("Mild", ("mild",)))
 _UNITS = {
     "mm[Hg]": "mmHg",
     "/min": "bpm",
@@ -69,6 +122,18 @@ _UNITS = {
 def plain_unit(written: str | None) -> str | None:
     unit = (written or "").strip()
     return _UNITS.get(unit, unit) or None
+
+
+FLAG_CODES = {"N": "Normal", "H": "High", "HU": "High", "L": "Low", "LU": "Low", "A": "Abnormal", "AA": "Critical", "HH": "Critical", "LL": "Critical"}
+
+
+def lab_flag(codes: Iterable[str | None], said: str | None) -> str | None:
+    return next((FLAG_CODES[code] for code in codes if code in FLAG_CODES), None) or FLAG_CODES.get(said or "", said)
+
+
+def worst_severity(written: Iterable[str | None]) -> str | None:
+    said = " ".join(filter(None, written)).casefold()
+    return next((severity for severity, words in SEVERITIES if any(word in said for word in words)), None)
 
 
 def vital(metric: str, value: object, unit: str | None, moment: str | None) -> dict:

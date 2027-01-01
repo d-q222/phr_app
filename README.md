@@ -157,6 +157,8 @@ reads a C-CDA summary (XML), a FHIR file (JSON), a SMART Health Card, or a zip h
 - Common tests get one name, such as LDL Cholesterol, so that results from two labs line up. The source's own name is kept in
   the notes.
 - What the source denies, cancels or takes back is never saved. Importing the same file again adds nothing.
+- One file must be about one person. A zip that mixes people is refused, and so is a file for another name when the birth
+  dates cannot be compared.
 - The signature on a health card is not checked, because that needs the internet.
 
 This was built from the published formats and examples. No real patient's export has been tried yet.
@@ -207,7 +209,7 @@ A FHIR `Condition` expects a `clinicalStatus` (active/resolved) and a `verificat
 (confirmed). This app stores neither, so emitting one would write an unfounded clinical claim into a
 file other software reads as fact. Importing is the mirror image: the Bundle supplies a status and
 the app simply does not store it, because there is no column for it. Dropping a field you cannot
-represent is not an overclaim; inventing one is.
+represent is not an overclaim; inventing one is. When the source gives an end date, the notes say so.
 
 On import, a Condition's `code.text` becomes the condition name and `recordedDate` (or
 `onsetDateTime`) becomes the noted date. A `recorder` or `asserter` display name is kept **only**
