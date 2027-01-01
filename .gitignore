@@ -13,3 +13,8 @@ node_modules/
 web/dist/
 .vercel/
 .env*
+/proof/
+/page/
+/evidence/
+/web/public/proof/
+/web/public/proof.html

@@ -41,6 +41,7 @@ lint() {
     "'$PYTHON_BIN' -m ty check --no-progress --python '$PYTHON_BIN' --output-format concise" \
     "git ls-files -coz --exclude-standard '*.py' ':!backend/migrations' | xargs -0 '$PYTHON_BIN' -m vulture | { ! grep -v 'unused variable'; }" \
     "'$PYTHON_BIN' scripts/check_project.py" \
+    "'$PYTHON_BIN' scripts/prove.py --check" \
     "git ls-files -coz --exclude-standard '*.sh' '*.command' | xargs -0 '$bin/shellcheck' --exclude=SC2329" \
     "'$bin/actionlint' -shellcheck= -pyflakes=" \
     "! command -v uv >/dev/null || ./scripts/lock.sh --check"

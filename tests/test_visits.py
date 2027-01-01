@@ -133,12 +133,12 @@ def test_the_folder_covers_the_time_since_the_same_doctor(home):
     client, alice, *_ = home
     book(client, alice, -40, provider="dr. patel ", status="Completed")
     book(client, alice, -2, provider="Dr. Lee", status="Completed")
-    for offset in (-60, -10):
+    for offset in (-60, -41, -40, -10):
         add(client, alice, "health_entries", entry_date=day(offset), title=f"Note {offset}")
     folder = client.get(visit_url(alice, book(client, alice, 5))).json()
     assert folder["since"] == day(-40) and folder["since_last_visit"]
     sheets = {sheet["id"]: sheet for sheet in folder["sheets"]}
-    assert [line["name"] for line in sheets["notes"]["groups"][0]["lines"]] == ["Note -10"]
+    assert [line["name"] for line in sheets["notes"]["groups"][0]["lines"]] == ["Note -10", "Note -40"]
     other = client.get(visit_url(alice, book(client, alice, 6, provider="")))
     assert other.json()["since"] == day(-182) and not other.json()["since_last_visit"]
 

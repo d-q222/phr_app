@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import random
+from pathlib import Path
 
 import pytest
 
@@ -11,6 +12,7 @@ import services
 import validation
 from tests.test_records_api import VALID, url
 
+SAMPLE = Path(__file__).parents[1] / "sample_test_data.json"
 PATIENT = {"resourceType": "Patient", "id": "p1", "name": [{"text": "Pat"}]}
 
 
@@ -104,6 +106,36 @@ def test_an_identifier_that_looks_like_an_id_takes_nobodys_records(home):
     tables = db.export_all_tables(db_path=db_path)
     [owner] = [row["person_id"] for row in tables["allergies"] if row["allergen"] == "Dust"]
     assert [person["name"] for person in tables["people"] if person["id"] == owner] == ["First"]
+
+
+@pytest.mark.parametrize(("system", "owner"), [("http://north.example", "North"), ("http://south.example", "South"), (None, None)])
+def test_the_same_number_at_two_hospitals_is_two_people(home, system, owner):
+    client, _, _, db_path = home
+    people = [
+        PATIENT | {"id": name, "name": [{"text": name}], "birthDate": born, "identifier": [{"system": f"http://{name.lower()}.example", "value": "77"}]}
+        for name, born in (("North", "1980-01-01"), ("South", "1990-01-01"))
+    ]
+    identifier = {"value": "77"} | ({"system": system} if system else {})
+    allergy = {"resourceType": "AllergyIntolerance", "code": {"text": "Dust"}, "patient": {"identifier": identifier}}
+    assert client.post("/api/import/fhir", content=_bundle(*people, allergy)).status_code == 200
+    tables = db.export_all_tables(db_path=db_path)
+    names = {person["id"]: person["name"] for person in tables["people"]}
+    assert [names[row["person_id"]] for row in tables["allergies"] if row["allergen"] == "Dust"] == ([owner] if owner else [])
+
+
+def test_a_vital_sign_with_no_number_is_left_out(home):
+    client, _, _, db_path = home
+    code = {"coding": [{"system": "http://loinc.org", "code": "8867-4"}]}
+    pulse = {
+        "resourceType": "Observation",
+        "status": "final",
+        "subject": {"reference": f"Patient/{PATIENT['id']}"},
+        "code": code,
+        "effectiveDateTime": "2026-01-05",
+    }
+    pulses = [pulse | {"valueQuantity": quantity} for quantity in ({"value": 70, "unit": "/min"}, {"unit": "/min"})]
+    assert client.post("/api/import/fhir", content=_bundle(PATIENT, *pulses)).status_code == 200
+    assert [row["value"] for row in db.export_all_tables(db_path=db_path)["wearable_records"] if row["metric_type"] == "Heart Rate"] == [70]
 
 
 @pytest.mark.parametrize("route", ["import/backup?clear_existing=true", "import/fhir", "people/{id}/import/labs"])
@@ -477,3 +509,16 @@ def test_no_restore_loses_moves_or_doubles_a_record(tmp_path, seed):
         assert held(here) == together(ours, theirs)
     imports_exports.import_json_backup(imports_exports.export_json_backup(db_path=here), db_path=here)
     assert held(here) == together(ours, theirs)
+
+
+def test_a_backup_brings_back_every_record_of_every_kind(tmp_path):
+    there, here = tmp_path / "there.db", tmp_path / "here.db"
+    for path in (there, here):
+        db.init_db(path)
+    imports_exports.import_json_backup(SAMPLE.read_text(), db_path=there)
+    imports_exports.import_json_backup(imports_exports.export_json_backup(db_path=there), db_path=here)
+    sent, kept = json.loads(SAMPLE.read_text())["tables"], db.export_all_tables(db_path=here)
+    assert {table: len(rows) for table, rows in kept.items()} == {table: len(sent[table]) for table in db.TABLES}
+    assert all(rows for rows in kept.values())
+    for table, rows in db.export_all_tables(db_path=there).items():
+        assert kept[table] == rows

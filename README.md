@@ -96,6 +96,19 @@ Packages are pinned: change them in `pyproject.toml`, then run `./scripts/lock.s
 
 [docs/current_system.md](docs/current_system.md) explains how the pieces fit together.
 
+### Checking the work without reading the code
+
+[The proof page](https://phr-demo-alpha.vercel.app/proof.html) says in plain words what the app promises, whether each
+promise held up on the version that is live, which checks were changed and why, and what nobody has checked. GitHub
+writes it after running everything itself. For each promise it breaks the app on purpose, in a copy, and the promise
+holds up only if its tests notice. `docs/promises.toml` is the list. No version is deployed without its page.
+
+To run the same thing here:
+
+```bash
+.venv/bin/python scripts/prove.py
+```
+
 ### Settings
 
 | Variable | What it does |

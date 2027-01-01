@@ -44,14 +44,48 @@ def test_advice_changes_on_the_birthday_the_guideline_names(home, born, movement
 
 
 @pytest.mark.parametrize(
-    ("born", "vaccines", "drinks"),
-    [("2019-06-16", "child", None), ("2007-06-16", "adolescent", "None before age 21"), ("2005-06-15", "adult", "Less is better")],
+    ("born", "salt", "drinks", "ages"),
+    [
+        ("2022-06-16", "1,200", None, "ages 1 to 3"),
+        ("2022-06-15", "1,500", None, "ages 4 to 8"),
+        ("2017-06-16", "1,500", None, "ages 4 to 8"),
+        ("2017-06-15", "1,800", None, "ages 9 to 10"),
+        ("2014-06-16", "1,800", None, "ages 11 to 13"),
+        ("2014-06-15", "1,800", "None before age 21", "ages 11 to 13"),
+        ("2012-06-16", "1,800", "None before age 21", "ages 11 to 13"),
+        ("2012-06-15", "2,300", "None before age 21", "ages 14 and up"),
+        ("2005-06-16", "2,300", "None before age 21", "ages 14 and up"),
+        ("2005-06-15", "2,300", "Less is better", "ages 14 and up"),
+    ],
 )
-def test_links_and_drinking_advice_fit_the_age(home, born, vaccines, drinks):
+def test_salt_and_drinking_limits_change_on_the_right_birthday(home, born, salt, drinks, ages):
     found = advice_at(home[3], born)
-    schedules = [link["url"] for link in found["checkups"]["links"] if "imz-schedules" in link["url"]]
-    assert schedules == [f"https://www.cdc.gov/vaccines/imz-schedules/{vaccines}-easyread.html"]
+    assert f"under {salt} mg" in found["food"]["text"]
+    assert found["food"]["ages"] == ages
+    assert ("No added sugar" in found["food"]["text"]) is (born > "2015-06-15")
     assert (found.get("alcohol") or {}).get("amount") == drinks
+
+
+@pytest.mark.parametrize(("born", "schedule"), [("2019-06-16", "child"), ("2019-06-15", "adolescent"), ("2007-06-16", "adolescent"), ("2007-06-15", "adult")])
+def test_one_vaccine_schedule_is_linked_and_it_is_the_right_one(home, born, schedule):
+    links = [link["url"] for link in advice_at(home[3], born)["checkups"]["links"]]
+    assert [link.rsplit("/", 1)[-1] for link in links if "imz-schedules" in link] == [f"{schedule}-easyread.html"]
+
+
+@pytest.mark.parametrize(("born", "is_adult"), [("2008-06-16", False), ("2008-06-15", True)])
+def test_pages_for_adults_start_at_eighteen_and_pages_for_children_end_there(home, born, is_adult):
+    shown = {link["title"] for habit in advice_at(home[3], born).values() for link in habit["links"]}
+    for_adults = {"How much exercise do I need?", "Get active", "Get enough sleep", "Nutrition", "Eat healthy", "Health screening", "Manage stress"}
+    for_children = {"Exercise for children", "Child nutrition", "Children's health"}
+    assert (shown & for_adults, shown & for_children) == ((for_adults, set()) if is_adult else (set(), for_children))
+
+
+def test_a_baby_born_today_gets_advice_for_a_baby(home):
+    found = advice_at(home[3], TODAY.isoformat())
+    assert (found["sleep"]["ages"], found["checkups"]["ages"]) == ("ages 0 to 3 months", "all ages")
+    assert {name: habit["ideas"] for name, habit in found.items() if habit["ideas"]} == {
+        "checkups": ["Ask when the next checkup is due", "Ask which vaccines are due"]
+    }
 
 
 def test_every_age_has_one_piece_of_advice_and_an_official_page_to_read():
@@ -82,6 +116,7 @@ def test_readings_come_only_from_the_open_profile_and_are_not_judged(home):
         return next(habit for habit in client.get(f"/api/people/{person}/healthy-living").json()["habits"] if habit["id"] == "sleep")
 
     assert sleep(alice)["readings"] == []
+    assert client.get(f"/api/people/{bob}/healthy-living").json()["knows_age"] is True
     [reading] = sleep(bob)["readings"]
     assert (reading["name"], reading["latest"], reading["said"]) == ("Sleep", "4 h", "This is the only reading so far.")
 

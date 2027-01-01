@@ -174,7 +174,10 @@ test("advice shows the person's own reading beside it, and a step can go on the 
   expect(sleep.getByText(/6.1 h on March 1, 2026. It was 7 h before./)).toBeInTheDocument();
   await userEvent.click(sleep.getByRole("button", { name: /Turn screens off/ }));
   expect(await sleep.findByText("On the to-do list for next week")).toBeInTheDocument();
-  expect(sent.find((call) => call.method === "POST")?.body).toMatchObject({ title: "Turn screens off 30 minutes before bed", status: "Upcoming" });
+  const nextWeek = new Date();
+  nextWeek.setDate(nextWeek.getDate() + 7);
+  const due_date = nextWeek.toLocaleDateString("sv");
+  expect(sent.find((call) => call.method === "POST")?.body).toMatchObject({ title: "Turn screens off 30 minutes before bed", status: "Upcoming", due_date });
 });
 
 test("a step that could not be saved says so", async () => {

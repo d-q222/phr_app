@@ -9,6 +9,7 @@ import urllib.request
 
 DEMO = "https://phr-demo-alpha.vercel.app"
 STREAMLIT_HEALTH = "https://archmerephr.streamlit.app/~/+/_stcore/health"
+HELD_UP = b"Every promise held up on this version"
 FAMILY = ["Alex Rivera", "Maya Rivera"]
 NEEDED_HEADERS = {"content-security-policy", "x-content-type-options", "referrer-policy", "strict-transport-security", "x-frame-options"}
 
@@ -38,6 +39,7 @@ def problems(version: str) -> list[str]:
     status, page, headers = call("/")
     if status != 200 or b'id="root"' not in page:
         found.append(f"the page does not open: {status}")
+    shown = re.search(rb'<meta name="version" content="([^"]+)"', page)
     if version.encode() not in page:
         found.append(f"the page is not version {version}")
     files = re.findall(r'(?:src|href)="(/assets/[^"]+)"', page.decode())
@@ -46,6 +48,9 @@ def problems(version: str) -> list[str]:
         found.append(f"the page asks for files that are not there: {', '.join(lost) or 'it names none'}")
     if missing := NEEDED_HEADERS - headers:
         found.append(f"the page is missing {', '.join(sorted(missing))}")
+    status, proof, _ = call("/proof.html")
+    if status != 200 or HELD_UP not in proof or not shown or b'data-version="%s"' % shown[1] not in proof:
+        found.append(f"the proof page does not say that every promise held up on this version: {status}")
     status, people, _ = call("/api/people")
     if status != 200 or [person["name"] for person in json.loads(people)] != FAMILY:
         return [*found, f"the fictional family is not shown: {status}"]

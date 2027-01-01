@@ -20,6 +20,7 @@ MISTAKES = {
     "database left open": ("tool.py", "with sqlite3.connect" + "(path) as file:\n    pass\n", "never closes"),
     "committed records": ("family.db", "x", "never be committed"),
     "doc about a missing file": ("README.md", "See `gone/away.py`.\n", "not here"),
+    "action that can change": (".github/verify.yml", "- uses: someone/tool@v4\n", "pinned"),
     "package left out": ("web/package-lock.json", '{"packages": {"": {}, "node_modules/a": {"peerDependencies": {"b": "1"}}}}', "needs b"),
 }
 
@@ -63,7 +64,7 @@ def test_each_project_rule_catches_its_mistake(project, mistake):
 def test_the_lint_step_is_really_looking(tmp_path, name, text):
     listed = subprocess.run(["git", "ls-files"], cwd=ROOT, capture_output=True, text=True, check=True).stdout.splitlines()
     for path in listed:
-        if path.startswith(("web/", "docs/", "demo_data/")) or not (ROOT / path).is_file():
+        if not (ROOT / path).is_file():
             continue
         (tmp_path / path).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(ROOT / path, tmp_path / path)
