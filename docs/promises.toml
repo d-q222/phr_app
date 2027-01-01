@@ -385,6 +385,25 @@ find = 'visit_services.open_questions(person_id, db_path)'
 replace = 'visit_services.open_questions(1, db_path)'
 
 [[promise]]
+id = "result-as-written"
+area = "Using it"
+says = "A lab result is shown as the lab wrote it, and a number that disagrees with it is shown beside it."
+tests = [
+  "web/src/format.test.ts::a number that disagrees with the written result is shown beside it",
+  "web/src/pages/health-pages.test.tsx::each lab result is one short row: test, result, flag, range, date",
+]
+[[promise.sabotage]]
+what = "a number that disagrees with the written result is hidden"
+file = "web/src/format.ts"
+find = "return isSame ? value :"
+replace = "return value ? value :"
+[[promise.sabotage]]
+what = "the lab's range is left off"
+file = "web/src/format.ts"
+find = "if (low === null && high === null) return null;"
+replace = "if (low === null || high !== null) return null;"
+
+[[promise]]
 id = "timeline-tells-it-together"
 area = "Using it"
 says = "The health timeline puts notes, visits, results and medicines side by side, and no mark covers a more serious one."

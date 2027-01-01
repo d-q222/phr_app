@@ -111,7 +111,9 @@ export const Mark = ({ icon }: { icon: IconName }) => (
   </span>
 );
 
-export type Column = { name: string; label: string; kind?: string };
+export type Column = { name: string; label: string; kind?: string; read?: (row: HealthRecord) => Value };
+
+const valueIn = (row: HealthRecord, { name, read }: Column) => (read ? read(row) : row[name]);
 
 function Cell({ column, value }: { column: Column; value: Value | undefined }) {
   if (value === null || value === undefined || value === "") return <span className="blank">Not recorded</span>;
@@ -156,7 +158,7 @@ function sorted(rows: HealthRecord[], column: Column | undefined, isReversed: bo
   const direction = isReversed ? -1 : 1;
   const placeLast = (value: Value | undefined) => (isBlank(value) ? 2 : isDate(column) && timeOf(value) === null ? 1 : 0);
   return rows.toSorted((a, b) => {
-    const [left, right] = [a[column.name], b[column.name]];
+    const [left, right] = [valueIn(a, column), valueIn(b, column)];
     const last = placeLast(left);
     if (last || placeLast(right)) return last - placeLast(right);
     if (isDate(column)) return ((timeOf(left) ?? 0) - (timeOf(right) ?? 0)) * direction;
@@ -240,7 +242,7 @@ export function Table({ columns, rows: given, actions, atFirst = Infinity }: { c
             <tr key={String(row.id ?? index)}>
               {columns.map((column) => (
                 <td key={column.name} data-label={column.label} className={classOf(column)}>
-                  <Cell column={column} value={row[column.name]} />
+                  <Cell column={column} value={valueIn(row, column)} />
                 </td>
               ))}
               {actions && <td className="actions">{actions(row)}</td>}
