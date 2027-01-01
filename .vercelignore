@@ -11,6 +11,7 @@
 !/ai_config.py
 !/ai_notices.py
 !/ai_safety.py
+!/apple_health.py
 !/body_map_config.py
 !/body_map_services.py
 !/body_map_summary.py

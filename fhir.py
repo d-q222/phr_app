@@ -228,18 +228,68 @@ def import_bundle(payload_text: str, clear_existing: bool = False, db_path: Path
             if person_id is None:
                 skipped.append({"resourceType": resource_type or "Unknown", "id": resource.get("id"), "reason": "No matching Patient resource."})
                 continue
-            table, data = _local_record_from_resource(resource)
-            if not table:
-                skipped.append({"resourceType": resource_type or "Unknown", "id": resource.get("id"), "reason": "Unsupported FHIR resource."})
-                continue
-            errors = FHIR_VALIDATORS[table](data | {"flag": None} if table == "lab_results" else data)
-            if errors:
-                skipped.append({"resourceType": resource_type or "Unknown", "id": resource.get("id"), "reason": "; ".join(errors)})
+            table, data, problem = _checked_record(resource)
+            if problem:
+                skipped.append({"resourceType": resource_type or "Unknown", "id": resource.get("id"), "reason": problem})
                 continue
             services.create_item(table, person_id, data, db_path=db_path, connection=connection)
             imported[table] += 1
 
         return {"imported": imported, "skipped": skipped}
+
+
+def _checked_record(resource: dict) -> tuple[str, dict, str | None]:
+    table, data = _local_record_from_resource(resource)
+    if not table:
+        return "", {}, "Unsupported FHIR resource."
+    errors = FHIR_VALIDATORS[table](data | {"flag": None} if table == "lab_results" else data)
+    return table, data, "; ".join(errors) or None
+
+
+class SeveralPatients(ValueError):
+    pass
+
+
+def records_of_one_patient(payload_text: str) -> tuple[list[tuple[str, dict]], list[dict]]:
+    payload = json.loads(payload_text)
+    named = _patients_named(payload)
+    if len({patient for _, patient in named}) > 1 or len({server for server, _ in named if server}) > 1:
+        raise SeveralPatients("This file names more than one patient.")
+    records, skipped = [], []
+    for resource in _resources_from_payload(payload):
+        table, data, problem = "", {}, _refused_reason(resource) or _not_theirs(resource)
+        if not problem:
+            table, data, problem = _checked_record(resource)
+        if problem:
+            skipped.append({"resourceType": resource.get("resourceType") or "Unknown", "id": resource.get("id"), "reason": problem})
+        else:
+            records.append((table, data))
+    return records, skipped
+
+
+def _not_theirs(resource: dict) -> str | None:
+    if resource.get("resourceType") == "Patient":
+        return "Profile details are not taken from this file."
+    if resource.get("status") == "entered-in-error":
+        return "The source has retracted this record."
+    named = [reference for reference in _patient_references(resource, set()) if reference.get("reference")]
+    return "The record is not about a patient." if named and not any(_may_be_patient(reference, set()) for reference in named) else None
+
+
+def _patients_named(value: object, key: str = "") -> set[tuple[str, str]]:
+    if isinstance(value, list):
+        return {patient for item in value for patient in _patients_named(item, key)}
+    if not isinstance(value, dict):
+        return set()
+    found = {patient for name, item in value.items() for patient in _patients_named(item, name)}
+    if value.get("resourceType") == "Patient" and value.get("id"):
+        found.add(("", f"Patient/{value['id']}"))
+    reference = str(value.get("reference") or "")
+    if relative := _PATIENT_REFERENCE.search(reference):
+        found.add((reference[: relative.start(1)], relative[1]))
+    elif key in {"patient", "subject", "for"} and _may_be_patient(value, set()):
+        found.add(("", re.sub("^#", "Patient/", reference) or _identifier_key(value["identifier"])))
+    return found
 
 
 def _entry(resource: dict) -> dict:

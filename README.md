@@ -30,7 +30,7 @@ a folder to take to the next visit, charts, and a one-page emergency card.
 - A body map that shows where the records are, and keeps older flagged results in view beside newer ones.
 - A provider summary and an emergency snapshot to print or download.
 - Bright colors, or dark ones if you choose them at the foot of a page. Every page fits a phone.
-- Imports from CSV, FHIR R4 and R5 bundles and JSON backups, and exports to FHIR and JSON.
+- Imports from Apple Health exports, CSV, FHIR R4 and R5 bundles and JSON backups, and exports to FHIR and JSON.
 - Health insights: eight reports the app writes itself, such as lab results, medicines or the next visit.
 - Questions and reports answered from the records, by a free AI model on your own computer or, without one, by
   the app itself. Nothing is sent anywhere and there is no key or account.
@@ -140,6 +140,21 @@ Steps,7500,steps,2026-04-28,Manual
 ```
 
 `metric_type`, numeric `value`, and `timestamp` are required.
+
+
+## Apple Health import
+
+On the iPhone, open Health, tap your picture, then Export All Health Data. The server reads that `export.zip`, or the
+`export.xml` inside it, up to 100 MB, into the open profile. It keeps:
+
+- Steps and active minutes: each day's total from the one device that counted most.
+- Sleep: hours asleep, given to the day the night ended. Sleeps less than three hours apart count as one night.
+- Resting heart rate, heart rate variability and oxygen saturation: each day's average.
+- Weight: the last of each day. Blood pressure: every measurement.
+- Hospital records (FHIR R4) of the kinds listed under FHIR below. Check that they belong to the open profile: the app
+  cannot tell whose export it is.
+
+Importing again adds only what is new. A day whose number changed is replaced.
 
 
 ## Backups and imports
