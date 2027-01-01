@@ -28,6 +28,7 @@ It runs three ways:
 | Rules | `validation.py`, `models.py` | Validation messages, controlled vocabularies |
 | Concerns | `concerns.py`, `health_library.py` | What is worth raising, by fixed rules, and the plain explanation of each test and organ |
 | Stay healthy | `healthy_living.py` | What official guidelines advise at the person's age, with their own readings beside it. It never says a reading meets the advice |
+| Doctor's summary | `doctor_summary.py` | Questions first, then what the lab flagged, medicines and allergies. It counts whatever it does not list |
 | Interchange | `imports_exports.py`, `fhir.py`, `ccda.py`, `hospital_records.py`, `apple_health.py`, `incoming.py`, `clinical_codes.py` | CSV, JSON backup, FHIR R4 and R5, hospital summaries, Apple Health exports |
 | AI | `ai_chat.py`, `ai_safety.py`, `ai_notices.py`, `ai_config.py`, `insights.py` | Answers, the output check, urgent questions, the local model, the rule-based report |
 | Storage | `db.py`, `backend/models.py` | Connections, allowlisted reads and writes, the schema |

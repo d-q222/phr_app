@@ -317,6 +317,28 @@ find = "measure.kind === \"reading\""
 replace = "measure.kind === \"lab\""
 
 [[promise]]
+id = "summary-hides-nothing"
+area = "Using it"
+says = "The summary for a doctor puts what the lab flagged first, and says what it leaves out."
+tests = [
+  "tests/test_doctor_summary.py::test_what_the_lab_flagged_comes_before_what_it_did_not",
+  "tests/test_doctor_summary.py::test_a_long_history_keeps_every_critical_result_and_counts_the_rest",
+  "tests/test_doctor_summary.py::test_notes_keep_the_newest_and_every_severe_one_and_count_the_rest",
+  "tests/test_doctor_summary.py::test_a_part_left_out_by_choice_is_named",
+  "tests/test_doctor_summary.py::test_each_summary_holds_only_its_own_person",
+]
+[[promise.sabotage]]
+what = "an older critical result is dropped"
+file = "doctor_summary.py"
+find = "if position < MOST_BEFORE or _is_critical(row)]"
+replace = "if position < MOST_BEFORE]"
+[[promise.sabotage]]
+what = "the notes left out are not counted"
+file = "doctor_summary.py"
+find = 'return told + _rest(len(ordered) - len(shown), "note")'
+replace = "return told"
+
+[[promise]]
 id = "timeline-tells-it-together"
 area = "Using it"
 says = "The health timeline puts notes, visits, results and medicines side by side, and no mark covers a more serious one."

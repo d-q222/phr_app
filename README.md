@@ -33,7 +33,8 @@ The first version, in Streamlit, [is still up too](https://archmerephr.streamlit
 - Charts of labs and home readings. Color and shape show the flag the lab gave. The app never grades a number.
 - Tracked conditions with the records commonly kept for them, attributed to whoever reported them. They are
   never detected from records, and the app never claims that one is current.
-- A provider summary and an emergency snapshot to print or download.
+- A provider summary to print or download, with the patient's questions and what the lab flagged first. It says what it
+  leaves out. An emergency snapshot on one page.
 - Bright colors, or dark ones if you choose them at the foot of a page. Every page fits a phone.
 - Imports from patient portals (C-CDA summaries, FHIR files, SMART Health Cards), Apple Health exports, CSV, FHIR R4 and R5 bundles and JSON backups, and exports to FHIR and JSON.
 - Health insights: eight reports the app writes itself, such as lab results, medicines or the next visit.

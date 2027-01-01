@@ -26,6 +26,7 @@
 !/condition_services.py
 !/fhir.py
 !/imports_exports.py
+!/doctor_summary.py
 !/insights.py
 !/security.py
 !/validation.py

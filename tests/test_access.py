@@ -8,6 +8,7 @@ from fastapi.testclient import TestClient
 
 import ai_chat
 import db
+import doctor_summary
 import fhir
 import imports_exports
 import insights
@@ -218,7 +219,7 @@ def test_a_forgotten_check_fails_closed_in_every_helper(tmp_path):
         lambda: ai_chat.records_of(alice, db_path),
         lambda: insights.collect_health_context(alice, None, db_path=db_path),
         lambda: visit_services.home(alice, db_path),
-        lambda: services.generate_provider_summary(alice, db_path=db_path),
+        lambda: doctor_summary.write(alice, db_path=db_path),
         lambda: services.generate_emergency_snapshot(alice, db_path=db_path),
         lambda: services.list_items("allergies", alice, db_path=db_path),
         lambda: services.create_item("allergies", alice, {"allergen": "Dust"}, db_path=db_path),

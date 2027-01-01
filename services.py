@@ -249,13 +249,7 @@ def summaries_of(readings: list[dict]) -> list[dict]:
     return summaries
 
 
-def _summary_line(summary: dict) -> str:
-    unit = f" {summary['unit']}" if summary["unit"] else ""
-    average = f"average {summary['average']:.12g}{unit} {summary['extent']}"
-    return f"- {summary['metric_type']}: latest {summary['latest']:.12g}{unit}, {average}"
-
-
-def _date_filter(field: str, start_date: str | None, end_date: str | None) -> dict:
+def date_filter(field: str, start_date: str | None, end_date: str | None) -> dict:
     filters = {}
     if start_date:
         filters[f"{field}__gte"] = start_date
@@ -274,7 +268,7 @@ def filter_health_entries(
     db_path: Path | str | None = None,
 ) -> list[dict]:
     db_path = db.DB_PATH if db_path is None else db_path
-    filters = _date_filter("entry_date", start_date, end_date)
+    filters = date_filter("entry_date", start_date, end_date)
     if body_system:
         filters["body_system"] = body_system
     if body_part:
@@ -301,7 +295,7 @@ def filter_labs(
     db_path: Path | str | None = None,
 ) -> list[dict]:
     db_path = db.DB_PATH if db_path is None else db_path
-    filters = _date_filter("lab_date", start_date, end_date)
+    filters = date_filter("lab_date", start_date, end_date)
     if test_search:
         filters["test_name__like"] = test_search
     if flag:
@@ -309,7 +303,7 @@ def filter_labs(
     return list_items("lab_results", person_id, filters, "lab_date", True, db_path=db_path)
 
 
-def _condition_lines(person_id: int, db_path: Path | str | None = None) -> list[str]:
+def condition_lines(person_id: int, db_path: Path | str | None = None) -> list[str]:
     db_path = db.DB_PATH if db_path is None else db_path
     rows = _as_markdown(tracked_conditions(person_id, db_path=db_path))
     lines = []
@@ -324,63 +318,6 @@ def _condition_lines(person_id: int, db_path: Path | str | None = None) -> list[
 
 def _as_markdown(rows: list[dict]) -> list[dict]:
     return [{key: re.sub(r"([\\`*_~])", r"\\\1", value) if isinstance(value, str) else value for key, value in row.items()} for row in rows]
-
-
-def generate_provider_summary(
-    person_id: int,
-    start_date: str | None = None,
-    end_date: str | None = None,
-    include_labs: bool = True,
-    include_timeline: bool = True,
-    include_wearables: bool = True,
-    db_path: Path | str | None = None,
-) -> str:
-    db_path = db.DB_PATH if db_path is None else db_path
-    person = _as_markdown([get_person(person_id, db_path=db_path) or {}])[0]
-    lines = [
-        "# Provider Summary",
-        "",
-        "## Patient Overview",
-        f"- Name: {person.get('name', '')}",
-        f"- Date of birth: {person.get('date_of_birth') or ''}",
-        f"- Sex: {person.get('sex') or ''}",
-        f"- Relationship: {person.get('relationship') or ''}",
-        "",
-        "## Emergency Contact",
-        person.get("emergency_contact") or "Not recorded.",
-        "",
-        "## Allergies",
-    ]
-    allergies = _as_markdown(list_items("allergies", person_id, order_by="allergen", descending=False, db_path=db_path))
-    lines += [f"- {a['allergen']} ({a.get('severity') or 'severity unknown'}): {a.get('reaction') or ''}" for a in allergies] or ["None recorded."]
-    lines += ["", "## Tracked Conditions"]
-    lines += _condition_lines(person_id, db_path=db_path)
-    lines += ["", "## Active Medications"]
-    meds = _as_markdown(active_medications(person_id, db_path=db_path))
-    lines += [f"- {m['name']} {m.get('dose') or ''} {m.get('frequency') or ''}".strip() for m in meds] or ["None recorded."]
-    if include_timeline:
-        lines += ["", "## Recent Health Timeline"]
-        entries = _as_markdown(filter_health_entries(person_id, start_date, end_date, db_path=db_path))[:15]
-        lines += [f"- {e['entry_date']}: {e['title']} ({e.get('body_system') or 'General'})" for e in entries] or ["None recorded."]
-    if include_labs:
-        lines += ["", "## Recent Labs"]
-        labs = _as_markdown(filter_labs(person_id, start_date, end_date, db_path=db_path))[:20]
-        lines += [
-            f"- {lab['lab_date']}: {lab['test_name']} {lab.get('result_value') or lab.get('numeric_value') or ''} {lab.get('unit') or ''} [{lab.get('flag') or 'Not flagged'}]".strip()
-            for lab in labs
-        ] or ["None recorded."]
-    lines += ["", "## Upcoming Appointments"]
-    appointments = _as_markdown(upcoming_appointments(person_id, db_path=db_path))[:10]
-    lines += [f"- {a['appointment_date']}: {a['title']} with {a.get('provider') or 'provider not recorded'}" for a in appointments] or ["None recorded."]
-    lines += ["", "## Overdue / Active Follow-Up Items"]
-    reminders = _as_markdown(overdue_reminders(person_id, db_path=db_path)) + _as_markdown(due_soon_reminders(person_id, db_path=db_path))
-    lines += [f"- {r['due_date']}: {r['title']} ({r['status']})" for r in reminders] or ["None recorded."]
-    if include_wearables:
-        lines += ["", "## Recent Wearable Summary"]
-        summaries = _as_markdown(wearable_summary(person_id, db_path=db_path))
-        lines += [_summary_line(summary) for summary in summaries] or ["None recorded."]
-    lines += ["", "## Patient Notes", person.get("notes") or "None recorded."]
-    return "\n".join(lines)
 
 
 def generate_emergency_snapshot(person_id: int, db_path: Path | str | None = None) -> str:
@@ -401,7 +338,7 @@ def generate_emergency_snapshot(person_id: int, db_path: Path | str | None = Non
     ]
     lines += [f"- {a['allergen']}: {a.get('reaction') or ''} ({a.get('severity') or 'severity unknown'})" for a in allergies] or ["None recorded."]
     lines += ["", "## Tracked Conditions"]
-    lines += _condition_lines(person_id, db_path=db_path)
+    lines += condition_lines(person_id, db_path=db_path)
     lines += ["", "## Active Medications"]
     lines += [f"- {m['name']} {m.get('dose') or ''} {m.get('frequency') or ''}".strip() for m in meds] or ["None recorded."]
     lines += ["", "## Key Health Notes"]

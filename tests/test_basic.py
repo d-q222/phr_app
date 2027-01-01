@@ -11,6 +11,7 @@ import pytest
 import ai_chat
 import body_map_services
 import db
+import doctor_summary
 import fhir
 import imports_exports
 import insights
@@ -356,14 +357,14 @@ def test_failed_owner_transfer_stays_out_of_other_profile_surfaces(tmp_path):
     assert db.get_record("health_entries", record_id, db_path=db_path) == protected
     alice_surfaces = [
         json.dumps(visit_services.home(alice, db_path)),
-        services.generate_provider_summary(alice, db_path=db_path),
+        doctor_summary.write(alice, db_path=db_path),
         services.generate_emergency_snapshot(alice, db_path=db_path),
         imports_exports.export_json_backup(db_path=db_path, person_id=alice),
         str(ai_chat.records_of(alice, db_path)),
     ]
     bob_surfaces = [
         json.dumps(visit_services.home(bob, db_path)),
-        services.generate_provider_summary(bob, db_path=db_path),
+        doctor_summary.write(bob, db_path=db_path),
         services.generate_emergency_snapshot(bob, db_path=db_path),
         imports_exports.export_json_backup(db_path=db_path, person_id=bob),
         str(ai_chat.records_of(bob, db_path)),
@@ -1127,7 +1128,7 @@ def test_readings_in_another_unit_are_never_averaged_or_compared(tmp_path):
     weight, sleep = services.wearable_summary(person_id, db_path=db_path)
     assert (weight["latest"], weight["average"], weight["minimum"], weight["maximum"], weight["count"], weight["left_out"]) == (79, 79.5, 79, 80, 2, 1)
     assert (sleep["latest"], sleep["average"], sleep["left_out"]) == (7, 7, 1)
-    assert "average 79.5 kg over 2 readings (1 with a different or missing unit left out)" in services.generate_provider_summary(person_id, db_path=db_path)
+    assert "average 79.5 kg over 2 readings (1 with a different or missing unit left out)" in doctor_summary.write(person_id, db_path=db_path)
 
     weight_note, sleep_note = (
         insights.report(person_id, [focus], db_path=db_path)["groups"][0]["lines"][0]["note"] for focus in ("Weight", "Activity and sleep")
@@ -1533,10 +1534,10 @@ def test_the_provider_summary_reports_an_absent_lab_flag_as_absent(tmp_path):
         db_path=database,
     )
 
-    summary = services.generate_provider_summary(person_id, db_path=database)
+    summary = doctor_summary.write(person_id, db_path=database)
 
-    lines = {line.split(": ", 1)[1].split(" ")[0]: line for line in summary.splitlines() if line.startswith("- 2026")}
-    assert "[Not flagged]" in lines["Hemoglobin"]
+    lines = {line.split("**")[1]: line for line in summary.splitlines() if "2026" in line and line.startswith("- **")}
+    assert "[Not flagged]" in lines["Hemoglobin A1c"]
     assert "[Unknown]" in lines["TSH"]
 
 
