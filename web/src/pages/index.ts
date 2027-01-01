@@ -7,6 +7,7 @@ import { Chat } from "./Chat";
 import { Conditions } from "./Conditions";
 import { Family } from "./Family";
 import { Files } from "./Files";
+import { Healthy } from "./Healthy";
 import { Home } from "./Home";
 import { Insights } from "./Insights";
 import { Labs, Wearables } from "./Measured";
@@ -58,6 +59,10 @@ export const RECORD_GROUPS: { title: string; pages: IndexPage[] }[] = [
       about("chat", "Ask the records", "chat", "Ask in your own words. The answer comes only from the records.", Chat),
       about("insights", "Health insights", "insights", "A written overview of a part of the records.", Insights),
     ],
+  },
+  {
+    title: "Learn",
+    pages: [about("healthy", "Stay healthy", "healthy", "Movement, sleep, food and checkups, for this person's age.", Healthy)],
   },
   {
     title: "Print or move",

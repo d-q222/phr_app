@@ -282,6 +282,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/people/{person_id}/healthy-living": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Healthy Living */
+        get: operations["list_healthy_living_api_people__person_id__healthy_living_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/people/{person_id}/concerns": {
         parameters: {
             query?: never;
@@ -881,6 +898,43 @@ export interface components {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
         };
+        /** Habit */
+        Habit: {
+            /** Id */
+            id: string;
+            /** Title */
+            title: string;
+            /** Amount */
+            amount: string;
+            /** Text */
+            text: string;
+            /** Ages */
+            ages: string;
+            /** Links */
+            links: components["schemas"]["HabitLink"][];
+            /** Ideas */
+            ideas: string[];
+            /** Readings */
+            readings: components["schemas"]["HabitReading"][];
+        };
+        /** HabitLink */
+        HabitLink: {
+            /** Title */
+            title: string;
+            /** Url */
+            url: string;
+        };
+        /** HabitReading */
+        HabitReading: {
+            /** Name */
+            name: string;
+            /** Latest */
+            latest: string;
+            /** Date */
+            date: string;
+            /** Said */
+            said: string;
+        };
         /** HealthRecordImported */
         HealthRecordImported: {
             /** Counts */
@@ -895,6 +949,13 @@ export interface components {
             already_there: number;
             /** Patient */
             patient: string | null;
+        };
+        /** HealthyLiving */
+        HealthyLiving: {
+            /** Knows Age */
+            knows_age: boolean;
+            /** Habits */
+            habits: components["schemas"]["Habit"][];
         };
         /** Home */
         Home: {
@@ -1920,6 +1981,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Measure"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_healthy_living_api_people__person_id__healthy_living_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                person_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HealthyLiving"];
                 };
             };
             /** @description Validation Error */

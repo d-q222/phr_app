@@ -18,6 +18,7 @@
 !/incoming.py
 !/concerns.py
 !/health_library.py
+!/healthy_living.py
 !/body_map_config.py
 !/body_map_services.py
 !/body_map_summary.py

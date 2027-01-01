@@ -59,6 +59,13 @@ function Overview({ person, data, editor, reload }: { person: Person; data: Home
       </div>
       <Changes person={person} changes={changes} />
       <Days days={days} />
+      <section className="learn">
+        <h2>Stay healthy</h2>
+        <p>Movement, sleep, food and checkups: what official guidelines advise for {person.name.split(" ")[0]}'s age, with small steps to try.</p>
+        <a className="button" href={hrefFor(person.id, "healthy")}>
+          See the advice
+        </a>
+      </section>
     </>
   );
 }
