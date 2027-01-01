@@ -12,6 +12,7 @@ from pydantic import Field as Limit
 import ai_chat
 import ai_config
 import concerns
+import healthy_living
 import insights
 import services
 import validation
@@ -257,6 +258,39 @@ class Concern(BaseModel):
     parts: list[BodyPartId]
     learn: str
     records: list[RecordRef]
+
+
+class HabitReading(BaseModel):
+    name: str
+    latest: str
+    date: str
+    said: str
+
+
+class HabitLink(BaseModel):
+    title: str
+    url: str
+
+
+class Habit(BaseModel):
+    id: str
+    title: str
+    amount: str
+    text: str
+    ages: str
+    links: list[HabitLink]
+    ideas: list[str]
+    readings: list[HabitReading]
+
+
+class HealthyLiving(BaseModel):
+    knows_age: bool
+    habits: list[Habit]
+
+
+@router.get(ONE + "/healthy-living")
+def list_healthy_living(person: OpenPerson, db_path: DbPath) -> HealthyLiving:
+    return HealthyLiving.model_validate(healthy_living.healthy_living(person["id"], db_path))
 
 
 @router.get(ONE + "/concerns")

@@ -153,3 +153,41 @@ test("a body area that fails to load never reads as none", async () => {
   expect(await screen.findByRole("alert")).toHaveTextContent("Records for Heart could not be loaded. This does not mean there are none.");
   expect(screen.queryByText(/No records found/)).toBeNull();
 });
+
+const HABIT = {
+  id: "sleep",
+  title: "Sleep",
+  amount: "7 hours or more a day",
+  text: "Going to bed at the same time helps.",
+  ages: "ages 18 to 60",
+  links: [{ title: "Healthy sleep", url: "https://medlineplus.gov/healthysleep.html" }],
+  ideas: ["Turn screens off 30 minutes before bed"],
+  readings: [{ name: "Sleep", latest: "6.1 h", date: "2026-03-01", said: "It was 7 h before." }],
+};
+
+test("advice shows the person's own reading beside it, and a step can go on the to-do list", async () => {
+  const sent = fakeApi({ ...START, "GET /api/people/1/healthy-living": { knows_age: true, habits: [HABIT] }, "POST /api/people/1/records/reminders": { id: 9 } });
+  openApp("#/1/healthy");
+  const sleep = within(await screen.findByRole("region", { name: "Sleep" }));
+  expect(sleep.getByText("7 hours or more a day")).toBeInTheDocument();
+  expect(sleep.getByRole("link", { name: "Sleep in the records" })).toHaveAttribute("href", "#/1/results/Sleep");
+  expect(sleep.getByText(/6.1 h on March 1, 2026. It was 7 h before./)).toBeInTheDocument();
+  await userEvent.click(sleep.getByRole("button", { name: /Turn screens off/ }));
+  expect(await sleep.findByText("On the to-do list for next week")).toBeInTheDocument();
+  expect(sent.find((call) => call.method === "POST")?.body).toMatchObject({ title: "Turn screens off 30 minutes before bed", status: "Upcoming" });
+});
+
+test("a step that could not be saved says so", async () => {
+  fakeApi({ ...START, "GET /api/people/1/healthy-living": { knows_age: true, habits: [HABIT] }, "POST /api/people/1/records/reminders": refusal(500, "The disk is full.") });
+  openApp("#/1/healthy");
+  await userEvent.click(await screen.findByRole("button", { name: /Turn screens off/ }));
+  expect(await screen.findByText(/was not added. The disk is full./)).toBeInTheDocument();
+  expect(screen.queryByText("On the to-do list for next week")).toBeNull();
+});
+
+test("without a birth date the page asks for one and still shows who to call", async () => {
+  fakeApi({ ...START, "GET /api/people/1/healthy-living": { knows_age: false, habits: [] } });
+  openApp("#/1/healthy");
+  expect(await screen.findByRole("link", { name: "Add a birth date" })).toHaveAttribute("href", "#/family");
+  expect(screen.getByRole("link", { name: "988" })).toHaveAttribute("href", "tel:988");
+});

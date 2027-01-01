@@ -1157,6 +1157,47 @@
         }
       }
     },
+    "/api/people/{person_id}/healthy-living": {
+      "get": {
+        "summary": "List Healthy Living",
+        "operationId": "list_healthy_living_api_people__person_id__healthy_living_get",
+        "parameters": [
+          {
+            "name": "person_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "maximum": 2147483647,
+              "minimum": 1,
+              "title": "Person Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HealthyLiving"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/people/{person_id}/concerns": {
       "get": {
         "summary": "List Concerns",
@@ -3044,6 +3085,109 @@
         "type": "object",
         "title": "HTTPValidationError"
       },
+      "Habit": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "amount": {
+            "type": "string",
+            "title": "Amount"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text"
+          },
+          "ages": {
+            "type": "string",
+            "title": "Ages"
+          },
+          "links": {
+            "items": {
+              "$ref": "#/components/schemas/HabitLink"
+            },
+            "type": "array",
+            "title": "Links"
+          },
+          "ideas": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Ideas"
+          },
+          "readings": {
+            "items": {
+              "$ref": "#/components/schemas/HabitReading"
+            },
+            "type": "array",
+            "title": "Readings"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "amount",
+          "text",
+          "ages",
+          "links",
+          "ideas",
+          "readings"
+        ],
+        "title": "Habit"
+      },
+      "HabitLink": {
+        "properties": {
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "url": {
+            "type": "string",
+            "title": "Url"
+          }
+        },
+        "type": "object",
+        "required": [
+          "title",
+          "url"
+        ],
+        "title": "HabitLink"
+      },
+      "HabitReading": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "latest": {
+            "type": "string",
+            "title": "Latest"
+          },
+          "date": {
+            "type": "string",
+            "title": "Date"
+          },
+          "said": {
+            "type": "string",
+            "title": "Said"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "latest",
+          "date",
+          "said"
+        ],
+        "title": "HabitReading"
+      },
       "HealthRecordImported": {
         "properties": {
           "counts": {
@@ -3096,6 +3240,27 @@
           "patient"
         ],
         "title": "HealthRecordImported"
+      },
+      "HealthyLiving": {
+        "properties": {
+          "knows_age": {
+            "type": "boolean",
+            "title": "Knows Age"
+          },
+          "habits": {
+            "items": {
+              "$ref": "#/components/schemas/Habit"
+            },
+            "type": "array",
+            "title": "Habits"
+          }
+        },
+        "type": "object",
+        "required": [
+          "knows_age",
+          "habits"
+        ],
+        "title": "HealthyLiving"
       },
       "Home": {
         "properties": {

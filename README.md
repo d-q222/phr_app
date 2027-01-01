@@ -22,6 +22,8 @@ The first version, in Streamlit, [is still up too](https://archmerephr.streamlit
 - A 3D body on the first page. Turn it, pick a system or an organ, and see what is recorded there, what each test
   measures, the lab's own range and which way the numbers are going.
 - Things worth raising with a doctor, found by fixed rules, each with a question to ask. They are not a diagnosis.
+- A Stay healthy page: what official guidelines advise on movement, sleep, food and checkups at the person's age, their own
+  readings beside it, and small steps that go on the to-do list.
 - A folder for the next visit: tick what to take, write what to ask or pick a question from the records, and print it.
 - One test at a time, with a slider that shows what was known on any date and what else was recorded around then.
 - An emergency card one click away on every page.

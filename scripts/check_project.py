@@ -36,6 +36,11 @@ KNOWN_HOSTS = {
     "archmerephr.streamlit.app",
     "github.com",
     "medlineplus.gov",
+    "www.cdc.gov",
+    "odphp.health.gov",
+    "www.realfood.gov",
+    "smokefree.gov",
+    "988lifeline.org",
 }
 MADE_LATER = {".vercel/project.json"}
 LIVE_DOCS = {
