@@ -17,6 +17,9 @@
 .chart .mark, .result-chart .mark { stroke: var(--ground); stroke-width: 1.5; }
 .chart .span { fill: var(--quiet); }
 .chart .span-open { fill-opacity: 0.25; stroke: var(--quiet); stroke-dasharray: 4 3; }
+.timeline-chart > svg { cursor: pointer; }
+.timeline-chart > .date-slider { width: 100%; margin-inline: 0; }
+.chart .quiet-text { fill: var(--quiet); }
 .chart summary { cursor: pointer; color: var(--quiet); font-size: 0.9375rem; }
 .chart-legend { display: flex; flex-wrap: wrap; gap: 0.25rem 1rem; padding: 0; list-style: none; font-size: 0.9375rem; }
 .chart-legend li { display: flex; gap: 0.375rem; align-items: center; }

@@ -317,6 +317,27 @@ find = "measure.kind === \"reading\""
 replace = "measure.kind === \"lab\""
 
 [[promise]]
+id = "timeline-tells-it-together"
+area = "Using it"
+says = "The health timeline puts notes, visits, results and medicines side by side, and no mark covers a more serious one."
+tests = [
+  "web/src/charts/timeline.test.ts::notes, visits, results and medicines of one month are told together, in order",
+  "web/src/charts/timeline.test.ts::the most serious flag is drawn last, so nothing covers it",
+  "web/src/pages/health-pages.test.tsx::the timeline tells one month at a time: notes, visits, results with their flag, and medicines",
+]
+steps = ["the timeline moves through the months"]
+[[promise.sabotage]]
+what = "ordinary results are drawn over serious ones"
+file = "web/src/charts/timeline.ts"
+find = "weight(worstFlag(a)) - weight(worstFlag(b))"
+replace = "weight(worstFlag(b)) - weight(worstFlag(a))"
+[[promise.sabotage]]
+what = "the timeline leaves out visits"
+file = "web/src/charts/timeline.ts"
+find = "if (written.toLowerCase() === \"canceled\") return [];"
+replace = "if (written !== null) return [];"
+
+[[promise]]
 id = "demo-cannot-be-changed"
 area = "The public demo"
 says = "Visitors to the public demo see made-up people only and cannot change anything."

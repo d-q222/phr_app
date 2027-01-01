@@ -176,7 +176,7 @@ export type Period = "month" | "quarter" | "year";
 const PERIODS: Period[] = ["month", "quarter", "year"];
 const MONTH_NAMES = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
-function periodStart(time: number, period: Period): number {
+export function periodStart(time: number, period: Period): number {
   const date = new Date(time);
   const month = date.getUTCMonth();
   return Date.UTC(date.getUTCFullYear(), period === "month" ? month : period === "quarter" ? month - (month % 3) : 0, 1);
