@@ -56,6 +56,11 @@ test("a medicine belongs to a part of the timeline only while it was recorded", 
   expect(story?.spans.map((span) => span.name)).toEqual(["Medicine 1", "Medicine 2"]);
 });
 
+test("a medicine whose last day is the first of a month belongs to that month", () => {
+  const story = storyOf(TODAY, { ...NOTHING, medicines: [{ id: 1, name: "Lisinopril", start_date: "2026-10-05", end_date: "2026-11-01", status: "Completed" }] });
+  expect(story?.stretches.map(({ label, medicines }) => [label, medicines.length])).toEqual([["October 2026", 1], ["November 2026", 1]]);
+});
+
 test("a medicine started today is on the timeline", () => {
   const story = storyOf(TODAY, { ...NOTHING, medicines: [{ id: 1, name: "Lisinopril", start_date: TODAY, end_date: null }] });
   expect(story?.spans).toHaveLength(1);
