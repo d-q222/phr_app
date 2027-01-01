@@ -10,7 +10,7 @@ import { Load, messageOf, Notice, PageTitle, Pick, useLoad } from "../ui";
 import { AiAnswer, AiStatus } from "./AiAnswer";
 import "./app-pages.css";
 
-type Focus = Schemas["InsightRequest"]["focus"];
+type Focus = NonNullable<Schemas["InsightRequest"]["focus"]>[number];
 type Choice = { focus: Focus; icon: IconName; hasDates?: boolean; page?: string; open?: string };
 const EVERYTHING: Choice = { focus: "Everything", icon: "records", hasDates: true };
 const CHOICES: Choice[] = [
@@ -29,22 +29,30 @@ type Written = { answer: Schemas["AiAnswer"]; disclaimer: string; about: string 
 export function Insights({ person }: { person: Person }) {
   const { ai } = useApp();
   const range = useDateRange();
-  const [chosen, setChosen] = useState(EVERYTHING);
+  const [chosen, setChosen] = useState([EVERYTHING]);
   const [written, setWritten] = useState<Written | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const { focus, hasDates, page, open } = chosen;
+  const hasDates = chosen.some((choice) => choice.hasDates);
+  const { page, open } = chosen.length === 1 && chosen[0] ? chosen[0] : {};
+  const focus = chosen.map((choice) => choice.focus).join(", ");
   const ready = !hasDates || range.ready;
   const [start, end] = hasDates && range.ready ? [range.start, range.end] : [null, null];
   const ask = useCallback(
-    (use_ai: boolean) => send(api.POST("/api/people/{person_id}/insights", { params: { path: { person_id: person.id } }, body: { start, end, focus, use_ai } })),
-    [person.id, start, end, focus],
+    (use_ai: boolean) => send(api.POST("/api/people/{person_id}/insights", { params: { path: { person_id: person.id } }, body: { start, end, focus: chosen.map((choice) => choice.focus), use_ai } })),
+    [person.id, start, end, chosen],
   );
   const load = useCallback(() => ask(false), [ask]);
   const report = useLoad(load);
   const dates = [start && `from ${formatDate(start)}`, end && `to ${formatDate(end)}`].filter(Boolean).join(" ");
   const about = ai.replay ? "Everything recorded" : [focus, dates].filter(Boolean).join(", ");
+
+  function choose(choice: Choice, isOn: boolean) {
+    const others = chosen.filter((item) => item !== choice && item !== EVERYTHING);
+    const next = isOn && choice !== EVERYTHING ? CHOICES.filter((item) => item === choice || others.includes(item)) : isOn ? [] : others;
+    setChosen(next.length ? next : [EVERYTHING]);
+  }
 
   async function write() {
     setBusy(true);
@@ -63,9 +71,9 @@ export function Insights({ person }: { person: Person }) {
     <>
       <PageTitle title="Health insights">Pick what to look at. The app writes a report from these records. It is not a diagnosis.</PageTitle>
       <fieldset className="picks picks-even">
-        <legend>What do you want to look at?</legend>
+        <legend>What do you want to look at? Choose one or more.</legend>
         {CHOICES.map((choice) => (
-          <Pick key={choice.focus} name="focus" icon={choice.icon} checked={choice === chosen} onChange={() => setChosen(choice)}>
+          <Pick key={choice.focus} icon={choice.icon} checked={chosen.includes(choice)} onChange={(isOn) => choose(choice, isOn)}>
             {choice.focus}
           </Pick>
         ))}

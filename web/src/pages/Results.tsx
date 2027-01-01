@@ -1,11 +1,12 @@
 import { useCallback, useState } from "react";
-import { api, send, type HealthRecord, type Person, type RecordType } from "../api/client";
+import { api, send, type HealthRecord, type Person, type RecordType, type Schemas } from "../api/client";
 import { changeWords, happeningsNear, readingAt, testsOf, type Test } from "../charts/data";
 import { FEWEST_TO_SLIDE, ResultChart } from "../charts/ResultChart";
 import { Flag, isCritical } from "../flags";
 import { countOf, dayInWords, dayNumber, dayOf, grouped, isFlagged, today } from "../format";
 import { voiceOf } from "../people";
 import { goTo, hrefFor, useRoute } from "../route";
+import { Explain } from "./Explain";
 import { Load, Table, useLoad, type Column } from "../ui";
 import { useFolder, type Folder } from "./folder";
 import { useHome } from "./Home";
@@ -13,15 +14,16 @@ import { QuestionBox } from "./Questions";
 import { useEditor } from "./useEditor";
 import "./care.css";
 
-type Loaded = { labs: HealthRecord[]; readings: HealthRecord[]; medicines: HealthRecord[]; entries: HealthRecord[] };
+type Loaded = { labs: HealthRecord[]; readings: HealthRecord[]; medicines: HealthRecord[]; entries: HealthRecord[]; measures: Schemas["Measure"][] };
 
 const isHere = (test: Test, name: string) => test.name.toLowerCase() === name.toLowerCase();
 
 export function Results({ person }: { person: Person }) {
   const load = useCallback(async (): Promise<Loaded> => {
     const of = (table: RecordType["table"]) => send(api.GET("/api/people/{person_id}/records/{table}", { params: { path: { person_id: person.id, table } } }));
+    const measures = send(api.GET("/api/people/{person_id}/measures", { params: { path: { person_id: person.id } } }));
     const [labs, readings, medicines, entries] = await Promise.all([of("lab_results"), of("wearable_records"), of("medications"), of("health_entries")]);
-    return { labs, readings, medicines, entries };
+    return { labs, readings, medicines, entries, measures: await measures };
   }, [person.id]);
   const loaded = useLoad(load);
   const editor = useEditor(person, loaded.reload);
@@ -133,6 +135,7 @@ function TestDetail({ person, test, data, editor }: { person: Person; test: Test
   const near = reading ? happeningsNear(data.medicines, data.entries, time) : [];
   const chosenDay = new Date(time).toISOString().slice(0, 10);
   const isBetween = reading && dayOf(reading.date) !== chosenDay;
+  const topic = data.measures.find((measure) => measure.name.toLowerCase() === test.name.toLowerCase());
   const rows = test.rows.map((row) => ({ ...row, text: `${row.result_value || (row.numeric_value ?? row.value ?? "")} ${row.unit ?? ""}`.trim(), range: rangeOf({ reference_low: null, reference_high: null, ...row }) }));
   return (
     <article className="test">
@@ -146,6 +149,16 @@ function TestDetail({ person, test, data, editor }: { person: Person; test: Test
           <Flag flag={test.flag} /> {test.table === "lab_results" && !test.flag && "No flag from the lab. "}
           <span className="quiet">Newest, {dayInWords(test.latestDate)}</span>
         </p>
+        {topic?.about && (
+          <p className="what-it-is">
+            {topic.about}{" "}
+            {topic.learn && (
+              <a href={topic.learn} target="_blank" rel="noreferrer">
+                Learn more at MedlinePlus
+              </a>
+            )}
+          </p>
+        )}
       </header>
       {readings.length > 1 && reading && (
         <>
@@ -181,6 +194,7 @@ function TestDetail({ person, test, data, editor }: { person: Person; test: Test
           </div>
         </>
       )}
+      <Explain person={person} question={`What do the records say about ${test.name} over time?`} />
       <AskNext person={person} test={test} />
       <section>
         <h2>{countOf(test.rows.length, test.table === "lab_results" ? "result" : "reading")}</h2>

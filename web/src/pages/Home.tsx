@@ -7,6 +7,7 @@ import { Icon } from "../icons";
 import { hrefFor } from "../route";
 import { voiceOf } from "../people";
 import { Load, useLoad } from "../ui";
+import { ConditionsGlance } from "./Conditions";
 import { Days } from "./Days";
 import { useFolder, type Folder, type FolderState } from "./folder";
 import { LeftQuestions } from "./Questions";
@@ -49,6 +50,8 @@ function Overview({ person, data, editor, reload }: { person: Person; data: Home
           <NoVisit open={editor.open} />
         </>
       )}
+      <Glance person={person} data={data} />
+      <ConditionsGlance person={person} />
       <LeftQuestions person={person} left={left_questions} onAnswered={reload} />
       <div className="columns">
         <ToDo person={person} items={to_do} />
@@ -57,6 +60,28 @@ function Overview({ person, data, editor, reload }: { person: Person; data: Home
       <Changes person={person} changes={changes} />
       <Days days={days} />
     </>
+  );
+}
+
+function Glance({ person, data }: { person: Person; data: HomeData }) {
+  const counts: [string, number, string][] = [
+    ["Medicines taken now", data.medicines_now, "medicines"],
+    ["Allergies", data.allergies, "allergies"],
+    ["Tests the lab flags now", data.flags.filter((item) => item.current).length, "results"],
+    ["Overdue", data.to_do.filter((item) => item.when === "overdue").length, "reminders"],
+  ];
+  return (
+    <section aria-label="At a glance">
+      <ul className="glance-counts">
+        {counts.map(([label, count, page]) => (
+          <li key={page}>
+            <a href={hrefFor(person.id, page)}>
+              <strong>{count}</strong> {label}
+            </a>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 

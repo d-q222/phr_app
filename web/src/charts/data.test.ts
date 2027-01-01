@@ -1,8 +1,10 @@
 import { expect, test } from "vitest";
 import {
   bySeries,
+  countWords,
   firstLatest,
   flagHistory,
+  flagWords,
   headlinePoints,
   latestDay,
   medicationSpans,
@@ -12,8 +14,12 @@ import {
   rangePeriod,
   seriesWithRange,
   severityPoints,
+  severityWords,
+  spanWords,
+  spreadWords,
   testsOf,
   trendPoints,
+  trendWords,
   uncharted,
   undatedCount,
   valueRanges,
@@ -117,4 +123,24 @@ test("two pressures written for one day are never mixed into one", () => {
   ];
   const shown = Object.fromEntries(testsOf([], rows).map((item) => [item.name, item.readings.map((reading) => reading.text).toSorted()]));
   expect(shown).toEqual({ "Blood pressure": ["131/84"], "Blood Pressure Systolic": ["118", "150"], "Blood Pressure Diastolic": ["76", "95"] });
+});
+
+test("each chart says in words what it shows, and never that a result is fine", () => {
+  const trend = (...rows: ReturnType<typeof lab>[]) => trendWords(trendPoints({ lab_results: rows }));
+  const old = lab(1, "2020-01-05", 146);
+  expect(trend(old, lab(2, "2020-06-01", 106, { reference_high: 100, flag: "High" }))).toBe(
+    "Newest: 106 mg/dL on June 1, 2020, down from 146 mg/dL on January 5, 2020. Above the range recorded with it, up to 100. The source flagged it High.",
+  );
+  expect(trend(old, lab(2, "2020-06-01", 146, { reference_low: 150 }))).toBe("Newest: 146 mg/dL on June 1, 2020, the same as on January 5, 2020. Below the range recorded with it, from 150.");
+  expect(trend(lab(1, "2020-01-05", 100, { reference_low: 50, reference_high: 100, flag: "Normal" }))).toBe("Newest: 100 mg/dL on January 5, 2020. Inside the range recorded with it, 50 to 100.");
+  expect(flagWords(flagHistory({ lab_results: [old] }))).toContain("not the same as every result being fine");
+  expect(flagWords(flagHistory({ lab_results: [lab(3, "2020-01-01", 1, { flag: "Critical" }), old] }))).toBe("The source flagged 1 of 2 records. The newest is LDL, Critical, on January 1, 2020.");
+  expect(countWords(monthlyCounts({ lab_results: [old, lab(2, "2020-01-06", 1), lab(3, "2020-02-01", 1)] }))).toBe("3 records in all, and never more than 2 in one month.");
+  const points = trendPoints({ lab_results: [old, lab(2, "2020-01-06", 100), lab(3, "2020-02-01", 99)] });
+  expect(spreadWords(valueRanges(points, "month"), "month")).toBe("The widest spread in one month was from 100 to 146, in Jan 2020.");
+  expect(spreadWords(valueRanges(points.slice(2), "month"), "month")).toBe("The readings did not change within any month.");
+  const note = (entry_date: string, severity: number) => ({ id: 1, title: "Headache", entry_date, severity });
+  expect(severityWords(severityPoints([note("2020-01-01", 8), note("2020-02-01", 3)]))).toBe("Newest: Headache, 3 of 10, on February 1, 2020. The highest was 8, on January 1, 2020.");
+  expect(severityWords(severityPoints([note("2020-01-01", 3), note("2020-02-01", 3)]))).toContain("None was rated higher.");
+  expect(spanWords(medicationSpans([{ name: "A", start_date: "2020-01-01" }, { name: "B", start_date: "2020-01-01", end_date: "2020-02-01" }], "2020-03-01"))).toBe("2 medicines recorded. 1 has no end date.");
 });

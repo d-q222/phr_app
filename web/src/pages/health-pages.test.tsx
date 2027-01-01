@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, test, vi } from "vitest";
 import type { RecordType } from "../api/client";
@@ -29,7 +29,13 @@ test("labs chart the numbers, keep the source's flag and mention what is not cha
   openApp("#/1/lab_results");
   const chart = await screen.findByRole("img", { name: /Line chart of LDL, mg\/dL: 2 readings/ });
   expect(chart.querySelector('[data-shape="up"]')).not.toBeNull();
-  expect(chart.querySelectorAll(".point title")).toHaveLength(2);
+  const places = [...chart.querySelectorAll<SVGElement>("[data-say]")];
+  expect(places).toHaveLength(2);
+  places.forEach((mark, index) => (mark.getBoundingClientRect = () => new DOMRect(index * 100, 0, 10, 10)));
+  for (const [at, mark] of [[2, places[0]], [90, places[1]]] as const) {
+    fireEvent.pointerMove(chart, { clientX: at, clientY: 60 });
+    expect(screen.getByText(mark!.dataset.say!)).toBeInTheDocument();
+  }
   expect(screen.getByText(/Not charted: 1 lab record has no Numeric value/)).toBeInTheDocument();
 });
 

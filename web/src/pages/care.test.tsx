@@ -6,7 +6,7 @@ import { ALEX, fakeApi, openApp, refusal, type Sent } from "../test-app";
 afterEach(() => vi.unstubAllGlobals());
 
 const HOME = "GET /api/people/1/home";
-const EMPTY = { has_records: true, folder: null, later_visits: [], left_questions: [], to_do: [], flags: [], changes: [], days: [] };
+const EMPTY = { has_records: true, medicines_now: 0, allergies: 0, folder: null, later_visits: [], left_questions: [], to_do: [], flags: [], changes: [], days: [] };
 const FOLDER = {
   visit: { id: 5, title: "Cardiology consult", provider: "Dr. Patel", appointment_date: "2027-03-01", status: "Scheduled", notes: "Bring the log" },
   days_away: 40,
@@ -192,4 +192,42 @@ test("a canceled visit says so instead of saying who is seen", async () => {
   openApp("#/1/visits/5");
   expect(await screen.findByRole("heading", { level: 1 })).toHaveTextContent(/The visit with Dr\.\sPatel on March 1.* was canceled/);
   expect(screen.queryByText(/You see/)).not.toBeInTheDocument();
+});
+
+test("home counts what matters and shows each condition with its main measurement", async () => {
+  const linked = { name: "High Cholesterol", source: "Cardiologist", mapped: true, headline_table: "lab_results", headline_record: "LDL", records: { lab_results: [lab(1, "2020-01-01", 146), lab(2, "2020-06-01", 106)] } };
+  fakeApi({
+    [HOME]: { ...EMPTY, medicines_now: 2, allergies: 3, flags: [{ test: "LDL", current: true, flagged: lab(2, "2020-06-01", 106), latest: lab(2, "2020-06-01", 106) }] },
+    "GET /api/people/1/condition-records": [linked, { ...linked, name: "Eczema", source: null, headline_table: null, records: {} }],
+  });
+  openApp("#/1/dashboard");
+  const glance = within(await screen.findByRole("region", { name: "At a glance" }));
+  expect(glance.getAllByRole("link").map((link) => link.textContent)).toEqual(["2 Medicines taken now", "3 Allergies", "1 Tests the lab flags now", "0 Overdue"]);
+  const conditions = within(await screen.findByRole("region", { name: "Conditions" }));
+  expect(await conditions.findByRole("link", { name: "High Cholesterol" })).toHaveAttribute("href", "#/1/conditions/High%20Cholesterol");
+  expect(conditions.getByText("Named by: Cardiologist. 2 linked records.")).toBeInTheDocument();
+  expect(conditions.getByText(/Newest: 106 mg\/dL on June 1, 2020, down from 146 mg\/dL/)).toBeInTheDocument();
+  expect(conditions.getByText("No linked records yet.")).toBeInTheDocument();
+});
+
+test("a result says what the test is, and the AI is asked only when someone presses the button", async () => {
+  const CHAT = "POST /api/people/1/chat";
+  let works = false;
+  const answer = { text: "LDL was 106 mg/dL.", written_by: "model", left_out: 0, sources: [], problem: null };
+  const sent = fakeApi({
+    ...records({ lab_results: [lab(1, "2020-01-01", 146)] }),
+    [HOME]: EMPTY,
+    "GET /api/people/1/measures": [{ name: "LDL", about: "LDL carries cholesterol.", learn: "https://medlineplus.gov/x" }],
+    [CHAT]: () => (works ? answer : refusal(503, "The database is busy.")),
+  });
+  openApp("#/1/results/LDL");
+  expect(await screen.findByText(/LDL carries cholesterol\./)).toBeInTheDocument();
+  const button = screen.getByRole("button", { name: "Ask the AI what the records say" });
+  expect(sent.some((call) => call.path.endsWith("/chat"))).toBe(false);
+  await userEvent.click(button);
+  expect(await screen.findByText(/No answer was received/)).toBeInTheDocument();
+  works = true;
+  await userEvent.click(screen.getByRole("button", { name: "Ask the AI what the records say" }));
+  expect(await screen.findByText("LDL was 106 mg/dL.")).toBeInTheDocument();
+  expect(screen.queryByText(/No answer was received/)).toBeNull();
 });

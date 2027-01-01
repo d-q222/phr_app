@@ -197,3 +197,13 @@ main .no-visit .primary { border-color: var(--on-person); color: var(--on-ink); 
   .lines-short { columns: 3; column-gap: 1.5rem; }
   .lines-short li { gap: 0.5rem; }
 }
+
+.glance-counts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.75rem; padding: 0; list-style: none; }
+.glance-counts a { display: block; height: 100%; padding: 1rem 1.25rem; border-radius: var(--panel); color: var(--ink); background: var(--tint); text-decoration: none; }
+.glance-counts a:hover { text-decoration: underline; }
+.glance-counts strong { display: block; font-size: 1.75rem; line-height: 1.2; }
+.condition-glance { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr)); gap: 1.5rem 2rem; padding: 0; list-style: none; }
+.condition-glance .chart { margin: 0.75rem 0 0; }
+@media (max-width: 48rem) {
+  .glance-counts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

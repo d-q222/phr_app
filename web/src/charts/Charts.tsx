@@ -1,14 +1,20 @@
-import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useLayoutEffect, useRef, useState, type PointerEvent, type ReactNode } from "react";
 import type { HealthRecord } from "../api/client";
 import { FlagShape, KNOWN_FLAGS } from "../flags";
 import { formatDate, keyed, isFlagged } from "../format";
 import { Table, type Column } from "../ui";
 import {
   bySeries,
+  countWords,
+  flagWords,
   missingNumbers,
   periodLabel,
+  severityWords,
+  spanWords,
+  spreadWords,
   timeDomain,
   trendPoints,
+  trendWords,
   undatedCount,
   type Mark,
   type MonthCount,
@@ -60,29 +66,57 @@ export function useWidth() {
 
 type FigureProps = {
   caption: string;
+  takeaway: string;
   label: string;
   height: number;
   columns: Column[];
   rows: HealthRecord[];
   children: (width: number) => ReactNode;
   legend?: ReactNode;
+  isSmall?: boolean;
 };
 
-function Figure({ caption, label, height, columns, rows, children, legend }: FigureProps) {
+type Near = { say: string; left: number; top: number; width: number; height: number; drawnAt: number };
+const AROUND = 4;
+
+const away = (at: number, from: number, to: number) => Math.max(from - at, 0, at - to);
+
+function nearestMark(svg: SVGSVGElement, pointer: PointerEvent, drawnAt: number): Near | null {
+  const frame = svg.getBoundingClientRect();
+  const marks = [...svg.querySelectorAll<SVGElement>("[data-say]")].map((mark) => {
+    const box = mark.getBoundingClientRect();
+    const middle = Math.hypot(pointer.clientX - (box.left + box.right) / 2, pointer.clientY - (box.top + box.bottom) / 2);
+    return { mark, box, gap: Math.hypot(away(pointer.clientX, box.left, box.right), away(pointer.clientY, box.top, box.bottom)), middle };
+  });
+  const best = marks.toSorted((a, b) => a.gap - b.gap || a.middle - b.middle)[0];
+  if (!best) return null;
+  const { box, mark } = best;
+  return { say: mark.dataset.say ?? "", left: box.left - frame.left - AROUND, top: box.top - frame.top - AROUND, width: box.width + 2 * AROUND, height: box.height + 2 * AROUND, drawnAt };
+}
+
+function Figure({ caption, takeaway, label, height, columns, rows, children, legend, isSmall }: FigureProps) {
   const { ref, width } = useWidth();
+  const [kept, setNear] = useState<Near | null>(null);
+  const near = kept?.drawnAt === width ? kept : null;
+  const follow = (event: PointerEvent<SVGSVGElement>) => setNear(nearestMark(event.currentTarget, event, width));
   return (
-    <figure className="chart">
-      <figcaption>{caption}</figcaption>
+    <figure className={isSmall ? "chart is-small" : "chart"}>
+      <figcaption>{takeaway}</figcaption>
+      {!isSmall && <p className="quiet small">{caption}</p>}
       <div ref={ref}>
-        <svg width={width} height={height} role="img" aria-label={label}>
+        <svg width={width} height={height} role="img" aria-label={label} onPointerMove={follow} onPointerDown={follow} onPointerLeave={(event) => event.pointerType === "mouse" && setNear(null)}>
           {children(width)}
+          {near && <rect className="near" x={near.left} y={near.top} width={near.width} height={near.height} rx={6} />}
         </svg>
       </div>
+      <p className={near ? "reading" : "reading quiet"}>{near ? near.say : isSmall ? caption : "Point at or touch the chart to read it."}</p>
       {legend}
-      <details>
-        <summary>Show as a table</summary>
-        <Table columns={columns} rows={rows} />
-      </details>
+      {!isSmall && (
+        <details>
+          <summary>Show as a table</summary>
+          <Table columns={columns} rows={rows} />
+        </details>
+      )}
     </figure>
   );
 }
@@ -174,6 +208,7 @@ export function TrendChart({ points, domain }: { points: Point[]; domain?: [numb
   const height = 260;
   return (
     <Figure
+      takeaway={trendWords(points)}
       caption={`${record}: value in ${unit || "no recorded unit"}, by date`}
       label={`Line chart of ${record}, ${unitWords(unit)}: ${points.length} ${points.length === 1 ? "reading" : "readings"} from ${formatDate(first.date)} to ${formatDate(last.date)}`}
       height={height}
@@ -230,8 +265,7 @@ export function TrendChart({ points, domain }: { points: Point[]; domain?: [numb
               />
             ))}
             {keyed(points, pointKey).map(([key, point]) => (
-              <g key={key} className="point">
-                <title>{`${formatDate(point.date)}: ${point.value} ${point.unit}. Source flag: ${point.flag || NOT_FLAGGED}`}</title>
+              <g key={key} className="point" data-say={`${formatDate(point.date)}: ${point.value} ${point.unit}. Source flag: ${point.flag || NOT_FLAGGED}`}>
                 <FlagShape flag={point.flag} x={x(point.time)} y={y(point.value)} />
               </g>
             ))}
@@ -300,6 +334,7 @@ export function MedicationTimeline({ spans, domain }: { spans: Span[]; domain?: 
   const height = spans.length * 40 + 30;
   return (
     <Figure
+      takeaway={spanWords(spans)}
       caption="Medications recorded, by date"
       label={`Timeline of ${spans.length} medication ${spans.length === 1 ? "record" : "records"}: ${spans.map((span) => span.name).join(", ")}`}
       height={height}
@@ -317,8 +352,7 @@ export function MedicationTimeline({ spans, domain }: { spans: Span[]; domain?: 
         return (
           <>
             {keyed(spans, (span) => `${span.name} ${span.start} ${span.end}`).map(([key, span], index) => (
-              <g key={key}>
-                <title>{`${span.name}. Started ${span.startLabel}. Recorded through: ${span.endLabel}. Status: ${span.status}`}</title>
+              <g key={key} data-say={`${span.name}. Started ${span.startLabel}. Recorded through: ${span.endLabel}. Status: ${span.status}`}>
                 <text x={8} y={index * 40 + 15}>
                   {span.name}
                 </text>
@@ -340,6 +374,7 @@ export function FlagStrip({ marks }: { marks: Mark[] }) {
   const height = names.length * 40 + 30;
   return (
     <Figure
+      takeaway={flagWords(marks)}
       caption="Each record by date, with the source's flag"
       label={`Source flags by date: ${marks.length} ${marks.length === 1 ? "record" : "records"} across ${names.join(", ")}`}
       height={height}
@@ -364,8 +399,7 @@ export function FlagStrip({ marks }: { marks: Mark[] }) {
               </g>
             ))}
             {keyed(marks, (mark) => `${mark.date} ${mark.record} ${mark.flag}`).map(([key, mark]) => (
-              <g key={key} className="point">
-                <title>{`${formatDate(mark.date)}: ${mark.record}. Source flag: ${mark.flag || NOT_FLAGGED}`}</title>
+              <g key={key} className="point" data-say={`${formatDate(mark.date)}: ${mark.record}. Source flag: ${mark.flag || NOT_FLAGGED}`}>
                 <FlagShape flag={mark.flag} x={x(mark.time)} y={names.indexOf(mark.record) * 40 + 28} />
               </g>
             ))}
@@ -394,6 +428,7 @@ export function MonthlyCounts({ counts }: { counts: MonthCount[] }) {
   const height = 220;
   return (
     <Figure
+      takeaway={countWords(counts)}
       caption="Records in each month"
       label={`Bar chart of records per month from ${monthName(first)} to ${monthName(first + months - 1)}`}
       height={height}
@@ -430,9 +465,7 @@ export function MonthlyCounts({ counts }: { counts: MonthCount[] }) {
               below.set(item.month, start + item.count);
               const x = left + (monthIndex(item.month) - first) * slot + (slot - bar) / 2;
               return (
-                <rect key={`${item.month} ${item.type}`} className={`type-${TYPES.indexOf(item.type)}`} x={x} width={bar} y={y(start + item.count)} height={y(start) - y(start + item.count)}>
-                  <title>{`${monthName(monthIndex(item.month))}: ${item.count} ${item.type.toLowerCase()}`}</title>
-                </rect>
+                <rect key={`${item.month} ${item.type}`} className={`type-${TYPES.indexOf(item.type)}`} x={x} width={bar} y={y(start + item.count)} height={y(start) - y(start + item.count)} data-say={`${monthName(monthIndex(item.month))}: ${item.count} ${item.type.toLowerCase()}`} />
               );
             })}
             <g className="axis">
@@ -457,6 +490,7 @@ export function RangeBands({ ranges, period, record, unit }: { ranges: Range[]; 
   const height = 240;
   return (
     <Figure
+      takeaway={spreadWords(ranges, period)}
       caption={`${record}: lowest, mean and highest value in ${unit || "no recorded unit"} for each ${period}`}
       label={`Range chart of ${record}, ${unitWords(unit)}, by ${period} from ${label(times[0])} to ${label(times[1])}`}
       height={height}
@@ -480,8 +514,7 @@ export function RangeBands({ ranges, period, record, unit }: { ranges: Range[]; 
             <polygon className="band" points={[...ranges.map((range) => at(range, range.maximum)), ...ranges.toReversed().map((range) => at(range, range.minimum))].join(" ")} />
             <polyline className="line" points={ranges.map((range) => at(range, range.average)).join(" ")} />
             {ranges.map((range) => (
-              <g key={range.start} className="point">
-                <title>{`${label(range.start)}: lowest ${range.minimum}, mean ${range.average}, highest ${range.maximum}`}</title>
+              <g key={range.start} className="point" data-say={`${label(range.start)}: lowest ${range.minimum}, mean ${range.average}, highest ${range.maximum}`}>
                 <line className="spread" x1={x(range.start)} x2={x(range.start)} y1={y(range.minimum)} y2={y(range.maximum)} />
                 <circle cx={x(range.start)} cy={y(range.average)} r={4} className="dot" />
               </g>
@@ -503,6 +536,7 @@ export function SeverityChart({ entries }: { entries: Severity[] }) {
   const height = 220;
   return (
     <Figure
+      takeaway={severityWords(entries)}
       caption="Severity as entered, on a scale of 1 to 10, by date"
       label={`Severity chart on a scale of 1 to 10: ${entries.length} ${entries.length === 1 ? "entry" : "entries"} from ${formatDate(first.date)} to ${formatDate(last.date)}`}
       height={height}
@@ -525,8 +559,7 @@ export function SeverityChart({ entries }: { entries: Severity[] }) {
             <ValueAxis ticks={ticks} left={left} right={right} y={y} />
             <DateAxis domain={times} left={left + 8} right={right - 8} y={height - 30} />
             {keyed(entries, (entry) => `${entry.date} ${entry.title} ${entry.severity}`).map(([key, entry]) => (
-              <g key={key} className="point">
-                <title>{`${formatDate(entry.date)}: ${entry.title}. Severity ${entry.severity} of 10`}</title>
+              <g key={key} className="point" data-say={`${formatDate(entry.date)}: ${entry.title}. Severity ${entry.severity} of 10`}>
                 <circle cx={x(entry.time)} cy={y(entry.severity)} r={6} className="dot" />
               </g>
             ))}
@@ -546,6 +579,8 @@ export function Sparkline({ title, points, domain }: { title: string; points: Po
   const height = 80;
   return (
     <Figure
+      takeaway={trendWords(points)}
+      isSmall
       caption={`${title}: ${record}, ${unitWords(unit)}`}
       label={`Small line chart for ${title}: ${record}, ${unitWords(unit)}, ${points.length} ${points.length === 1 ? "reading" : "readings"}`}
       height={height}
@@ -564,9 +599,7 @@ export function Sparkline({ title, points, domain }: { title: string; points: Po
           <>
             <polyline className="line" points={points.map((point) => `${x(point.time)},${y(point.value)}`).join(" ")} />
             {keyed(points, pointKey).map(([key, point]) => (
-              <circle key={key} cx={x(point.time)} cy={y(point.value)} r={3} className="dot">
-                <title>{`${formatDate(point.date)}: ${point.value} ${point.unit}`}</title>
-              </circle>
+              <circle key={key} cx={x(point.time)} cy={y(point.value)} r={3} className="dot" data-say={`${formatDate(point.date)}: ${point.value} ${point.unit}`} />
             ))}
           </>
         );

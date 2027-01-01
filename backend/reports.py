@@ -77,6 +77,7 @@ def reading_summary(person: OpenPerson, db_path: DbPath) -> list[ReadingSummary]
 
 class ConditionRecords(BaseModel):
     name: str
+    source: str | None
     mapped: bool
     headline_table: str | None = None
     headline_record: str | None = None
@@ -85,13 +86,19 @@ class ConditionRecords(BaseModel):
 
 @router.get(ONE + "/condition-records")
 def condition_records(person: OpenPerson, db_path: DbPath) -> list[ConditionRecords]:
-    names = [str(row.get("condition_name") or "").strip() for row in services.tracked_conditions(person["id"], db_path=db_path)]
+    sources: dict[str, str | None] = {}
+    for row in services.tracked_conditions(person["id"], db_path=db_path):
+        name = str(row.get("condition_name") or "").strip()
+        sources[name] = sources.get(name) or row.get("source") or None
     found = []
-    for name in dict.fromkeys(filter(None, names)):
+    for name, source in sources.items():
+        if not name:
+            continue
         table, record = get_condition_primary_metric(name) or (None, None)
         found.append(
             ConditionRecords(
                 name=name,
+                source=source,
                 mapped=bool(get_condition_record_mapping(name)),
                 headline_table=table,
                 headline_record=record,
@@ -258,7 +265,7 @@ def list_concerns(person: OpenPerson, db_path: DbPath) -> list[Concern]:
 
 
 class InsightRequest(DateRange):
-    focus: insights.Focus = "Everything"
+    focus: Annotated[list[insights.Focus], Limit(min_length=1, max_length=len(insights.REPORTS))] = ["Everything"]
     use_ai: bool = False
 
 
@@ -308,7 +315,7 @@ def make_insights(body: InsightRequest, request: Request, person: OpenPerson, db
     start, end = body.as_text()
     if not body.use_ai:
         return InsightReport.model_validate(insights.report(person["id"], body.focus, (start, end), db_path=db_path))
-    kinds = {KIND_OF[name] for name in insights.REPORTS[body.focus][1]}
+    kinds = {KIND_OF[name] for focus in body.focus for name in insights.REPORTS[focus][1]}
     records = [
         record
         for record in ai_chat.records_of(person["id"], db_path)
@@ -317,7 +324,7 @@ def make_insights(body: InsightRequest, request: Request, person: OpenPerson, db
     if request.app.state.settings.demo:
         answer = _recorded(request, person, "report", ai_chat.records_of(person["id"], db_path))
     else:
-        answer = _ai_answer(ai_chat.report(person, body.focus, records))
+        answer = _ai_answer(ai_chat.report(person, ", ".join(dict.fromkeys(body.focus)), records))
     return InsightReport(ai=answer)
 
 

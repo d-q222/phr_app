@@ -5,6 +5,24 @@ one record workflow, the other record types, then imports, body map, analytics a
 app is deleted. See `docs/current_system.md`, and `docs/target_architecture.md` for what changed from
 the plan.
 
+## Where each old screen went
+
+Checked against the last Streamlit version (tag `streamlit-final`) on 2027-01-01.
+
+| Old app | Now |
+|---|---|
+| Dashboard: counts, sections, condition preview | Home: body, counts, conditions with their main measurement, to do, flags, changes, recent days |
+| Tracked conditions: trends, medicine timeline, first and latest, flag history, cadence, variability, severity, other conditions, linked records | Tracked conditions, all of it. Every chart says what it shows and reads out the point under a finger or pointer |
+| Body map | Home and Body map, in 3D, by part or by system |
+| Medications, allergies, labs, timeline, appointments, reminders, wearables: add, edit, delete, filter, complete, dismiss | The same pages under All records; also Results, Medicines and Visits |
+| Provider summary with its choices, emergency snapshot | The same, plus the visit folder and the emergency card |
+| Insights with "include" boxes and dates | Health insights: choose one topic or several, with dates |
+| AI chat, AI report with consent | Ask the records, and an AI report. The model runs on this computer, so no health data is sent away |
+| API key form and key test | Gone on purpose. A local model needs no key |
+| CSV, FHIR and backup, samples, clear before restore | Import and export, plus hospital files and Apple Health |
+| Profiles, passwords, hints, lock | Manage profiles |
+| Demo mode switch | The public demo |
+
 ## Deferred decisions and their triggers
 
 | Decision | Trigger that forces it |

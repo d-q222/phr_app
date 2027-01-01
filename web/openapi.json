@@ -2723,6 +2723,17 @@
             "type": "string",
             "title": "Name"
           },
+          "source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source"
+          },
           "mapped": {
             "type": "boolean",
             "title": "Mapped"
@@ -2779,6 +2790,7 @@
         "type": "object",
         "required": [
           "name",
+          "source",
           "mapped",
           "records"
         ],
@@ -3091,6 +3103,14 @@
             "type": "boolean",
             "title": "Has Records"
           },
+          "medicines_now": {
+            "type": "integer",
+            "title": "Medicines Now"
+          },
+          "allergies": {
+            "type": "integer",
+            "title": "Allergies"
+          },
           "folder": {
             "anyOf": [
               {
@@ -3179,6 +3199,8 @@
         "type": "object",
         "required": [
           "has_records",
+          "medicines_now",
+          "allergies",
           "folder",
           "later_visits",
           "left_questions",
@@ -3287,19 +3309,26 @@
             "title": "End"
           },
           "focus": {
-            "type": "string",
-            "enum": [
-              "Everything",
-              "Lab results",
-              "Medicines",
-              "Activity and sleep",
-              "Weight",
-              "Symptoms",
-              "Next visit",
-              "To do"
-            ],
+            "items": {
+              "type": "string",
+              "enum": [
+                "Everything",
+                "Lab results",
+                "Medicines",
+                "Activity and sleep",
+                "Weight",
+                "Symptoms",
+                "Next visit",
+                "To do"
+              ]
+            },
+            "type": "array",
+            "maxItems": 8,
+            "minItems": 1,
             "title": "Focus",
-            "default": "Everything"
+            "default": [
+              "Everything"
+            ]
           },
           "use_ai": {
             "type": "boolean",

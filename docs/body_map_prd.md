@@ -10,6 +10,10 @@ These replace anything below that says otherwise.
   gives a score, or names a disease the records do not name.
 - The words stay calm. An urgent line appears only for the cases marked "now" below.
 
+- Part 5 asked for an AI button on each record. The app explains each common test and body part itself, in checked words
+  with a MedlinePlus link, and says why a record is linked. An AI button asks what the records say about a part or a test.
+  Its answer passes `ai_safety.py`, so it can only repeat and compare records, never teach medicine.
+
 ### Approved rules for concerns
 
 `concerns.py` holds them, and `tests/test_concerns.py` tests each on both sides of its limit.

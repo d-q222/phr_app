@@ -376,3 +376,14 @@ def test_dates_in_the_folder_always_carry_their_year(home):
     folder = client.get(visit_url(alice, book(client, alice, 5))).json()
     assert lines_under(sheet_of(folder, "medicines"), "Taking now")[0]["detail"] == f"since {written}"
     assert f"on {written}, and the lab flagged it High" in " ".join(folder["suggestions"])
+
+
+def test_home_counts_only_this_persons_medicines_and_allergies(home):
+    client, alice, bob, _ = home
+    before = {person: home_of(client, person) for person in (alice, bob)}
+    add(client, alice, "medications", name="Taken", status="Active")
+    add(client, alice, "medications", name="Ended", status="Stopped")
+    add(client, alice, "allergies", allergen="Cashew")
+    after = {person: home_of(client, person) for person in (alice, bob)}
+    assert [after[alice][key] - before[alice][key] for key in ("medicines_now", "allergies")] == [1, 1]
+    assert [after[bob][key] - before[bob][key] for key in ("medicines_now", "allergies")] == [0, 0]

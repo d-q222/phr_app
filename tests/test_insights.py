@@ -10,7 +10,7 @@ FOCUSES = list(insights.REPORTS)
 
 
 def made(client, person, focus, **more):
-    answer = client.post(f"/api/people/{person}/insights", json={"focus": focus} | more)
+    answer = client.post(f"/api/people/{person}/insights", json={"focus": [focus] if isinstance(focus, str) else focus} | more)
     assert answer.status_code == 200, answer.text
     return answer.json()
 
@@ -106,3 +106,22 @@ def test_a_model_is_sent_only_what_was_chosen(filled, monkeypatch):
     labs, medicines = sent
     assert "Alpha test" in labs and "Alpha pill" not in labs and "Alpha ache" not in labs
     assert "Alpha pill" in medicines and "Alpha nut" in medicines and "Alpha test" not in medicines
+
+
+def test_several_choices_make_one_report_that_says_nothing_twice(filled):
+    client, alice, _ = filled
+    both = groups_of(client, alice, ["Lab results", "Medicines", "Lab results"])
+    assert list(both) == ["Flagged by the lab", "Other newest results", "Flagged earlier", "Missing from the records", "Taking now", "Allergies"]
+    gaps = [groups_of(client, alice, focus)["Missing from the records"] for focus in ("Lab results", "Medicines")]
+    assert both["Missing from the records"] == gaps[0] + [line for line in gaps[1] if line not in gaps[0]]
+    for wrong in ([], ["Horoscope"]):
+        assert client.post(f"/api/people/{alice}/insights", json={"focus": wrong}).status_code == 422
+
+
+def test_an_ai_report_on_several_choices_sees_only_their_records(filled, monkeypatch):
+    client, alice, _ = filled
+    sent = []
+    monkeypatch.setattr(ai_config, "complete", lambda messages, *_, **__: sent.append(str(messages)) or "")
+    made(client, alice, ["Weight", "Medicines"], use_ai=True)
+    assert "Alpha pill" in sent[0] and "Alpha nut" in sent[0]
+    assert "Alpha ache" not in sent[0] and "Alpha test" not in sent[0] and "Bravo" not in sent[0]

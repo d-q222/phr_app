@@ -48,6 +48,7 @@ export function fakeApi(answers: Record<string, Answer>): Sent[] {
     "GET /api/people/1/body-map": { systems: [], parts: [] },
     "GET /api/people/1/measures": [],
     "GET /api/people/1/concerns": [],
+    "GET /api/people/1/condition-records": [],
     ...answers,
   };
   const sent: Sent[] = [];
