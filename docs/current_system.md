@@ -218,7 +218,7 @@ npm run --prefix web api:types             # after an API change
 | tsc, Oxlint, Knip | Wrong types, hook and accessibility mistakes, unused exports |
 | pytest on SQLite and PostgreSQL, Python 3.12 and 3.14, any warning is a failure | Broken behavior |
 | Vitest, a Vite build, `scripts/export_openapi.py --check` | Broken pages, a stale API description |
-| `scripts/check_demo.py` | A broken or unprotected live demo, or a page whose own files are missing |
+| `scripts/check_demo.py` | A broken or unprotected live demo, a page whose own files are missing, or the Streamlit demo being down |
 | `web/walkthrough.mjs` | A page that crashes, overflows a phone, shows someone else's records or a locked profile, a lossy backup, any request to another computer |
 
 A mistake that got through becomes a check here. Tests use temporary databases; a guard in `conftest.py` fails any

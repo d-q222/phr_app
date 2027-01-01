@@ -85,11 +85,12 @@ test("conditions that fail to load never read as none", async () => {
   expect(await screen.findByText(/Records for tracked conditions could not be loaded. This does not mean there are none/)).toBeInTheDocument();
 });
 
+const YEAR = new Date().getFullYear();
 const PARTS = {
   "GET /api/people/1/body-map": [
     { id: "liver", name: "Liver", systems: ["Digestive"], records: 0, latest_date: null, flagged: null },
-    { id: "lungs", name: "Lungs", systems: ["Respiratory"], records: 9, latest_date: "2026-01-01", flagged: "earlier" },
-    { id: "heart", name: "Heart", systems: ["Cardiovascular"], records: 2, latest_date: "2026-03-01", flagged: "now" },
+    { id: "lungs", name: "Lungs", systems: ["Respiratory"], records: 9, latest_date: `${YEAR}-01-01`, flagged: "earlier" },
+    { id: "heart", name: "Heart", systems: ["Cardiovascular"], records: 2, latest_date: `${YEAR}-03-01`, flagged: "now" },
   ],
 };
 const record = (id: number, date: string, flagged: string | null) => ({

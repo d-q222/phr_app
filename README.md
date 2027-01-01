@@ -5,6 +5,7 @@ appointments, reminders, home readings and the conditions someone has been told 
 a folder to take to the next visit, charts, and a one-page emergency card.
 
 **[Try the demo](https://phr-demo-alpha.vercel.app)**. It shows a fictional family and cannot save anything.
+The first version, in Streamlit, [is still up too](https://archmerephr.streamlit.app).
 
 ![Home for a fictional person: a folder for the visit on Monday, with three of six sheets in it](docs/images/home.png)
 

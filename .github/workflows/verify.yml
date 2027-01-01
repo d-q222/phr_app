@@ -82,7 +82,7 @@ jobs:
         with: { python-version: "3.12", enable-cache: true, cache-dependency-glob: requirements-dev.txt }
       - run: ./scripts/lock.sh --check
       - run: uvx pip-audit --disable-pip -r requirements-dev.txt
-      - run: npm audit --prefix web
+      - run: for wait in 5 15 0; do npm audit --prefix web && exit 0; sleep $wait; done; exit 1
 
   verify:
     if: always()
