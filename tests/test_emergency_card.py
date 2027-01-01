@@ -117,3 +117,22 @@ def test_an_age_changes_on_the_birthday_and_never_before_birth():
     assert services.age_of({"date_of_birth": ago(0)}) == 0
     assert services.age_of({"date_of_birth": ago(-1)}) is None
     assert services.age_of({"date_of_birth": "soon"}) is None
+
+
+def test_the_card_keeps_what_is_exactly_at_its_edges(family):
+    edge, past = services.LOOK_BACK.days, services.LOOK_BACK.days + 1
+    _keep(
+        family,
+        "lab_results",
+        {"test_name": "Sodium", "lab_date": ago(past), "numeric_value": 170, "flag": "Critical"},
+        {"test_name": "Sodium", "lab_date": ago(edge), "numeric_value": 160, "flag": "Critical"},
+        {"test_name": "Sodium", "lab_date": ago(1), "numeric_value": 140, "flag": "Normal"},
+    )
+    _keep(family, "health_entries", *({"title": f"Small {day}", "entry_date": ago(day)} for day in range(5)))
+    _keep(family, "health_entries", *({"title": f"Severe {day}", "entry_date": ago(day), "severity": 9} for day in (edge, past)))
+    _keep(family, "medications", *({"name": f"Ends {day}", "status": "Unknown", "start_date": ago(50), "end_date": ago(day)} for day in (0, 1)))
+    card = _card(family)
+    [sodium] = card["Recent Critical/Abnormal Labs"]
+    assert sodium.startswith(f"- {ago(edge)}: Sodium 160") and "newest 140" in sodium
+    assert [f"Severe {day}" in " ".join(card["Key Health Notes"]) for day in (edge, past)] == [True, False]
+    assert card["Paused, or Not Sure If Still Taken"] == ["- Ends 0 (not sure)"]
