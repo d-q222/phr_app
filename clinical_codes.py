@@ -33,6 +33,19 @@ TESTS = {
     "711-2": "Eosinophils",
     "19113-0": "Total IgE",
 }
+PRINTED_NAMES = {name.casefold(): name for name in TESTS.values() if name != "Eosinophils"} | {
+    "cholesterol, total": "Total Cholesterol",
+    "ldl-cholesterol": "LDL Cholesterol",
+    "ldl chol calc (nih)": "LDL Cholesterol",
+    "urea nitrogen (bun)": "BUN",
+    "alt (sgpt)": "ALT",
+    "ast (sgot)": "AST",
+    "glucose, serum": "Glucose",
+    "creatinine, serum": "Creatinine",
+    "white blood cell count": "WBC",
+    "c-reactive protein": "CRP",
+    "vitamin d, 25-hydroxy": "Vitamin D",
+}
 VITALS = {
     "8867-4": "Heart Rate",
     "40443-4": "Resting Heart Rate",
@@ -144,7 +157,14 @@ def vital(metric: str, value: object, unit: str | None, moment: str | None) -> d
 
 
 def named_test(codes: list[str], written: str | None) -> tuple[str | None, str | None]:
-    known = next((TESTS[code] for code in codes if code in TESTS), None)
+    return _shared(next((TESTS[code] for code in codes if code in TESTS), None), written)
+
+
+def printed_test(written: str) -> tuple[str | None, str | None]:
+    return _shared(PRINTED_NAMES.get(written.casefold()), written)
+
+
+def _shared(known: str | None, written: str | None) -> tuple[str | None, str | None]:
     if known is None or not written or written.casefold() == known.casefold():
         return known or written, None
     return known, f"The source calls it {written}."

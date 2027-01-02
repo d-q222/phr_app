@@ -178,6 +178,28 @@ find = "            if not read:\n"
 replace = "            if False:\n"
 
 [[promise]]
+id = "lab-report-never-guesses"
+area = "Bringing records in"
+says = "A pasted lab report is read line by line. A line that could mean two things is shown as not read, and only what you leave ticked is saved."
+tests = [
+  "tests/test_lab_report.py::test_a_line_that_could_mean_two_things_is_not_read",
+  "tests/test_lab_report.py::test_nothing_it_reads_was_made_up_or_passed_over",
+  "tests/test_lab_report.py::test_reading_saves_nothing_and_names_what_it_could_not_read",
+  "tests/test_lab_report.py::test_only_the_chosen_lines_are_saved_and_never_twice",
+]
+steps = ["a pasted lab report saves only what stays ticked"]
+[[promise.sabotage]]
+what = "two numbers on a line are read as one result"
+file = "lab_report.py"
+find = 'LOOSE_NUMBER.search(found["test_name"]) or '
+replace = ""
+[[promise.sabotage]]
+what = "every result is saved, ticked or not"
+file = "lab_report.py"
+find = 'if row["line"] in chosen]'
+replace = 'if chosen]'
+
+[[promise]]
 id = "no-doubles"
 area = "Bringing records in"
 says = "Bringing in the same file twice adds nothing the second time."
@@ -468,7 +490,7 @@ find = "    return bool(os.getenv(\"VERCEL\"))"
 replace = "    return False"
 
 [[unproven]]
-says = "Files from real hospitals and a real iPhone. The readers were built from the published formats and made-up files."
+says = "Files from real hospitals, real lab reports and a real iPhone. The readers were built from the published formats and made-up files."
 
 [[unproven]]
 says = "Medical wording. Facts were checked against official pages, but no doctor or nurse has reviewed the app."

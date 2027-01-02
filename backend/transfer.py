@@ -1,20 +1,23 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from datetime import date
 from io import BytesIO
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 import apple_health
 import fhir
 import hospital_records
 import imports_exports
+import lab_report
 from backend.access import DbPath, OpenPerson, open_everyone
 
 router = APIRouter(prefix="/api")
 MAX_FILE_BYTES = 100 * 1024 * 1024
+MOST_REPORT_LETTERS = 200_000
 IMPORT_FAILURES = (ValueError, TypeError, AttributeError, LookupError, ArithmeticError, RecursionError)
 ForEveryone = Depends(open_everyone)
 EveryoneOpen = Annotated[None, ForEveryone]
@@ -113,6 +116,49 @@ def import_apple_health(file: UploadedFile, person: OpenPerson, db_path: DbPath)
 @router.post("/people/{person_id}/import/health-record", openapi_extra=FILE_BODY)
 def import_health_record(file: UploadedFile, person: OpenPerson, db_path: DbPath) -> HealthRecordImported:
     return HealthRecordImported(**_result(lambda: hospital_records.import_file(file, person["id"], db_path=db_path)))
+
+
+class LabReportText(BaseModel):
+    text: str = Field(max_length=MOST_REPORT_LETTERS)
+
+
+class LabReportChoice(LabReportText):
+    collected: date
+    lines: set[int]
+
+
+class LabReportRow(BaseModel):
+    line: int
+    written: str
+    test_name: str
+    result_value: str
+    unit: str
+    flag: str
+    range: str
+
+
+class LabReport(BaseModel):
+    patient: str | None
+    collected: date | None
+    rows: list[LabReportRow]
+    unread: list[str]
+
+
+def _refusing[T](work: Callable[[], T]) -> T:
+    try:
+        return work()
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from error
+
+
+@router.post("/people/{person_id}/read/lab-report")
+def read_lab_report(report: LabReportText, person: OpenPerson) -> LabReport:
+    return LabReport.model_validate(_refusing(lambda: lab_report.read(report.text, person)))
+
+
+@router.post("/people/{person_id}/import/lab-report")
+def import_lab_report(choice: LabReportChoice, person: OpenPerson, db_path: DbPath) -> HealthRecordImported:
+    return HealthRecordImported(**_result(lambda: lab_report.save(choice.text, choice.lines, choice.collected, person, db_path)))
 
 
 @router.post("/people/{person_id}/import/{kind}", openapi_extra=FILE_BODY)

@@ -486,6 +486,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/people/{person_id}/read/lab-report": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Read Lab Report */
+        post: operations["read_lab_report_api_people__person_id__read_lab_report_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/people/{person_id}/import/lab-report": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Import Lab Report */
+        post: operations["import_lab_report_api_people__person_id__import_lab_report_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/people/{person_id}/import/{kind}": {
         parameters: {
             query?: never;
@@ -1026,6 +1060,51 @@ export interface components {
              * @default false
              */
             use_ai: boolean;
+        };
+        /** LabReport */
+        LabReport: {
+            /** Patient */
+            patient: string | null;
+            /** Collected */
+            collected: string | null;
+            /** Rows */
+            rows: components["schemas"]["LabReportRow"][];
+            /** Unread */
+            unread: string[];
+        };
+        /** LabReportChoice */
+        LabReportChoice: {
+            /** Text */
+            text: string;
+            /**
+             * Collected
+             * Format: date
+             */
+            collected: string;
+            /** Lines */
+            lines: number[];
+        };
+        /** LabReportRow */
+        LabReportRow: {
+            /** Line */
+            line: number;
+            /** Written */
+            written: string;
+            /** Test Name */
+            test_name: string;
+            /** Result Value */
+            result_value: string;
+            /** Unit */
+            unit: string;
+            /** Flag */
+            flag: string;
+            /** Range */
+            range: string;
+        };
+        /** LabReportText */
+        LabReportText: {
+            /** Text */
+            text: string;
         };
         /** LeftQuestions */
         LeftQuestions: {
@@ -2339,6 +2418,76 @@ export interface operations {
         requestBody: {
             content: {
                 "application/octet-stream": string;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HealthRecordImported"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_lab_report_api_people__person_id__read_lab_report_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                person_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LabReportText"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LabReport"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    import_lab_report_api_people__person_id__import_lab_report_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                person_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LabReportChoice"];
             };
         };
         responses: {

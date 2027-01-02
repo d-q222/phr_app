@@ -424,6 +424,72 @@ test("the result of a restore stays on screen when it replaces the open profile"
   expect(screen.queryByText("One lab had no name.")).toBeNull();
 });
 
+const READ = "POST /api/people/1/read/lab-report";
+const ADD = "POST /api/people/1/import/lab-report";
+const REPORT = {
+  patient: "RIVERA, ALEX",
+  collected: "2026-03-14",
+  rows: [
+    { line: 2, written: "GLUCOSE 115 H 65-99 mg/dL", test_name: "GLUCOSE", result_value: "115", unit: "mg/dL", flag: "High", range: "65-99" },
+    { line: 3, written: "SODIUM 140 134-144 mmol/L", test_name: "SODIUM", result_value: "140", unit: "mmol/L", flag: "", range: "134-144" },
+  ],
+  unread: ["Glucose 102 95 mg/dL 70-99"],
+};
+
+async function pasteReport() {
+  const area = within(await screen.findByRole("region", { name: "Read a lab report" }));
+  await userEvent.type(area.getByLabelText("Text of the report"), "the whole report");
+  await userEvent.click(area.getByRole("button", { name: "Read the report" }));
+  return area;
+}
+
+test("a lab report shows each result beside its line and saves only what stays ticked", async () => {
+  const sent = fakeApi({ [READ]: REPORT, [ADD]: { counts: { lab_results: 1 }, skipped: [], added: 1, already_there: 0, patient: "RIVERA, ALEX" } });
+  openApp("#/1/files");
+  const area = await pasteReport();
+  expect(await area.findByText("2 results found")).toBeInTheDocument();
+  expect(area.getByText("GLUCOSE 115 H 65-99 mg/dL")).toBeInTheDocument();
+  expect(area.getByText("High")).toHaveClass("flag-raised");
+  expect(area.getByText("1 line with a number, not read")).toBeInTheDocument();
+  expect(area.getByLabelText("Day the sample was taken")).toHaveValue("2026-03-14");
+  const sodium = area.getByRole("checkbox", { name: /SODIUM/ });
+  for (const count of ["1 result", "2 results", "1 result"]) {
+    await userEvent.click(sodium);
+    expect(area.getByRole("button", { name: `Add ${count}` })).toBeEnabled();
+  }
+  await userEvent.click(area.getByRole("button", { name: "Add 1 result" }));
+  expect(await area.findByText("lab results: 1")).toBeInTheDocument();
+  expect(sent.find((call) => call.path.endsWith("import/lab-report"))?.body).toEqual({ text: "the whole report", collected: "2026-03-14", lines: [2] });
+  expect(area.getByLabelText("Text of the report")).toHaveValue("");
+});
+
+test("a report with no day or name asks for both, and changed text has to be read again", async () => {
+  fakeApi({ [READ]: { ...REPORT, patient: null, collected: null } });
+  openApp("#/1/files");
+  const area = await pasteReport();
+  expect(await area.findByText(/does not say whose it is. Check that it belongs to Alex Rivera/)).toBeInTheDocument();
+  expect(area.getByRole("button", { name: "Add 2 results" })).toBeDisabled();
+  fireEvent.change(area.getByLabelText("Day the sample was taken"), { target: { value: "2026-03-14" } });
+  expect(area.getByRole("button", { name: "Add 2 results" })).toBeEnabled();
+  for (const box of area.getAllByRole("checkbox")) await userEvent.click(box);
+  expect(area.getByRole("button", { name: "Add 0 results" })).toBeDisabled();
+  await userEvent.type(area.getByLabelText("Text of the report"), ".");
+  expect(area.queryByRole("checkbox")).toBeNull();
+  expect(area.getByRole("button", { name: "Read the report" })).toBeEnabled();
+});
+
+test("a report that is refused or holds nothing readable says so", async () => {
+  let answer: unknown = refusal(422, "This report is for Sam Field, and this profile is Alex Rivera.");
+  fakeApi({ [READ]: () => answer });
+  openApp("#/1/files");
+  const area = await pasteReport();
+  expect(await area.findByRole("alert")).toHaveTextContent("The report could not be read. This report is for Sam Field");
+  answer = { ...REPORT, rows: [] };
+  await userEvent.click(area.getByRole("button", { name: "Read the report" }));
+  expect(await area.findByText(/No results were found in this text/)).toBeInTheDocument();
+  expect(area.getByText("Glucose 102 95 mg/dL 70-99")).toBeVisible();
+});
+
 test("a hospital file says whose it is, what came in and what was already there", async () => {
   const path = "POST /api/people/1/import/health-record";
   let answer = { counts: { lab_results: 3, allergies: 0 }, skipped: ["2 vaccine(s) the source says were not given."], added: 3, already_there: 4, patient: "Alex Rivera born 1982-04-12" };

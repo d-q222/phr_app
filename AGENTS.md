@@ -45,6 +45,7 @@ Keep responsibilities separated:
 - `models.py`: shared controlled option lists and simple domain constants.
 - `security.py`: profile-password hashing.
 - `imports_exports.py`: CSV and JSON backup import/export orchestration.
+- `lab_report.py`: results from the pasted text of a lab report, read only when every part of a line is understood.
 - `apple_health.py`: readings and hospital records from an Apple Health export, for one open profile.
 - `fhir.py`: local-record/FHIR conversion and validation boundaries.
 - `insights.py`: the rule-based report.
@@ -228,8 +229,8 @@ Primary full check:
 ./scripts/verify.sh
 ```
 
-It runs lint, the suite on SQLite and on PostgreSQL (needs Docker), and the web client side by side, and
-prints one line per check. Failures print the end of their log.
+It runs lint, the suite on SQLite and the web client side by side, and prints one line per check. Failures print the
+end of their log. CI also runs the suite on PostgreSQL.
 
 Tests only (`verify.sh` also runs the ruff and compile gates, so this does not replace it):
 

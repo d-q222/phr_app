@@ -105,17 +105,15 @@ def _of_one_patient(summaries: list[Summary], skipped: Counter[str]) -> list[Sum
     return ours
 
 
-def _check_person(summaries: list[Summary], person: dict) -> str | None:
-    born = max((summary.born for summary in summaries if summary.born), key=len, default=None)
-    name = max((summary.name for summary in summaries if summary.name), key=len, default=None)
+def check_person(name: str | None, born: str | None, person: dict, source: str = "file") -> str | None:
     kept = str(person.get("date_of_birth") or "")[:10]
     if born and kept and not kept.startswith(born):
         raise ValueError(
-            f"This file is for someone born on {born}, which is not {person['name']}'s birth date. Open the right profile, or correct the birth date."
+            f"This {source} is for someone born on {born}, which is not {person['name']}'s birth date. Open the right profile, or correct the birth date."
         )
     if name and not (born and kept) and not _is_one_name(name, person["name"]):
-        missing = "The file has no birth date to compare" if kept else f"Add {person['name']}'s birth date to the profile so that the app can compare it"
-        raise ValueError(f"This file is for {name}, and this profile is {person['name']}. {missing}.")
+        missing = f"The {source} has no birth date to compare" if kept else f"Add {person['name']}'s birth date to the profile so that the app can compare it"
+        raise ValueError(f"This {source} is for {name}, and this profile is {person['name']}. {missing}.")
     return " born ".join(filter(None, (name, born))) or None
 
 
@@ -136,7 +134,9 @@ def import_file(content: bytes, person_id: int, db_path: Path | str | None = Non
     summaries = _of_one_patient(summaries, skipped)
     with db.write_transaction(db_path) as connection:
         db.hold_person(person_id, connection)
-        named = _check_person(summaries, services.get_person(person_id, db_path=db_path) or {})
+        born = max((summary.born for summary in summaries if summary.born), key=len, default=None)
+        name = max((summary.name for summary in summaries if summary.name), key=len, default=None)
+        named = check_person(name, born, services.get_person(person_id, db_path=db_path) or {})
         records = [record for summary in summaries for record in summary.records]
         added, already_there, differing = incoming.save_new(records, person_id, connection, db_path)
     skipped.update(differing)

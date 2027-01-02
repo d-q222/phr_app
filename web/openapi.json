@@ -1658,6 +1658,108 @@
         }
       }
     },
+    "/api/people/{person_id}/read/lab-report": {
+      "post": {
+        "summary": "Read Lab Report",
+        "operationId": "read_lab_report_api_people__person_id__read_lab_report_post",
+        "parameters": [
+          {
+            "name": "person_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "maximum": 2147483647,
+              "minimum": 1,
+              "title": "Person Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LabReportText"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LabReport"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/people/{person_id}/import/lab-report": {
+      "post": {
+        "summary": "Import Lab Report",
+        "operationId": "import_lab_report_api_people__person_id__import_lab_report_post",
+        "parameters": [
+          {
+            "name": "person_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "maximum": 2147483647,
+              "minimum": 1,
+              "title": "Person Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LabReportChoice"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HealthRecordImported"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/people/{person_id}/import/{kind}": {
       "post": {
         "summary": "Import Csv",
@@ -3503,6 +3605,141 @@
         },
         "type": "object",
         "title": "InsightRequest"
+      },
+      "LabReport": {
+        "properties": {
+          "patient": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Patient"
+          },
+          "collected": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Collected"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/LabReportRow"
+            },
+            "type": "array",
+            "title": "Rows"
+          },
+          "unread": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Unread"
+          }
+        },
+        "type": "object",
+        "required": [
+          "patient",
+          "collected",
+          "rows",
+          "unread"
+        ],
+        "title": "LabReport"
+      },
+      "LabReportChoice": {
+        "properties": {
+          "text": {
+            "type": "string",
+            "maxLength": 200000,
+            "title": "Text"
+          },
+          "collected": {
+            "type": "string",
+            "format": "date",
+            "title": "Collected"
+          },
+          "lines": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "uniqueItems": true,
+            "title": "Lines"
+          }
+        },
+        "type": "object",
+        "required": [
+          "text",
+          "collected",
+          "lines"
+        ],
+        "title": "LabReportChoice"
+      },
+      "LabReportRow": {
+        "properties": {
+          "line": {
+            "type": "integer",
+            "title": "Line"
+          },
+          "written": {
+            "type": "string",
+            "title": "Written"
+          },
+          "test_name": {
+            "type": "string",
+            "title": "Test Name"
+          },
+          "result_value": {
+            "type": "string",
+            "title": "Result Value"
+          },
+          "unit": {
+            "type": "string",
+            "title": "Unit"
+          },
+          "flag": {
+            "type": "string",
+            "title": "Flag"
+          },
+          "range": {
+            "type": "string",
+            "title": "Range"
+          }
+        },
+        "type": "object",
+        "required": [
+          "line",
+          "written",
+          "test_name",
+          "result_value",
+          "unit",
+          "flag",
+          "range"
+        ],
+        "title": "LabReportRow"
+      },
+      "LabReportText": {
+        "properties": {
+          "text": {
+            "type": "string",
+            "maxLength": 200000,
+            "title": "Text"
+          }
+        },
+        "type": "object",
+        "required": [
+          "text"
+        ],
+        "title": "LabReportText"
       },
       "LeftQuestions": {
         "properties": {

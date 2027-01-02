@@ -89,8 +89,8 @@ Run every check that CI runs, side by side:
 ./scripts/verify.sh
 ```
 
-Give it test names for a quick run: `./scripts/verify.sh tests/test_access.py`. The PostgreSQL run needs Docker
-and is skipped without it. `./scripts/check_start.sh` starts the app as a person would and checks who can open it.
+Give it test names for a quick run: `./scripts/verify.sh tests/test_access.py`. CI also runs the tests on
+PostgreSQL. `./scripts/check_start.sh` starts the app as a person would and checks who can open it.
 `npm run --prefix web walkthrough` then uses it in Chrome with the fictional family: every page, a new record, a
 backup and restore, a password and a restart. It keeps a picture of each page and never touches your own records.
 Packages are pinned: change them in `pyproject.toml`, then run `./scripts/lock.sh`.
@@ -160,6 +160,18 @@ Steps,7500,steps,2026-04-28,Manual
 
 `metric_type`, numeric `value`, and `timestamp` are required.
 
+
+## Lab reports
+
+Open the report from your lab, select all of its text, copy it, and paste it under **Import and export**, **Read a lab
+report**. The app shows each result beside the line it came from, and saves only the ones you leave ticked.
+
+- It reads reports that print each test on its own line with a unit, a range or a flag, as Quest and Labcorp do.
+- Common tests get one name, such as LDL Cholesterol, so that results from two labs line up. The lab's name is kept in the notes.
+- A line it does not fully understand is listed as not read. It never guesses.
+- It keeps the lab's own flag and range, and adds none of its own.
+- A report with someone else's birth date is refused. If the report does not say whose it is, you are asked to check.
+- It was built from published layouts and made-up reports, not yet from a real one.
 
 ## Hospital and clinic records
 

@@ -78,6 +78,11 @@ zip is written to disk. Limits on its entries and unpacked size are constants in
 an earlier one by source "Apple Health", metric and day (blood pressure: the exact time). Hospital records are matched
 by the columns in `incoming.SAME_RECORD`; one already here is never changed. A record file naming two patients is skipped.
 
+**Lab reports.** `POST /api/people/{person_id}/read/lab-report` takes pasted text and saves nothing. `lab_report.py`
+matches each line as a whole: name, result, flag, an earlier result with its date, unit and range. Anything left over
+means the line is not read. `POST /api/people/{person_id}/import/lab-report` takes the same text, the day and the line
+numbers the person ticked, and reads the text again, so the page cannot change a result on the way.
+
 **Hospital records.** `POST /api/people/{person_id}/import/health-record` takes one file for one open profile.
 `hospital_records.py` finds out what it is, `ccda.py` or `fhir.py` turns it into records, and a birth date that is not the
 profile's refuses the whole file. XML with a document type is refused, and so is nesting past `ccda.DEEPEST`. `incoming.py`

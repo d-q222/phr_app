@@ -1,47 +1,13 @@
 import { useState, type MouseEvent, type ReactNode } from "react";
-import { download, upload, type Person, type Schemas } from "../api/client";
-import { formatDate, keyed } from "../format";
+import { download, upload, type Person } from "../api/client";
 import { Icon } from "../icons";
 import { useApp } from "../people";
 import { Dialog, isLocked, LateFailure, messageOf, Notice, PageTitle, useIsShown } from "../ui";
+import { LabReport } from "./LabReport";
+import { Outcome, type Result } from "./Outcome";
 import "./app-pages.css";
 
 const EVERYONE_LOCKED = "Unlock every locked profile first. This covers everyone's records.";
-
-type Result = Schemas["Imported"] & Partial<Schemas["HealthRecordImported"] & Schemas["AppleHealthImported"]>;
-
-function Outcome({ result }: { result: Result }) {
-  const { patient, already_there: alreadyThere = 0, first_day: first, last_day: last } = result;
-  const counts = result.counts && Object.entries(result.counts);
-  const nothing = counts !== null && counts !== undefined && counts.every(([, count]) => count === 0);
-  return (
-    <Notice tone={nothing && !alreadyThere ? "problem" : "good"}>
-      {patient && <p>{`The file is for ${patient}.`}</p>}
-      <p>{nothing ? (alreadyThere ? "Everything this app can read in the file is already here." : "Nothing was imported.") : counts ? "Import finished." : "Backup restored."}</p>
-      {!nothing && counts && (
-        <ul>
-          {counts.filter(([, count]) => count > 0).map(([name, count]) => (
-            <li key={name}>
-              {name.replaceAll("_", " ")}: {count}
-            </li>
-          ))}
-        </ul>
-      )}
-      {!nothing && first && last && <p>{`Readings from ${formatDate(first)} to ${formatDate(last)}.`}</p>}
-      {!nothing && alreadyThere > 0 && <p>{`Already here, so not added again: ${alreadyThere}`}</p>}
-      {result.skipped.length > 0 && (
-        <>
-          <p>Skipped: {result.skipped.length}</p>
-          <ul>
-            {keyed(result.skipped, String).map(([key, reason]) => (
-              <li key={key}>{reason}</li>
-            ))}
-          </ul>
-        </>
-      )}
-    </Notice>
-  );
-}
 
 type ImporterProps = { title: string; children?: ReactNode; button: string; accept: string; path: string; replaceable?: boolean; blocked?: boolean; personId?: number; sample?: string };
 
@@ -183,6 +149,7 @@ export function Files({ person }: { person: Person }) {
           </Importer>
         </section>
       )}
+      {!demo && <LabReport key={person.id} person={person} />}
       {!demo && (
         <section aria-label="Import a spreadsheet">
           <h2>Import a spreadsheet for {person.name}</h2>
