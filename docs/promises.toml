@@ -218,7 +218,7 @@ replace = 'lowered > SAME else ""'
 [[promise.sabotage]]
 what = "text inside a form is put on the wrong row"
 file = "pdf_text.py"
-find = 'place=_times(form.get("/Matrix", TURNED[0]), pen.place)'
+find = 'place=_times(form.get("/Matrix", START), pen.place)'
 replace = "place=pen.place"
 [[promise.sabotage]]
 what = "a page it could not read is not mentioned"
