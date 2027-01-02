@@ -606,3 +606,10 @@ def test_a_break_deep_in_a_long_statement_runs_the_tests_of_the_whole_statement(
 def test_page_code_is_broken_on_the_line_it_says():
     text = "const a = 1;\nconst b = a\n  === 2;\nconst c = true;"
     assert [(mutant.line, mutant.was.strip()) for mutant in prove.mutants_of("go.tsx", text)] == [(3, "==="), (4, "true")]
+
+
+def test_a_promise_nobody_checked_claims_no_tests(evidence):
+    change(evidence, "prove/prove.json", promises=[])
+    found = proof_page.gather(evidence, ALL_GREEN, "abc")
+    assert {promise["tests"] for promise in found["promises"]} == {0}
+    assert "<summary>0 tests" in proof_page.page(found, "https://example.com/run", evidence)

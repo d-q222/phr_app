@@ -91,6 +91,9 @@ def test_another_persons_record_looks_like_no_record(home, table):
     [
         ("health_entries", {"title": ""}, "title"),
         ("health_entries", {"entry_date": "soon"}, "entry_date"),
+        ("health_entries", {"entry_date": ""}, "entry_date"),
+        ("appointments", {"appointment_date": ""}, "appointment_date"),
+        ("reminders", {"due_date": ""}, "due_date"),
         ("health_entries", {"severity": "11"}, "severity"),
         ("medications", {"name": " "}, "name"),
         ("medications", {"end_date": "2020-01-01"}, "end_date"),
@@ -99,6 +102,7 @@ def test_another_persons_record_looks_like_no_record(home, table):
         ("lab_results", {"lab_date": ""}, "lab_date"),
         ("lab_results", {"numeric_value": "abc"}, "numeric_value"),
         ("lab_results", {"reference_low": "abc"}, "reference_low"),
+        ("lab_results", {"reference_high": "abc"}, "reference_high"),
         ("lab_results", {"flag": "Odd"}, "flag"),
         ("appointments", {"status": "Odd"}, "status"),
         ("reminders", {"reminder_type": ""}, "reminder_type"),
@@ -339,3 +343,29 @@ def test_a_malformed_request_names_the_field_that_is_wrong(home):
     client, *_ = home
     problems = client.post("/api/people", json={"name": ["Ana"]}).json()["detail"]
     assert {problem["field"] for problem in problems} == {"name"}
+
+
+def test_a_record_for_someone_deleted_a_moment_ago_is_refused_and_not_called_locked(home, monkeypatch):
+    client, alice, bob, db_path = home
+    add = services.create_item
+
+    def add_too_late(table, person_id, data, **more):
+        services.delete_person(person_id, db_path=db_path)
+        return add(table, person_id, data, **more)
+
+    before = client.get(url(bob, "allergies")).json()
+    monkeypatch.setattr(services, "create_item", add_too_late)
+    refused = client.post(url(alice, "allergies"), json=VALID["allergies"])
+    assert (refused.status_code, refused.json()) == (422, {"detail": "The database refused this record"})
+    assert client.get(url(bob, "allergies")).json() == before
+    assert len(db.export_all_tables(db_path=db_path)["allergies"]) == len(before)
+
+
+def test_every_form_the_page_asks_for_saves_what_was_typed_in_it(home):
+    client, alice, *_ = home
+    forms = {form["table"]: form for form in client.get("/api/record-types").json()}
+    assert set(forms) == set(TABLES)
+    for table, form in forms.items():
+        typed = {field["name"]: VALID[table].get(field["name"], "") for field in form["fields"]}
+        assert VALID[table].items() <= typed.items()
+        assert client.post(url(alice, table), json=typed).status_code == 201

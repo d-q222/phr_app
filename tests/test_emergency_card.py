@@ -136,3 +136,9 @@ def test_the_card_keeps_what_is_exactly_at_its_edges(family):
     assert sodium.startswith(f"- {ago(edge)}: Sodium 160") and "newest 140" in sodium
     assert [f"Severe {day}" in " ".join(card["Key Health Notes"]) for day in (edge, past)] == [True, False]
     assert card["Paused, or Not Sure If Still Taken"] == ["- Ends 0 (not sure)"]
+
+
+def test_the_card_says_whom_to_call_or_that_nobody_is_named(family):
+    services.update_person(family[1], {"emergency_contact": "Cleo Lee, 555-0100"}, db_path=family[0])
+    assert "**Emergency Contact:** Cleo Lee, 555-0100" in _card(family)["opening"]
+    assert "**Emergency Contact:** Not recorded." in _card(family, person=2)["opening"]

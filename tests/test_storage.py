@@ -403,7 +403,7 @@ def test_a_hosted_copy_uploads_every_module_the_api_imports():
     assert local - {"backend"} and local <= allowed
 
 
-@pytest.mark.parametrize(("start", "end", "shown"), [("2026", None, {2, 3}), (None, "2025-12", {1}), ("2026-04", "2026-05", {2})])
+@pytest.mark.parametrize(("start", "end", "shown"), [("2026", None, {2, 3}), (None, "2025-12", {1}), ("2026-04", "2026-05", {2}), (None, "2026-04", {1, 2})])
 def test_a_partial_date_in_a_filter_still_finds_records(tmp_path, start, end, shown):
     path = tmp_path / "phr.db"
     db.init_db(path)
@@ -583,3 +583,37 @@ def test_an_upgrade_is_undone_when_a_record_points_at_nobody(tmp_path):
                     upgrade._check_nothing_changed(before, new)
             else:
                 upgrade._check_nothing_changed(before, new)
+
+
+def test_a_corrected_person_is_still_found_when_the_backup_numbers_people_differently(tmp_path):
+    path = tmp_path / "phr.db"
+    db.init_db(path)
+    ana, ben, cleo = ({"name": name, "created_at": f"2025-01-0{day}T00:00:00"} for day, name in enumerate(("Ana", "Ben", "Cleo"), start=1))
+    for number, person in enumerate((ana, ben, cleo), start=1):
+        db.import_all_tables({"people": [person | {"id": number}]}, db_path=path)
+    db.import_all_tables({"people": [cleo | {"id": 1}, ben | {"id": 2, "date_of_birth": "1990-05-05"}]}, db_path=path)
+    assert [(row["name"], row["date_of_birth"]) for row in db.list_people(db_path=path)] == [("Ana", None), ("Ben", "1990-05-05"), ("Cleo", None)]
+
+
+def test_a_field_left_blank_in_an_old_file_does_not_block_the_upgrade(tmp_path):
+    blank = {
+        "people": MESSY["people"][1] | {"date_of_birth": "", "notes": ""},
+        "medications": MESSY["medications"][0] | {"person_id": 2, "end_date": " ", "status": "", "dose": None},
+        "lab_results": MESSY["lab_results"][1] | {"flag": "", "reference_low": ""},
+    }
+    path = write_old_file(tmp_path / "phr.db", {table: [row] for table, row in blank.items()})
+    db.init_db(path)
+    for table, before in blank.items():
+        [after] = db.list_records(table, db_path=path)
+        filled = {key: value for key, value in before.items() if str(value or "").strip()}
+        assert {key: value for key, value in after.items() if str(value or "").strip()} == filled
+
+
+def test_a_list_with_blank_and_odd_days_still_opens_in_order(tmp_path):
+    lab = MESSY["lab_results"][1]
+    days = ("", "2025-03-01", "someday", "")
+    rows = [lab | {"id": number, "lab_date": day} for number, day in enumerate(days, start=1)]
+    path = write_old_file(tmp_path / "phr.db", {"people": MESSY["people"], "lab_results": rows})
+    db.init_db(path)
+    shown = [db.list_records("lab_results", 2, order_by="lab_date", descending=newest_first, db_path=path) for newest_first in (True, False)]
+    assert [[row["id"] for row in rows] for rows in shown] == [[3, 2, 4, 1], [1, 4, 2, 3]]

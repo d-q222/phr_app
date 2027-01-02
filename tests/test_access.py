@@ -305,3 +305,23 @@ def test_a_busy_session_ends_exactly_at_its_limit(client, app_and_ids):
     assert not is_locked(client, alice)
     clock.now += 1
     assert is_locked(client, alice)
+
+
+@pytest.mark.parametrize("kept", [None, "", "h", "$$$", "md5$1$AAAA$AAAA", "pbkdf2_sha256$many$AAAA$AAAA", "pbkdf2_sha256$0$AAAA$AAAA", "pbkdf2_sha256$1$A$A"])
+def test_a_password_that_was_kept_badly_opens_nothing(client, app_and_ids, kept):
+    app, alice, *_ = app_and_ids
+    db.update_record("people", alice, {"profile_password_hash": kept}, db_path=app.state.settings.db_path)
+    for password in (PASSWORD, kept or "h"):
+        assert unlock(client, alice, password).status_code == 403
+        assert is_locked(client, alice)
+
+
+def test_unlocking_someone_else_counts_as_using_the_app(client, app_and_ids):
+    _, alice, bob, clock = app_and_ids
+    client.put(f"/api/people/{bob}/password", json={"password": "another"})
+    unlock(client, alice)
+    clock.now += access.IDLE_SECONDS - 1
+    unlock(client, bob, "another")
+    clock.now += access.IDLE_SECONDS - 1
+    assert not is_locked(client, bob)
+    assert not is_locked(client, alice)

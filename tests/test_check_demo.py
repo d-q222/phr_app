@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import json
+import threading
+from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import pytest
 
@@ -10,6 +12,7 @@ PAGE = b'<meta name="version" content="new"><link href="/assets/app.css"><div id
 
 
 PROOF = check_demo.HELD_UP + b'<code data-version="new">'
+FAMILY = json.dumps([{"id": 1, "name": name} for name in check_demo.FAMILY]).encode()
 
 
 def _site(monkeypatch, lost=(), *, streamlit=True, proof=PROOF, shared=b"[]"):
@@ -78,6 +81,11 @@ def test_a_demo_without_proof_of_the_version_it_shows_fails(monkeypatch, proof):
         ("/", (200, b"<p>Something else</p>"), "the page does not open: 200"),
         ("/", (500, PAGE), "the page does not open: 500"),
         ("/api/people", (500, b"[]"), "the fictional family is not shown: 500"),
+        ("/api/people", (500, FAMILY), "the fictional family is not shown: 500"),
+        ("/api/people", (200, b'[{"id": 1, "name": "Someone Real"}]'), "the fictional family is not shown: 200"),
+        ("/api/people", (200, FAMILY), "it let a visitor add a person: 200"),
+        ("/api/people/1/chat", (200, b'{"text": "I cannot tell."}'), "a question is not answered from the records: 200"),
+        ("/api/people/1/chat", (500, b'{"text": "Lisinopril"}'), "a question is not answered from the records: 500"),
     ],
 )
 def test_a_demo_that_answers_wrongly_fails(monkeypatch, path, answer, says):
@@ -102,3 +110,46 @@ def test_a_demo_gets_a_minute_to_come_up_and_then_fails_the_check(monkeypatch, c
     assert set(looks) == {"abc"}
     assert (sum(waited) > 30) == (bad_looks >= 4)
     assert ("it is down" in capsys.readouterr().out) == bool(failed)
+
+
+SAYS = {"/refused": (403, b"no"), "/health": (200, b"ok\n"), "/starting": (200, b"starting")}
+
+
+class _Answers(BaseHTTPRequestHandler):
+    def answer(self):
+        sent = self.rfile.read(int(self.headers["Content-Length"] or 0))
+        status, said = SAYS.get(self.path, (200, self.command.encode() + sent))
+        self.send_response(status)
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Content-Length", str(len(said)))
+        self.end_headers()
+        self.wfile.write(said)
+
+    do_GET = do_POST = answer
+
+    def log_message(self, *_words):
+        pass
+
+
+@pytest.fixture
+def site(monkeypatch):
+    monkeypatch.setenv("NO_PROXY", "*")
+    with HTTPServer(("127.0.0.1", 0), _Answers) as server:
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        address = f"http://127.0.0.1:{server.server_port}"
+        monkeypatch.setattr(check_demo, "DEMO", address)
+        yield address
+        server.shutdown()
+
+
+def test_a_page_a_change_and_a_refusal_are_each_read_as_they_came(site):
+    assert check_demo.call("/page")[:2] == (200, b"GET")
+    assert check_demo.call("/page", {"name": "Someone"})[:2] == (200, b'POST{"name": "Someone"}')
+    assert check_demo.call("/refused")[:2] == (403, b"no")
+    assert all("x-frame-options" in check_demo.call(path)[2] for path in ("/page", "/refused"))
+
+
+@pytest.mark.parametrize(("address", "is_up"), [("{}/health", True), ("{}/starting", False), ("http://127.0.0.1:9/health", False)])
+def test_the_older_demo_is_up_only_when_it_says_so(site, monkeypatch, address, is_up):
+    monkeypatch.setattr(check_demo, "STREAMLIT_HEALTH", address.format(site))
+    assert check_demo.is_streamlit_up() is is_up
