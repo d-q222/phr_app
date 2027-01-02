@@ -1100,6 +1100,10 @@ def _vital(code, **about):
         ("No drug allergies", False),
         ("None", False),
         ("Denies latex allergy", False),
+        ("No known drug, food, or environmental allergies", False),
+        ("No known drug allergies except penicillin", True),
+        ("No known allergies, but penicillin gives a rash", True),
+        ("No active disease, history of melanoma", True),
         ("No light perception", True),
         ("Nonoxynol", True),
         ("Nickel", True),
@@ -1256,3 +1260,84 @@ def test_a_measurement_the_source_says_was_not_taken_is_not_a_reading(take):
     pulse = observation(loinc("8867-4", "Heart rate"), number("70", "/min")).replace("<observation ", '<observation negationInd="true" ')
     answer, kept = take(summary(section("8716-3", "Vital signs", f"<organizer>{pulse}</organizer>")))
     assert (kept("wearable_records"), answer["skipped"]) == ([], ["1 measurement(s) the source did not finish."])
+
+
+@pytest.mark.parametrize(
+    ("kind", "is_kept"),
+    [
+        ({"text": "Normal Range"}, True),
+        ({"coding": [{"display": "Reference range"}]}, True),
+        ({}, True),
+        ({"text": "Therapeutic"}, False),
+        ({"coding": [{"code": "treatment"}]}, False),
+    ],
+)
+def test_a_range_that_calls_itself_normal_is_the_labs_range(take, kind, is_kept):
+    limits = {"type": kind, "low": {"value": 3.5}, "high": {"value": 5.1}}
+    _, kept = take(bundle(fhir_lab(code={"text": "Potassium"}, referenceRange=[limits])))
+    [row] = kept("lab_results")
+    assert (row["reference_low"], row["reference_high"]) == ((3.5, 5.1) if is_kept else (None, None))
+
+
+@pytest.mark.parametrize(
+    ("earlier", "now", "is_new"),
+    [
+        (None, "1 tablet twice a day", False),
+        ("5 mg on Monday", "5 mg on Monday; 2.5 mg other days", False),
+        ("1 tablet", None, False),
+        ("5 mg", "50 mg", True),
+        ("5 mg on Monday", "2.5 mg other days", True),
+    ],
+)
+def test_a_medicine_kept_in_fewer_words_before_is_not_added_twice(home, take, earlier, now, is_new):
+    _, alice, _, db_path = home
+    services.create_item("medications", alice, {"name": "Warfarin", "start_date": "2026-01-05", "dose": earlier, "status": "Active"}, db_path=db_path)
+    dosage = [{"text": now}] if now else []
+    order = {
+        "resourceType": "MedicationRequest",
+        "status": "active",
+        "authoredOn": "2026-01-05",
+        "medicationCodeableConcept": {"text": "Warfarin"},
+        "dosageInstruction": dosage,
+    }
+    answer, kept = take(bundle(order))
+    assert [row["dose"] for row in kept("medications")] == ([earlier, now] if is_new else [earlier])
+    assert answer["already_there"] == (not is_new)
+    assert ("1 of the medications already here with other details. Nothing was changed." in answer["skipped"]) == (not is_new and now is not None)
+
+
+def test_two_doses_of_one_medicine_in_a_file_are_both_kept(take):
+    def order(words):
+        return {
+            "resourceType": "MedicationRequest",
+            "status": "active",
+            "authoredOn": "2026-01-05",
+            "medicationCodeableConcept": {"text": "Warfarin"},
+            "dosageInstruction": words,
+        }
+
+    _, kept = take(bundle(order([]), order([{"text": "5 mg"}]), order([{"text": "5 mg at night"}])))
+    assert [row["dose"] for row in kept("medications")] == [None, "5 mg", "5 mg at night"]
+
+
+def test_the_gravest_flag_is_never_the_normal_one(take):
+    flags = [{"coding": [{"code": "N"}]}, {"coding": [{"code": "H"}]}]
+    _, kept = take(bundle(fhir_lab(code={"text": "Ferritin"}, interpretation=flags)))
+    assert [row["flag"] for row in kept("lab_results")] == ["High"]
+
+
+def test_a_report_that_begins_like_an_earlier_one_keeps_its_new_words(take):
+    def said(conclusion):
+        return bundle(
+            {
+                "resourceType": "DiagnosticReport",
+                "status": "final",
+                "code": {"text": "Chest X-ray"},
+                "effectiveDateTime": "2026-01-05",
+                "conclusion": conclusion,
+            }
+        )
+
+    take(said("No change"))
+    _, kept = take(said("No change on the left. New mass on the right."))
+    assert [row["note"] for row in kept("health_entries")] == ["No change", "No change on the left. New mass on the right."]

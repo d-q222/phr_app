@@ -1290,3 +1290,13 @@ def test_a_second_flag_before_its_value_is_not_read_as_the_first_values():
     ]
     assert _texts(records, *wrong) == [[]] * 3
     assert len(_texts(records, "Ferritin was 9 ng/mL (Low) on 2026-09-01 and 30 ng/mL (Normal) on 2026-06-01.")[0]) == 1
+
+
+@pytest.mark.parametrize("question", ["What is my Augmentin 875/125 for?", "When was Bactrim DS 800/160 started?", "When did my heart medicine stop?"])
+def test_a_pill_strength_or_a_stopped_medicine_is_not_an_emergency(question):
+    assert not ai_notices.needs_emergency_notice(question)
+
+
+@pytest.mark.parametrize("question", ["My blood pressure is 180/120", "It says 295 over 130", "My reading is 310/180", "My heart just stopped"])
+def test_a_very_high_blood_pressure_still_gets_the_emergency_line(question):
+    assert ai_notices.needs_emergency_notice(question)

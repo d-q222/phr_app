@@ -118,13 +118,14 @@ def read(text: str, person: dict) -> dict:
         raise ValueError(hospital_records.SEVERAL)
     for name in names or [None]:
         hospital_records.check_person(name, next(iter(births), None), person, "report")
+    bare = {number: " ".join(BORN.sub("", TAKEN.sub("", line)).split()) for number, line in lines}
     rows = [
         {"line": number, "written": line, **_with_shared_name(row)}
         for number, line in lines
-        if (row := read_line(" ".join(BORN.sub("", TAKEN.sub("", line)).split())))
+        if (len(taken) < 2 or not TAKEN.search(line)) and (row := read_line(bare[number]))
     ]
     known = {row["line"] for row in rows}
-    unread = [line for number, line in lines if number not in known and SAYS_A_RESULT.search(line) and not BORN.search(line) and not TAKEN.search(line)]
+    unread = [line for number, line in lines if number not in known and SAYS_A_RESULT.search(line) and (bare[number] == line or read_line(bare[number]))]
     return {"patient": names[0] if names else None, "collected": taken.pop() if len(taken) == 1 else None, "rows": rows, "unread": unread}
 
 

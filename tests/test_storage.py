@@ -627,3 +627,14 @@ def test_adding_a_file_deletes_nothing_unless_it_is_asked_to(tmp_path):
     imports_exports.import_fhir_bundle(json.dumps(bundle), db_path=path)
     db.import_all_tables({"people": [{"id": 1, "name": "Cleo", "created_at": "2025-01-01T00:00:00"}]}, db_path=path)
     assert [person["name"] for person in db.list_people(db_path=path)] == ["Ana", "Ben", "Cleo"]
+
+
+def test_replacing_everything_with_the_apps_own_export_keeps_readings_with_odd_days(tmp_path):
+    path = tmp_path / "phr.db"
+    db.init_db(path)
+    ana = db.create_record("people", {"name": "Ana"}, db_path=path)
+    for written in ("2026-02-05", "1/5/2026 8:00"):
+        db.create_record("wearable_records", {"person_id": ana, "metric_type": "Steps", "value": 300, "timestamp": written}, db_path=path)
+    answer = imports_exports.import_fhir_bundle(imports_exports.export_fhir_bundle(db_path=path), clear_existing=True, db_path=path)
+    assert answer["skipped"] == []
+    assert {row["timestamp"] for row in db.list_records("wearable_records", db_path=path)} == {"2026-02-05", "1/5/2026 8:00"}

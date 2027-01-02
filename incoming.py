@@ -28,9 +28,14 @@ SAME_RECORD = {
     "wearable_records": ("metric_type", "timestamp", "source"),
     "conditions": ("condition_name", "noted_date"),
 }
+RETOLD = ("medications", "health_entries")
 OPTIONAL_DATES = {"medications": (("start_date", "start"), ("end_date", "end")), "conditions": (("noted_date", "start"),)}
 Record = tuple[str, dict]
 _KIND = {"allergies": "allergy", "medications": "medicine", "conditions": "condition"}
+_AFTER_ALL = re.compile(
+    r"\b(?:except\w*|excluding|other than|besides|apart from|aside from|but|however|history|hx|rash|hives|swelling|anaphyla\w*|reacts?|reactions? to)\b",
+    re.IGNORECASE,
+)
 _NONE_KNOWN = re.compile(
     r"(?:patient )?(?:has |reports )?no (?:known|current|active)\b.*|no (?:\w+ )?(?:allerg(?:y|ies)|problems|medications|medicines|conditions)\b.*"
     r"|(?:nkda|nka|nkfa)\b.*|none(?: known| reported| recorded)?\.?|denies\b.*",
@@ -39,7 +44,8 @@ _NONE_KNOWN = re.compile(
 
 
 def says_none(table: str, data: dict) -> str | None:
-    if table in _KIND and _NONE_KNOWN.fullmatch(str(data.get(SAME_RECORD[table][0]) or "").strip()):
+    written = str(data.get(SAME_RECORD[table][0]) or "").strip()
+    if table in _KIND and _NONE_KNOWN.fullmatch(written) and not _AFTER_ALL.search(written):
         return f"The source says there is no known {_KIND[table]}."
     return None
 
@@ -82,14 +88,30 @@ def _identity(table: str, record: dict) -> tuple:
     return table, *parts
 
 
+def _as_told_before(table: str, data: dict, earlier: list[dict]) -> dict | None:
+    if table not in RETOLD:
+        return None
+    *same, retold = SAME_RECORD[table]
+    told = str(data.get(retold) or "").casefold()
+    for row in earlier:
+        before = str(row.get(retold) or "").casefold()
+        if all(str(row.get(column) or "").casefold() == str(data.get(column) or "").casefold() for column in same) and (
+            not before or not told or told.startswith(f"{before};")
+        ):
+            return row
+    return None
+
+
 def save_new(records: Iterable[Record], person_id: int, connection: Connection, db_path: Path | str) -> tuple[Counter[str], int, Counter[str]]:
     records = list(records)
     tables = {table for table, _ in records}
-    known = {_identity(table, row): row for table in tables for row in services.list_items(table, person_id, db_path=db_path)}
+    earlier = {table: services.list_items(table, person_id, db_path=db_path) for table in tables}
+    known = {_identity(table, row): row for table in tables for row in earlier[table]}
     added: Counter[str] = Counter(dict.fromkeys(tables, 0))
     already_there, differing = 0, Counter()
     for table, data in records:
-        found = known.setdefault(_identity(table, data), data)
+        same = _identity(table, data)
+        found = known.setdefault(same, known.get(same) or _as_told_before(table, data, earlier[table]) or data)
         if found is data:
             services.create_item(table, person_id, data, connection=connection)
             added[table] += 1

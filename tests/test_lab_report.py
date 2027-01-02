@@ -285,3 +285,11 @@ def test_a_result_printed_beside_its_date_keeps_only_its_own_name():
     report = lab_report.read("Collected: 03/14/2026 Glucose 115 H 65-99 mg/dL", {"name": "Alex"})
     assert [(row["test_name"], row["result_value"], row["flag"]) for row in report["rows"]] == [("Glucose", "115", "High")]
     assert report["collected"] == "2026-03-14"
+
+
+def test_results_of_different_days_are_listed_and_never_saved_under_one_day():
+    lines = ["Glucose 95 mg/dL 70-99 Collected 01/02/2025", "Glucose 130 H mg/dL 70-99 Collected 03/02/2025"]
+    report = lab_report.read("\n".join(lines), {"name": "Alex"})
+    assert (report["rows"], report["unread"], report["collected"]) == ([], lines, None)
+    plain = lab_report.read("Collected: 01/02/2025\nCollected: 03/02/2025\nGlucose 95 mg/dL 70-99", {"name": "Alex"})
+    assert ([row["result_value"] for row in plain["rows"]], plain["unread"], plain["collected"]) == (["95"], [], None)

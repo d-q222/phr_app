@@ -26,6 +26,7 @@ from validation import (
 
 SUPPORTED_FHIR_VERSIONS = ["R4", "R5"]
 OWN_BUNDLE = "phr-export"
+USUAL_RANGE = re.compile(r"\b(?:normal|reference|usual|standard)\b", re.IGNORECASE)
 FHIR_MIME_TYPE = "application/fhir+json"
 DOSE_EXTENSION_URL = "urn:phr:fhir:StructureDefinition:medication-dose"
 FREQUENCY_EXTENSION_URL = "urn:phr:fhir:StructureDefinition:medication-frequency"
@@ -116,11 +117,11 @@ _PERSON_LOSS_DESCRIPTIONS = {
 }
 
 
-def tables_this_bundle_restores(resources: Sequence[dict], *, keeps_none: bool = False) -> set[str]:
+def tables_this_bundle_restores(resources: Sequence[dict], *, is_own: bool = False) -> set[str]:
     tables = {"people"} if any(r.get("resourceType") == "Patient" for r in resources) else set()
     for resource in resources:
         if resource.get("resourceType") != "Patient" and not _refused_reason(resource):
-            tables.update(table for table, _ in _checked_records(resource, keeps_none=keeps_none)[0])
+            tables.update(table for table, _ in _checked_records(resource, is_own=is_own)[0])
     return tables
 
 
@@ -172,11 +173,11 @@ def unrestorable_state(
     return losses
 
 
-def refuse_unrestorable_clear(resources: Sequence[dict], db_path: Path | str | None = None, *, keeps_none: bool = False) -> None:
+def refuse_unrestorable_clear(resources: Sequence[dict], db_path: Path | str | None = None, *, is_own: bool = False) -> None:
     blocked = unrestorable_state(
         db_path,
         bundle_people=bundle_person_ids(resources),
-        bundle_tables=tables_this_bundle_restores(resources, keeps_none=keeps_none),
+        bundle_tables=tables_this_bundle_restores(resources, is_own=is_own),
     )
     if not blocked:
         return
@@ -191,9 +192,9 @@ def refuse_unrestorable_clear(resources: Sequence[dict], db_path: Path | str | N
 def import_bundle(payload_text: str, clear_existing: bool = False, db_path: Path | str | None = None) -> dict:
     db_path = db.DB_PATH if db_path is None else db_path
     payload = json.loads(payload_text)
-    resources, keeps_none = resources_in(payload), payload.get("id") == OWN_BUNDLE
+    resources, is_own = resources_in(payload), payload.get("id") == OWN_BUNDLE
     if clear_existing:
-        refuse_unrestorable_clear(resources, db_path, keeps_none=keeps_none)
+        refuse_unrestorable_clear(resources, db_path, is_own=is_own)
     with db.write_transaction(db_path) as connection:
         held = [table for table in db.TABLES if clear_existing and db.list_records(table, db_path=db_path)]
         if clear_existing:
@@ -229,7 +230,7 @@ def import_bundle(payload_text: str, clear_existing: bool = False, db_path: Path
             if person_id is None:
                 skipped.append({"resourceType": resource_type or "Unknown", "id": resource.get("id"), "reason": "No matching Patient resource."})
                 continue
-            records, problem = _checked_records(resource, keeps_none=keeps_none)
+            records, problem = _checked_records(resource, is_own=is_own)
             if problem:
                 skipped.append({"resourceType": resource_type or "Unknown", "id": resource.get("id"), "reason": problem})
             for table, data in records:
@@ -241,17 +242,18 @@ def import_bundle(payload_text: str, clear_existing: bool = False, db_path: Path
         return {"imported": imported, "skipped": skipped}
 
 
-def problems_of(table: str, data: dict) -> str | None:
-    return "; ".join(FHIR_VALIDATORS[table](data | {"flag": None} if table == "lab_results" else data)) or None
+def problems_of(table: str, data: dict, *, is_own: bool = False) -> str | None:
+    unchecked = {"flag": None} if table == "lab_results" else {"timestamp": date.min.isoformat()} if is_own and data.get("timestamp") else {}
+    return "; ".join(FHIR_VALIDATORS[table](data | unchecked)) or None
 
 
-def _checked_records(resource: dict, *, keeps_none: bool = False) -> tuple[list[tuple[str, dict]], str | None]:
+def _checked_records(resource: dict, *, is_own: bool = False) -> tuple[list[tuple[str, dict]], str | None]:
     found = [(table, with_whole_dates(table, data)) for table, data in _local_records_from_resource(resource)]
     if not found:
         return [], "Unsupported FHIR resource."
-    if not keeps_none and (none := says_none(*found[0])):
+    if not is_own and (none := says_none(*found[0])):
         return [], none
-    problems = [problems_of(table, data) for table, data in found]
+    problems = [problems_of(table, data, is_own=is_own) for table, data in found]
     good = [record for record, problem in zip(found, problems, strict=True) if problem is None]
     return good, next(filter(None, [*problems, _left_out(resource)]), None)
 
@@ -1107,8 +1109,12 @@ def _flag_from_fhir(concept: dict) -> str | None:
     return lab_flag(codes, text)
 
 
+def _is_usual(kind: dict) -> bool:
+    return any(coding.get("code") == "normal" for coding in kind.get("coding") or []) or bool(USUAL_RANGE.search(_text_from_codeable(kind) or ""))
+
+
 def _reference_from(ranges: list[dict]) -> tuple[float | None, float | None, str | None]:
-    usual = [item for item in ranges if not item.get("type") or any(coding.get("code") == "normal" for coding in item["type"].get("coding") or [])]
+    usual = [item for item in ranges if not item.get("type") or _is_usual(item["type"])]
     if len(usual) == 1:
         low, high = ((usual[0].get(side) or {}).get("value") for side in ("low", "high"))
         if low is not None or high is not None:

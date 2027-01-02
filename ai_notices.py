@@ -29,12 +29,12 @@ _EMERGENCIES = (
     r"\b(?:having|had|have|has|is it|this) (?:\w+ ){0,2}stroke\b|\bis my stroke",
     r"\b(?:cant|cannot|can not|unable to) (?:\w+ )?(?:see|speak|talk|move|feel|swallow|breathe|stand)\b",
     r"\bbleed|\b(?:cough\w*|vomit\w*|throw\w* up|pooping|peeing) (?:\w+ ){0,2}blood\b",
-    r"\bheart (?:\w+ ){0,2}stop|\bblood in (?:\w+ ){0,2}(?:vomit|puke|stools?|poop)\b",
+    r"\bheart (?:(?!med|pill|drug|tablet|rate|test|monitor)\w+ ){0,2}stop|\bblood in (?:\w+ ){0,2}(?:vomit|puke|stools?|poop)\b",
     r"\bworst (?:\w+ )?(?:headache|pain)|\bsudden\w* (?:\w+ ){0,3}(?:weak|numb|confus|blind|vision|headache|dizz)",
     r"\b(?:lost|losing|loss of) (?:\w+ ){0,2}(?:vision|sight|consciousness)|\b(?:vision|sight) (?:\w+ ){0,2}(?:gone|dark|black|blurry)",
     r"\bsevere\w* (?:\w+ ){0,2}(?:pain|headache)|\b(?:having|has|is having) (?:\w+ ){0,3}allergic reaction",
     r"\b(?:newborn|baby|infant) (?:\w+ ){0,3}(?:fever|limp|blue|not|isnt|wont)|stiff neck|head injury|\bhit (?:my|his|her|their) head",
-    r"\b(?:1[89]|[2-9]\d)\d ?(?:/|over) ?\d{2,3}\b|\b(?:an|this|medical) emergency|\burgent\b|\b911\b|electrocut|drown",
+    r"\b(?:(?:1[89]|2\d)\d ?(?:/|over) ?\d{2,3}|3\d\d ?(?:/|over) ?1\d\d)\b|\b(?:an|this|medical) emergency|\burgent\b|\b911\b|electrocut|drown",
 )
 _JUDGEMENTS = (
     rf"\bshould {_TOLD_OF}\b(?! (?:ask|bring|mention))",
