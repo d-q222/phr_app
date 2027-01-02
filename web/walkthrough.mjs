@@ -404,11 +404,11 @@ const steps = {
     const hard = {
       medications: { name: LONG_WORD, dose: LONG_WORD, status: "Active", reason: LONG_WORD, notes: LONG_ADDRESS },
       allergies: { allergen: LONG_WORD, reaction: LONG_WORD, severity: LONG_WORD, notes: LONG_ADDRESS },
-      conditions: { condition_name: LONG_WORD, source: LONG_WORD, notes: LONG_ADDRESS },
+      conditions: { condition_name: LONG_WORD, notes: LONG_ADDRESS },
       lab_results: { test_name: LONG_WORD, result_value: LONG_WORD, unit: LONG_WORD, flag: "High", lab_date: today, notes: LONG_ADDRESS },
       health_entries: { title: LONG_WORD, entry_date: today, severity: 8, note: LONG_ADDRESS },
       appointments: { title: LONG_WORD, provider: LONG_WORD, location: LONG_WORD, appointment_date: dayFromNow(1), status: "Scheduled", notes: LONG_ADDRESS },
-      reminders: { title: LONG_WORD, due_date: today, notes: LONG_ADDRESS },
+      reminders: { title: LONG_WORD, due_date: today, reminder_type: LONG_WORD, notes: LONG_ADDRESS },
     };
     for (const [table, record] of Object.entries(hard)) {
       const status = await page.evaluate(async ([where, body]) => (await fetch(where, { method: "POST", headers: { "Content-Type": "application/json" }, body })).status, [`/api/people/${alex.id}/records/${table}`, JSON.stringify(record)]);
