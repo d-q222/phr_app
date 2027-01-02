@@ -216,10 +216,10 @@ def _lab_measure(rows: list[tuple[date, dict]]) -> dict:
 
 def _usual(points: Rows) -> tuple[Rows, tuple[float, float, float] | None]:
     days = [services.day_of(point["date"]) or date.min for point in points]
-    week = [point for point, day in zip(points, days, strict=True) if (days[-1] - day).days < 7]
-    recent = week if len(week) >= 3 else [point for point, day in zip(points[-3:], days[-3:], strict=True) if (days[-1] - day).days < 30]
-    start = days[-len(recent)]
-    earlier = [point["value"] for point, day in zip(points[: -len(recent)], days, strict=False) if (start - day).days <= 90]
+    ages = [(days[-1] - day).days for day in days]
+    newest = max(sum(age < 7 for age in ages), sum(age < 30 for age in ages[-3:]))
+    recent, start = points[-newest:], days[-newest]
+    earlier = [point["value"] for point, day in zip(points[:-newest], days, strict=False) if (start - day).days <= 90]
     if len(earlier) < 6:
         return recent, None
     cuts = quantiles(earlier, n=20, method="inclusive")

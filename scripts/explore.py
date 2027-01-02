@@ -31,7 +31,6 @@ NO_MODEL = "http://127.0.0.1:9"
 LONG_WORD = "Pneumonoultramicroscopicsilicovolcanoconiosis"
 LONG_ADDRESS = f"https://phr-app.local/{LONG_WORD}/{LONG_WORD}"
 ODD = f"{LONG_ADDRESS} **bold** <b>tag</b> | a | b | \u202e\u6f22\u5b57 \U0001fa7a"
-WIDTH, HEIGHT = 390, 844
 START_SECONDS = 20
 PLANTED_TIME = "20s"
 PLANTED = "planted on purpose"
@@ -147,7 +146,7 @@ def read_trace(lines: Iterable[str]) -> tuple[dict[str, str], int, set[str]]:
         state = json.loads(line)
         if stopped := state.get("error"):
             if stopped["kind"] != "time_limit":
-                found[FINISHES] = json.dumps(stopped)[:600]
+                found[FINISHES] = json.dumps(stopped)
             continue
         about = state["metadata"]
         where = about["state"]["url"].partition("#")[2] or "/"
@@ -171,11 +170,11 @@ def explore(out: Path, limit: str, *, has_faults: bool) -> tuple[dict[str, str],
         add_hard_records(path)
         pages = _pages_with_faults(folder) if has_faults else PAGES
         with running_app(path, pages, has_faults=has_faults) as (address, failures):
-            size = ["--width", str(WIDTH), "--height", str(HEIGHT)]
+            size = ["--width", "390", "--height", "844"]
             ran = _bombadil("browser", "test", "--headless", "--no-sandbox", "--time-limit", limit, *size, "--output-path", str(trace), address, "explore.ts")
     (out / "log.txt").write_text("\n".join([ran.stdout, *failures]), encoding="utf-8")
     if not trace.is_file():
-        raise SystemExit(f"The clicking did not start:\n{ran.stdout[-2000:]}")
+        raise SystemExit(f"The clicking did not start:\n{ran.stdout}")
     told = _bombadil("trace", str(trace), "--json").stdout
     found, steps, places = read_trace(told.splitlines())
     if failures:

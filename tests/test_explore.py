@@ -129,3 +129,19 @@ def test_what_was_clicked_is_named_by_its_words_then_its_tag():
     assert explore._said({"Click": {"fingerprint": {"tag": "BUTTON"}}}) == "Click BUTTON"
     assert explore._said({"Wait": None}) == "Wait null"
     assert len(explore._said(_clicked("x" * 200))) == 90
+
+
+def test_an_app_that_does_not_start_in_time_stops_the_run(monkeypatch, tmp_path):
+    monkeypatch.setattr(explore, "START_SECONDS", -1)
+    with pytest.raises(SystemExit, match="did not start"), explore.running_app(tmp_path / "phr.db", tmp_path, has_faults=False):
+        pass
+
+
+def test_the_clicker_is_called_in_the_web_folder_and_heard(monkeypatch, tmp_path):
+    stand_in = tmp_path / "npx"
+    stand_in.write_text('#!/bin/sh\necho "$PWD $*"\necho trouble >&2\nexit 3\n')
+    stand_in.chmod(0o755)
+    monkeypatch.setenv("PATH", str(tmp_path), prepend=":")
+    ran = explore._bombadil("trace", "here")
+    assert ran.stdout.splitlines() == [f"{explore.ROOT / 'web'} --no-install bombadil trace here", "trouble"]
+    assert ran.returncode == 3
