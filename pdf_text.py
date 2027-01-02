@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 import re
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field, replace
@@ -9,7 +10,6 @@ from typing import Any
 
 MOST_PAGES = 50
 MOST_BYTES = 5_000_000
-DEEPEST_FORM = 6
 HIDDEN = {3, 7}
 UNKNOWN = "\ufffd"
 SAME = 0.1
@@ -20,7 +20,6 @@ PROTECTED = "This PDF is protected. Open it, print it to a new PDF, and choose t
 ONLY_PICTURES = "This PDF holds pictures of the pages and no text, so the app cannot read it."
 TOO_LONG = "This PDF is too long for a lab report."
 SETTINGS = {b"Tc": "between", b"Tw": "word", b"Tz": "stretch", b"TL": "leading", b"Ts": "rise", b"Tr": "mode"}
-TURNED = {0: (1, 0, 0, 1, 0, 0), 90: (0, -1, 1, 0, 0, 0), 180: (-1, 0, 0, -1, 0, 0), 270: (0, 1, -1, 0, 0, 0)}
 Matrix = tuple[float, ...]
 
 
@@ -28,11 +27,19 @@ class Unreadable(ValueError):
     pass
 
 
+def _turned(degrees: int) -> Matrix:
+    across, up = math.cos(math.radians(degrees)), math.sin(math.radians(degrees))
+    return across, -up, up, across, 0, 0
+
+
+START = _turned(0)
+
+
 @dataclass(frozen=True)
 class Pen:
     place: Matrix
-    line: Matrix = TURNED[0]
-    at: Matrix = TURNED[0]
+    line: Matrix = START
+    at: Matrix = START
     font: Any = None
     size: float = 0
     between: float = 0
@@ -89,13 +96,18 @@ def _times(first: Iterable[float], second: Matrix) -> Matrix:
     return a * g + b * i, a * h + b * j, c * g + d * i, c * h + d * j, e * g + f * i + k, e * h + f * j + m
 
 
+def _slid(matrix: Matrix, x: float, y: float) -> Matrix:
+    a, b, c, d, e, f = matrix
+    return a, b, c, d, e + x * a + y * c, f + x * b + y * d
+
+
 def _moved(pen: Pen, x: float, y: float) -> Pen:
-    line = _times((1, 0, 0, 1, x, y), pen.line)
+    line = _slid(pen.line, x, y)
     return replace(pen, line=line, at=line)
 
 
 def _along(pen: Pen, distance: float) -> Pen:
-    return replace(pen, at=_times((1, 0, 0, 1, distance, 0), pen.at))
+    return replace(pen, at=_slid(pen.at, distance, 0))
 
 
 def _letters(font: Any, codes: str) -> str:
@@ -108,20 +120,17 @@ def _letters(font: Any, codes: str) -> str:
 
 
 def _show(page: Page, pen: Pen, written: bytes) -> Pen:
-    if not pen.font.interpretable:
-        page.is_missing_some = True
-        return pen
     codes = pen.font.decode(written)
     text = _letters(pen.font, codes)
     stretch = pen.stretch / 100
     advance = pen.font.get_advance(codes, font_size=pen.size, character_spacing=pen.between, word_spacing=pen.word, horizontal_scaling=stretch) / 1000
-    across, slope, _, height, left, base = _times((1, 0, 0, pen.size, 0, pen.rise), _times(pen.at, pen.place))
+    across, slope, _, up, left, base = _times(_slid(pen.at, 0, pen.rise), pen.place)
     if text.strip():
         page.is_missing_some = page.is_missing_some or UNKNOWN in text
-        if pen.mode in HIDDEN or across <= 0 or height <= 0 or abs(slope) > SAME * across:
+        if pen.mode in HIDDEN or across <= 0 or up * pen.size <= 0 or abs(slope) > SAME * across:
             page.is_missing_some = True
         else:
-            page.pieces.append(Piece(left, left + advance * across, base, height, text))
+            page.pieces.append(Piece(left, left + advance * across, base, up * pen.size, text))
     return _along(pen, advance)
 
 
@@ -134,7 +143,7 @@ def _show_all(page: Page, pen: Pen, parts: Iterable[Any]) -> Pen:
 def _write(page: Page, pen: Pen, step: bytes, given: list[Any], resources: dict) -> Pen:
     match step:
         case b"BT":
-            return replace(pen, line=TURNED[0], at=TURNED[0])
+            return replace(pen, line=START, at=START)
         case b"Tf":
             return replace(pen, font=page.file.font(resources["/Font"][given[0]]), size=float(given[1]))
         case b"Tm":
@@ -147,11 +156,11 @@ def _write(page: Page, pen: Pen, step: bytes, given: list[Any], resources: dict)
             return _show_all(page, pen, given if step == b"Tj" else given[0])
         case b"'" | b'"':
             word, between = given[:2] if step == b'"' else (pen.word, pen.between)
-            return _show_all(page, _moved(replace(pen, word=float(word), between=float(between)), 0, -pen.leading), given[-1:])
+            return _show_all(page, _moved(replace(pen, word=float(word), between=float(between)), 0, -pen.leading), [given[-1]])
     return replace(pen, **{SETTINGS[step]: float(given[0])}) if step in SETTINGS else pen
 
 
-def _draw(page: Page, stream: Any, resources: dict, pen: Pen, depth: int = 0) -> None:
+def _draw(page: Page, stream: Any, resources: dict, pen: Pen) -> None:
     kept: list[Pen] = []
     for given, step in page.file.steps(stream):
         if step == b"q":
@@ -163,10 +172,8 @@ def _draw(page: Page, stream: Any, resources: dict, pen: Pen, depth: int = 0) ->
         elif step == b"Do":
             form = resources["/XObject"][given[0]]
             if form["/Subtype"] == "/Form":
-                if depth == DEEPEST_FORM:
-                    raise Unreadable(NOT_A_PDF)
-                inside = replace(pen, place=_times(form.get("/Matrix", TURNED[0]), pen.place))
-                _draw(page, form, form.get("/Resources", resources), inside, depth + 1)
+                inside = replace(pen, place=_times(form.get("/Matrix", START), pen.place))
+                _draw(page, form, form.get("/Resources", resources), inside)
         else:
             pen = _write(page, pen, step, given, resources)
 
@@ -174,8 +181,8 @@ def _draw(page: Page, stream: Any, resources: dict, pen: Pen, depth: int = 0) ->
 def _rows(pieces: list[Piece]) -> Iterator[list[Piece]]:
     row: list[Piece] = []
     for piece in sorted(pieces, key=lambda piece: -piece.base):
-        largest = max(row, key=lambda other: other.height, default=piece)
-        if abs(largest.base - piece.base) > SAME_ROW * max(largest.height, piece.height):
+        main = max(row, key=lambda other: (other.height, len(other.text)), default=piece)
+        if abs(main.base - piece.base) > SAME_ROW * max(main.height, piece.height):
             yield row
             row = []
         row.append(piece)
@@ -203,7 +210,7 @@ def _written(row: list[Piece]) -> str:
 def _read_page(page: Any, file: File) -> tuple[str, bool]:
     drawn = Page(file)
     if "/Contents" in page:
-        _draw(drawn, page["/Contents"].get_object(), page.get("/Resources", {}), Pen(place=TURNED[page.rotation % 360]))
+        _draw(drawn, page["/Contents"].get_object(), page.get("/Resources", {}), Pen(place=_turned(page.rotation)))
     has_form_fields = any(note.get_object().get("/Subtype") in {"/Widget", "/FreeText"} for note in page.get("/Annots") or ())
     return "\n".join(map(_written, _rows(drawn.pieces))), drawn.is_missing_some or has_form_fields or not drawn.pieces
 

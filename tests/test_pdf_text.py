@@ -69,6 +69,14 @@ SODIUM = _at(50, 700, "Sodium") + _at(200, 700, "140") + _at(260, 700, "mmol/L")
         'BT /F 10 Tf 12 TL 50 712 Td 1 0.5 (Sodium 140 mmol/L 135-145) " ET',
         "BT /F 10 Tf 50 712 Td 0 -12 TD (Sodium 140 ) Tj 80 Tz (mmol/L 135-145) Tj ET",
         "BT /F 10 Tf 50 700 Td (Sodium) Tj 2 Tc 5 Tw ( 140 mmol/L 135-145) Tj ET",
+        "BT /F 4 Tf 50 700 Td (Sodium 14) Tj 0 Ts (0 mmol/L 135-145) Tj ET",
+        "BT /F 4 Tf 50 700 Td (Sodium 14) Tj 19.12 0 Td (0 mmol/L 135-145) Tj ET",
+        "BT /F 4 Tf 50 700 Td (Sodium 14) Tj 19.12 0 Td T* (0 mmol/L 135-145) Tj ET",
+        "BT /F 4 Tf 50 700 Td (Sodium 14) Tj 19.12 0 Td (0 mmol/L 135-145) ' ET",
+        "BT /F 4 Tf 50 700 Td (Sodium 1) Tj (4) Tj (0 mmol/L) Tj 50 0 Td (135-145) Tj ET",
+        "BT /F 10 Tf 50 724 Td 50 -12 TD T* (140 mmol/L 135-145) Tj ET " + _at(50, 700, "Sodium"),
+        "q 0 1 -1 0 600 20 cm BT /F 10 Tf 0 -1 1 0 400 300 Tm (Sodium ) Tj (140 mmol/L) Tj 120 0 Td (135-145) Tj ET Q",
+        _at(50, 700, "Sodium") + _at(200, 695, "140 mmol/L 135-145"),
         "q 0.75 0 0 -0.75 0 792 cm BT /F 10 Tf 1 0 0 -1 50 100 Tm (Sodium 140 mmol/L) Tj ET Q Q " + _at(200, 717, "135-145"),
     ],
 )
@@ -111,8 +119,13 @@ def test_text_inside_a_form_lands_on_the_row_where_it_is_drawn():
 @pytest.mark.parametrize("turn", ["/Rotate 90", "/Rotate 180", "/Rotate 270"])
 def test_a_page_turned_on_its_side_is_read_the_way_it_is_shown(turn):
     along = {"/Rotate 90": "0 1 -1 0 300", "/Rotate 180": "-1 0 0 -1 500", "/Rotate 270": "0 -1 1 0 300"}[turn]
-    drawn = f"BT /F 10 Tf {along} 500 Tm (Sodium ) Tj (140 mmol/L) Tj ET"
+    drawn = f"BT /F 10 Tf {along} 500 Tm [(Sodi) -100 (um) -200 (14) 50 (0)] TJ ( mmol/L) Tj ET"
     assert pdf_text.read(_pdf(drawn, page_entries=turn)) == {"text": "Sodium 140 mmol/L", "pages_not_read": []}
+
+
+def test_raised_and_lowered_marks_are_told_apart_on_a_turned_page():
+    drawn = "BT /F 10 Tf 0 1 -1 0 300 50 Tm (Vitamin B) Tj -3 Ts (12) Tj 0 Ts ( 450 pg/mL) Tj 3 Ts (1) Tj ET"
+    assert pdf_text.read(_pdf(drawn, page_entries="/Rotate 90"))["text"] == "Vitamin B12 450 pg/mL^1"
 
 
 @pytest.mark.parametrize(
@@ -122,6 +135,12 @@ def test_a_page_turned_on_its_side_is_read_the_way_it_is_shown(turn):
         (_at(50, 600, "Glucose 95 mg/dL", before="7 Tr"), ""),
         ("BT /F 10 Tf 0 1 -1 0 300 100 Tm (Glucose 95 mg/dL) Tj ET", ""),
         ("BT /F 10 Tf -1 0 0 1 300 100 Tm (Glucose 95 mg/dL) Tj ET", ""),
+        ("BT /F 10 Tf 1 0 0 -1 300 100 Tm (Glucose 95 mg/dL) Tj ET", ""),
+        ("BT /F 10 Tf 0 0 0 1 300 100 Tm (Glucose 95 mg/dL) Tj ET", ""),
+        ("BT /F 10 Tf 1 0.2 -0.2 1 300 100 Tm (Glucose 95 mg/dL) Tj ET", ""),
+        (_at(50, 600, "Glucose 95 mg/dL", 0), ""),
+        (_at(50, 600, "Comment") + _at(50, 500, "Glucose 95 mg/dL", before="3 Tr"), ""),
+        (_at(50, 600, "Comment") + _at(50, 500, "\\001 95 mg/dL"), ""),
         (_at(50, 600, "\\001\\002 95 mg/dL"), ""),
         ("", ""),
         (_at(50, 600, "Comment"), "/Annots [<< /Type /Annot /Subtype /Widget /Rect [0 0 9 9] >>]"),
@@ -138,6 +157,7 @@ def test_a_page_with_anything_left_out_is_named(second, entries):
     [
         "/Type /Font /Subtype /Type0 /BaseFont /Made /Encoding /Identity-H /DescendantFonts [<< /Type /Font /Subtype /CIDFontType2 /BaseFont /Made /DW 500 >>]",
         "/Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding << /Type /Encoding /Differences [71 /g12 /g95] >>",
+        "/Type /Font /Subtype /Type3 /FontMatrix [0.001 0 0 0.001 0 0] /FontBBox [0 0 9 9] /CharProcs << /g12 5 0 R >> /Encoding << /Type /Encoding /Differences [71 /g12] >>",
     ],
 )
 def test_letters_the_pdf_does_not_name_are_never_guessed(font):
@@ -171,7 +191,7 @@ def test_a_pdf_that_only_limits_printing_opens_and_one_with_a_password_does_not(
         (_pdf("/X Do", form="/X Do"), pdf_text.NOT_A_PDF),
         (_pdf(""), pdf_text.ONLY_PICTURES),
         (_pdf(_at(50, 700, "Sodium 140 mmol/L", before="3 Tr")), pdf_text.ONLY_PICTURES),
-        (_pdf(*[SODIUM] * (pdf_text.MOST_PAGES + 1)), pdf_text.TOO_LONG),
+        (_pdf(*[SODIUM] * 51), pdf_text.TOO_LONG),
         (_pdf(SODIUM + "\n" * pdf_text.MOST_BYTES, packed=True), pdf_text.TOO_LONG),
         (_pdf(*[SODIUM + "\n" * (pdf_text.MOST_BYTES // 3)] * 4, packed=True), pdf_text.TOO_LONG),
     ],
@@ -183,8 +203,20 @@ def test_a_file_it_cannot_read_is_refused_in_plain_words(content, says):
 
 
 def test_the_most_pages_it_takes_are_all_read():
-    opened = pdf_text.read(_pdf(*[SODIUM] * pdf_text.MOST_PAGES, packed=True))
-    assert opened["text"].count("Sodium") == pdf_text.MOST_PAGES
+    assert pdf_text.read(_pdf(*[SODIUM] * 50, packed=True))["text"].count("Sodium") == 50
+
+
+def test_the_limit_on_size_counts_everything_drawn():
+    drawn = _at(50, 700, "Iron 60 ug/dL")
+    largest = drawn.ljust(pdf_text.MOST_BYTES)
+    assert _rows(_pdf(largest, packed=True)) == [("Iron", "60")]
+    with pytest.raises(pdf_text.Unreadable, match="too long"):
+        pdf_text.read(_pdf(largest + " ", packed=True))
+
+
+def test_two_rows_stay_apart_when_more_than_half_a_letter_apart():
+    drawn = _at(50, 700, "Sodium") + _at(200, 694, "140 mmol/L")
+    assert pdf_text.read(_pdf(drawn))["text"] == "Sodium\n140 mmol/L"
 
 
 @given(st.integers(0, 2**32))
