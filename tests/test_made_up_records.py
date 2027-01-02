@@ -84,6 +84,10 @@ def _add(client: TestClient, person: int, kind, record: dict) -> dict | None:
     return answer.json() if answer.status_code == 201 else None
 
 
+def _everything(client: TestClient) -> dict:
+    return {where: client.get(f"/api/people{where}").json() for where in ["", *(f"/1/records/{kind.table}" for kind in RECORD_TYPES)]}
+
+
 @given(records, records)
 def test_no_made_up_record_breaks_a_page_or_shows_up_for_someone_else(hers, his):
     with two_people() as (client, _):
@@ -113,11 +117,12 @@ def test_any_backup_the_app_writes_restores_the_same_records(made_up):
     with two_people() as (client, path):
         for kind, record in made_up:
             _add(client, 1, kind, record)
-        before = db.export_all_tables(db_path=path)
+        before = _everything(client)
         other = path.with_name("other.db")
         db.init_db(other)
         imports_exports.import_json_backup(imports_exports.export_json_backup(db_path=path), clear_existing=True, db_path=other)
-        assert db.export_all_tables(db_path=other) == before
+        with TestClient(create_app(Settings(demo=False, db_path=other)), base_url=LOCAL) as restored:
+            assert _everything(restored) == before
 
 
 resource = st.fixed_dictionaries(

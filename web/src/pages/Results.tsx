@@ -131,7 +131,7 @@ function TestDetail({ person, test, data, editor }: { person: Person; test: Test
   const chosenDay = new Date(time).toISOString().slice(0, 10);
   const isBetween = reading && dayOf(reading.date) !== chosenDay;
   const topic = data.measures.find((measure) => measure.name.toLowerCase() === test.name.toLowerCase());
-  const rows = test.rows.map((row) => ({ ...row, text: resultOf({ ...row, numeric_value: row.numeric_value ?? row.value ?? null }), range: rangeOf(row) }));
+  const rows = test.rows.map((row) => ({ ...row, text: resultOf({ numeric_value: row.value, ...row }), range: rangeOf(row) }));
   return (
     <article className="test">
       <header>

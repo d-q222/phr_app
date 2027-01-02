@@ -405,8 +405,8 @@ replace = "        pass"
 [[promise.sabotage]]
 what = "a page counts back from a date as old as dates go"
 file = "concerns.py"
-find = "if (start - day).days <= 90]"
-replace = "if day >= date.fromordinal(start.toordinal() - 90)]"
+find = "    start = days[-len(recent)]"
+replace = "    start = date.fromordinal(days[-len(recent)].toordinal() - 90)"
 
 [[promise]]
 id = "result-as-written"

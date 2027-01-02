@@ -1,9 +1,10 @@
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, timedelta
 
 import pytest
 
+import concerns
 import services
 from body_map_config import BODY_PARTS, BODY_SYSTEMS, DEFAULT_RECORD_MAPPINGS, get_default_record_mapping
 from health_library import MEDLINE, PARTS, SYSTEMS, TOPICS, topic_for
@@ -224,6 +225,42 @@ def test_readings_from_years_ago_are_not_this_persons_usual(home):
         reading(client, alice, "Resting Heart Rate", 62 if offset < -1492 else 95, offset)
     reading(client, alice, "Resting Heart Rate", 80, -1)
     assert found(client, alice) == []
+
+
+@pytest.mark.parametrize(
+    ("gaps", "newest", "compared_with"),
+    [
+        ([6, 3, 0], 3, 6),
+        ([7, 3, 0], 3, 6),
+        ([6, 3, 2, 0], 4, 6),
+        ([7, 3, 2, 0], 3, 7),
+        ([29, 0], 2, 6),
+        ([30, 0], 1, 7),
+    ],
+)
+def test_the_newest_readings_are_a_week_or_the_last_three_within_a_month(gaps, newest, compared_with):
+    last = date(2026, 12, 31)
+    days = [*(last - timedelta(40 + extra) for extra in range(6, 0, -1)), *(last - timedelta(gap) for gap in gaps)]
+    points = [{"date": moment.isoformat(), "value": float(place)} for place, moment in enumerate(days)]
+    recent, usual = concerns._usual(points)
+    assert len(recent) == newest
+    assert usual is not None and usual[1] == (compared_with - 1) / 2
+
+
+@pytest.mark.parametrize(("oldest", "has_usual"), [(90, True), (91, False)])
+def test_what_is_usual_looks_back_ninety_days(oldest, has_usual):
+    last = date(2026, 12, 31)
+    points = [{"date": (last - timedelta(gap)).isoformat(), "value": 1.0} for gap in (oldest, 80, 70, 60, 50, 40, 0)]
+    assert (concerns._usual(points)[1] is not None) is has_usual
+
+
+@pytest.mark.parametrize(("first", "raised"), [(-367, True), (-368, False)])
+def test_weight_is_compared_with_the_year_before_the_last_reading(home, born, first, raised):
+    client, alice, *_ = home
+    born(alice, ADULT)
+    reading(client, alice, "Weight", 200, first, "lb")
+    reading(client, alice, "Weight", 180, -2, "lb")
+    assert bool(found(client, alice)) is raised
 
 
 def test_old_pressure_readings_do_not_count_as_recent(home, born):

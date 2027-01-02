@@ -102,6 +102,21 @@ test("only what is in the folder will be printed, with the lab's flag", async ()
   expect(await paper.findByText("Does my LDL need checking again?")).toBeInTheDocument();
 });
 
+test("each row shows the result as written, or the reading, with its unit on the same line", async () => {
+  fakeApi({
+    [HOME]: EMPTY,
+    ...records({
+      lab_results: [{ ...lab(1, "2026-01-01", 146), result_value: "", unit: "mg/dL" }],
+      wearable_records: [{ id: 1, metric_type: "Steps", value: 9100, unit: "steps", timestamp: "2026-01-01" }],
+    }),
+  });
+  const labs = openApp("#/1/results/LDL");
+  expect((await screen.findAllByRole("cell")).map((cell) => cell.textContent)).toContain("146\u00A0mg/dL");
+  labs.unmount();
+  openApp("#/1/results/Steps");
+  expect((await screen.findAllByRole("cell")).map((cell) => cell.textContent)).toContain("9100\u00A0steps");
+});
+
 test("the slider moves through time and says what was known then", async () => {
   const labs = [lab(1, "2026-01-01", 146), lab(2, "2026-03-01", 132), lab(3, "2026-05-01", 118), lab(4, "2026-07-01", 106)];
   fakeApi({
