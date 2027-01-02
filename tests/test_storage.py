@@ -537,3 +537,55 @@ def test_a_backup_person_without_a_stamp_never_replaces_a_different_person(tmp_p
     assert [(row["name"], row["date_of_birth"]) for row in db.list_people(path)] == [("Ana", "1990-05-06")]
     db.import_all_tables({"people": [{"id": ana, "name": "Ben", "date_of_birth": "1990-05-06"}]}, db_path=path)
     assert [row["name"] for row in db.list_people(path)] == ["Ana", "Ben"]
+
+
+@pytest.mark.sqlite_only
+def test_a_change_holds_the_file_from_its_first_step(tmp_path):
+    path = tmp_path / "phr.db"
+    db.init_db(path)
+    with closing(sqlite3.connect(path, timeout=0)) as other:
+        with db.write_transaction(path), pytest.raises(sqlite3.OperationalError, match="locked"):
+            other.execute("BEGIN IMMEDIATE")
+        other.execute("BEGIN IMMEDIATE")
+
+
+def test_only_a_profile_that_exists_can_be_held_for_a_change(tmp_path):
+    path = tmp_path / "phr.db"
+    db.init_db(path)
+    ana = db.create_person({"name": "Ana"}, db_path=path)
+    with db.write_transaction(path) as connection:
+        db.hold_person(ana, connection)
+        with pytest.raises(db.RecordNotFound):
+            db.hold_person(ana + 1, connection)
+
+
+def test_ordinary_records_are_stored_in_their_own_columns(tmp_path):
+    path = tmp_path / "phr.db"
+    db.init_db(path)
+    person = db.create_person({"name": "Ana", "date_of_birth": "1990-05-05", "profile_password_enabled": 1}, db_path=path)
+    services.create_item("medications", person, {"name": "Warfarin", "status": "Active", "start_date": "2026-01-01"}, db_path=path)
+    services.create_item("wearable_records", person, {"metric_type": "Steps", "value": 10, "timestamp": "2026-01-01T08:00:00"}, db_path=path)
+    with db.get_connection(path) as connection:
+        for table in ("people", "medications", "wearable_records"):
+            assert connection.exec_driver_sql(f"SELECT unreadable_values FROM {table}").scalar_one() is None
+
+
+@pytest.mark.sqlite_only
+def test_an_upgrade_is_undone_when_a_record_points_at_nobody(tmp_path):
+    made = ("CREATE TABLE people (id INTEGER PRIMARY KEY, name TEXT)", "INSERT INTO people VALUES (1, 'Ana')", "INSERT INTO allergies VALUES (1, 1, 'Latex')")
+    allergies = "CREATE TABLE allergies (id INTEGER PRIMARY KEY, person_id INTEGER{}, allergen TEXT)"
+    before = tmp_path / "before.db"
+    for person, is_lost in ((1, False), (9, True)):
+        before.unlink(missing_ok=True)
+        with closing(sqlite3.connect(before)) as old, closing(sqlite3.connect(":memory:")) as new:
+            for side, link in ((old, ""), (new, " REFERENCES people(id)")):
+                side.execute(allergies.format(link))
+                for step in made:
+                    side.execute(step)
+                side.execute("UPDATE allergies SET person_id = ?", (person,))
+                side.commit()
+            if is_lost:
+                with pytest.raises(upgrade.UpgradeError, match="lost their profile"):
+                    upgrade._check_nothing_changed(before, new)
+            else:
+                upgrade._check_nothing_changed(before, new)

@@ -284,3 +284,11 @@ OPEN_WITHOUT_A_PROFILE = {
 def test_a_new_route_must_check_access_or_be_listed_here():
     routes = [route for part in (main, records, reports, transfer) for route in part.router.routes]
     assert {route.endpoint.__name__ for route in routes if not _needs(route.dependant, access.open_person)} == OPEN_WITHOUT_A_PROFILE
+
+
+def test_a_profile_is_open_the_moment_it_is_unlocked_and_shut_at_the_limit(client, app_and_ids):
+    _, alice, _, clock = app_and_ids
+    unlock(client, alice)
+    assert not is_locked(client, alice)
+    clock.now += access.IDLE_SECONDS
+    assert is_locked(client, alice)
