@@ -14,6 +14,7 @@ from collections.abc import Iterable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from datetime import date
+from itertools import product
 from pathlib import Path
 
 import uvicorn
@@ -116,11 +117,17 @@ def running_app(path: Path, pages: Path, *, has_faults: bool) -> Iterator[tuple[
         if time.monotonic() > deadline or not thread.is_alive():
             raise SystemExit("The app did not start.")
         time.sleep(0.05)
+    stopped_by: list[Exception] = []
     try:
         yield f"http://127.0.0.1:{server.servers[0].sockets[0].getsockname()[1]}/", failures
+    except Exception as error:
+        stopped_by.append(error)
+        raise
     finally:
         server.handle_exit(signal.SIGTERM, None)
         thread.join(START_SECONDS)
+        for error, failure in product(stopped_by, failures):
+            error.add_note(f"The server said:\n{failure}")
 
 
 def _bombadil(*words: str) -> subprocess.CompletedProcess[str]:

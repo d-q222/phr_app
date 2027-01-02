@@ -4,6 +4,8 @@ import json
 import subprocess
 import sys
 import time
+import warnings
+from contextlib import closing, nullcontext
 from http.client import HTTPConnection
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -62,6 +64,7 @@ def test_a_run_that_reaches_too_few_pages_fails():
     assert "proves too little" in problem
 
 
+two_copies_share_their_warning_settings = pytest.mark.filterwarnings("ignore::pydantic.warnings.UnsupportedFieldAttributeWarning")
 PLACES = [f"/1/page{number}" for number in range(explore.FEWEST_PLACES)]
 
 
@@ -99,6 +102,7 @@ def _clicker(monkeypatch, tmp_path, *, notices: bool = True, breaks: bool = Fals
 
 
 @pytest.mark.sqlite_only
+@two_copies_share_their_warning_settings
 def test_a_clean_run_passes_only_beside_a_copy_with_planted_faults(monkeypatch, tmp_path, capsys):
     seen = _clicker(monkeypatch, tmp_path)
     assert explore.main() == 0
@@ -109,6 +113,7 @@ def test_a_clean_run_passes_only_beside_a_copy_with_planted_faults(monkeypatch, 
 
 
 @pytest.mark.sqlite_only
+@two_copies_share_their_warning_settings
 @pytest.mark.parametrize(
     ("how", "says"),
     [
@@ -121,6 +126,29 @@ def test_a_blind_clicker_a_broken_rule_or_a_crash_fails_the_run(monkeypatch, tmp
     _clicker(monkeypatch, tmp_path, **how)
     assert explore.main() == 1
     assert says in capsys.readouterr().out
+
+
+@pytest.mark.sqlite_only
+@two_copies_share_their_warning_settings
+def test_a_copy_still_answers_when_the_other_one_turns_its_warnings_back_on(monkeypatch, tmp_path):
+    _clicker(monkeypatch, tmp_path)
+    monkeypatch.setattr(warnings, "catch_warnings", nullcontext)
+    monkeypatch.setattr(warnings, "simplefilter", lambda *_, **__: None)
+    assert explore.main() == 0
+
+
+@pytest.mark.sqlite_only
+def test_a_run_that_stops_shows_what_the_server_said(monkeypatch, tmp_path):
+    _clicker(monkeypatch, tmp_path)
+    path = explore.create_demo_database(tmp_path)
+    with (
+        pytest.raises(json.JSONDecodeError) as stopped,
+        explore.running_app(path, explore.PAGES, has_faults=True) as (address, _),
+        closing(HTTPConnection(urlsplit(address).netloc)) as served,
+    ):
+        served.request("GET", "/api/planted")
+        json.loads(served.getresponse().read())
+    assert explore.PLANTED in "".join(stopped.value.__notes__)
 
 
 def test_nothing_runs_before_the_pages_are_built(monkeypatch, tmp_path):
