@@ -392,13 +392,21 @@ replace = 'visit_services.open_questions(1, db_path)'
 id = "any-words-fit"
 area = "Using it"
 says = "However long or odd a record is, every page still opens, fits the screen and stays with its own person."
-tests = ["tests/test_made_up_records.py::test_no_made_up_record_breaks_a_page_or_shows_up_for_someone_else"]
+tests = [
+  "tests/test_made_up_records.py::test_no_made_up_record_breaks_a_page_or_shows_up_for_someone_else",
+  "tests/test_made_up_records.py::test_every_page_opens_with_records_on_the_first_or_last_day_there_is",
+]
 steps = ["long words stay on the screen"]
 [[promise.sabotage]]
 what = "a list of records is not limited to one person"
 file = "db.py"
 find = "        query = query.where(source.c.person_id == person_id)"
 replace = "        pass"
+[[promise.sabotage]]
+what = "a page counts back from a date as old as dates go"
+file = "concerns.py"
+find = "if (start - day).days <= 90]"
+replace = "if day >= date.fromordinal(start.toordinal() - 90)]"
 
 [[promise]]
 id = "result-as-written"

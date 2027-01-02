@@ -7,6 +7,7 @@ from contextlib import contextmanager
 from datetime import date, timedelta
 from pathlib import Path
 
+import pytest
 from fastapi.testclient import TestClient
 from hypothesis import example, given
 from hypothesis import strategies as st
@@ -172,6 +173,18 @@ def test_a_refused_file_changes_nothing(where, content):
         assert answer.status_code < 500, answer.text
         if answer.status_code >= 400:
             assert db.export_all_tables(db_path=path) == before
+
+
+@pytest.mark.parametrize("day", ["0001-01-01", "9999-12-31"])
+def test_every_page_opens_with_records_on_the_first_or_last_day_there_is(day):
+    made_up = {"date": day, "timestamp": day, "number": 5}
+    with two_people() as (client, _):
+        for kind in RECORD_TYPES:
+            assert _add(client, 1, kind, {field.name: field.options[-1] if field.options else made_up.get(field.kind, "x") for field in kind.fields})
+            if kind.table == "wearable_records":
+                assert _add(client, 1, kind, {"timestamp": day, "value": 80, "metric_type": "Weight", "unit": "kg"})
+        answers = {page: client.get(f"/api/people/1{page}").status_code for page in PAGES}
+        assert answers == dict.fromkeys(PAGES, 200)
 
 
 def test_a_wearables_file_with_an_empty_column_is_read():

@@ -215,11 +215,11 @@ def _lab_measure(rows: list[tuple[date, dict]]) -> dict:
 
 
 def _usual(points: Rows) -> tuple[Rows, tuple[float, float, float] | None]:
-    newest = services.day_of(points[-1]["date"]) or date.today()
-    week = [point for point in points if (services.day_of(point["date"]) or date.min) > newest - timedelta(days=7)]
-    recent = week if len(week) >= 3 else [point for point in points[-3:] if (services.day_of(point["date"]) or date.min) > newest - timedelta(days=30)]
-    start = (services.day_of(recent[0]["date"]) or newest) - timedelta(days=90)
-    earlier = [point["value"] for point in points[: -len(recent)] if (services.day_of(point["date"]) or date.min) >= start]
+    days = [services.day_of(point["date"]) or date.min for point in points]
+    week = [point for point, day in zip(points, days, strict=True) if (days[-1] - day).days < 7]
+    recent = week if len(week) >= 3 else [point for point, day in zip(points[-3:], days[-3:], strict=True) if (days[-1] - day).days < 30]
+    start = days[-len(recent)]
+    earlier = [point["value"] for point, day in zip(points[: -len(recent)], days, strict=False) if (start - day).days <= 90]
     if len(earlier) < 6:
         return recent, None
     cuts = quantiles(earlier, n=20, method="inclusive")
@@ -477,7 +477,7 @@ def _weight_concerns(paired: Paired, rows: Rows, voice: tuple[str, str, str]) ->
     weighed.sort(key=lambda item: services.moment_of(item["date"]) or (item["day"], 0))
     last = weighed[-1]
     day = last["day"]
-    top = max((item for item in weighed if item["day"] >= day - timedelta(days=365)), key=lambda item: item["value"])
+    top = max((item for item in weighed if (day - item["day"]).days <= 365), key=lambda item: item["value"])
     if _days_ago(day) > 60 or round(last["value"], 6) >= round(top["value"] * 0.95, 6):
         return []
     start = services.day_of(top["date"]) or day
