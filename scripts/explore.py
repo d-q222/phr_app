@@ -109,7 +109,7 @@ def running_app(path: Path, pages: Path, *, has_faults: bool) -> Iterator[tuple[
     app = create_app(Settings(demo=False, db_path=path, web_dir=pages))
     if has_faults:
         app.router.routes.insert(0, APIRoute("/api/planted", _planted_failure))
-    server = uvicorn.Server(uvicorn.Config(_watched(app, failures), host="127.0.0.1", port=0, log_config=None, log_level="critical", access_log=False))
+    server = uvicorn.Server(uvicorn.Config(_watched(app, failures), host="127.0.0.1", port=0, log_config=None, log_level="critical"))
     thread = threading.Thread(target=server.run, daemon=True)
     thread.start()
     deadline = time.monotonic() + START_SECONDS
