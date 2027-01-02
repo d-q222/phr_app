@@ -1658,6 +1658,58 @@
         }
       }
     },
+    "/api/people/{person_id}/read/pdf": {
+      "post": {
+        "summary": "Read Pdf",
+        "operationId": "read_pdf_api_people__person_id__read_pdf_post",
+        "parameters": [
+          {
+            "name": "person_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "maximum": 2147483647,
+              "minimum": 1,
+              "title": "Person Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PdfText"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/people/{person_id}/read/lab-report": {
       "post": {
         "summary": "Read Lab Report",
@@ -4081,6 +4133,27 @@
           "password"
         ],
         "title": "Password"
+      },
+      "PdfText": {
+        "properties": {
+          "text": {
+            "type": "string",
+            "title": "Text"
+          },
+          "pages_not_read": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Pages Not Read"
+          }
+        },
+        "type": "object",
+        "required": [
+          "text",
+          "pages_not_read"
+        ],
+        "title": "PdfText"
       },
       "PersonEdit": {
         "properties": {

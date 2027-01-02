@@ -486,6 +486,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/people/{person_id}/read/pdf": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Read Pdf */
+        post: operations["read_pdf_api_people__person_id__read_pdf_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/people/{person_id}/read/lab-report": {
         parameters: {
             query?: never;
@@ -1187,6 +1204,13 @@ export interface components {
         Password: {
             /** Password */
             password: string;
+        };
+        /** PdfText */
+        PdfText: {
+            /** Text */
+            text: string;
+            /** Pages Not Read */
+            pages_not_read: number[];
         };
         /** PersonEdit */
         PersonEdit: {
@@ -2428,6 +2452,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HealthRecordImported"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_pdf_api_people__person_id__read_pdf_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                person_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/octet-stream": string;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PdfText"];
                 };
             };
             /** @description Validation Error */

@@ -10,7 +10,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-files = ["pandas"]
+files = ["pandas", "pypdf"]
 
 [dependency-groups]
 checks = ["actionlint-py", "httpx2", "hypothesis", "psycopg[binary]", "pytest", "pytest-cov", "pytest-xdist", "ruff", "shellcheck-py", "ty", "vulture"]

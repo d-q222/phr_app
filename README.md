@@ -164,12 +164,17 @@ Steps,7500,steps,2026-04-28,Manual
 
 ## Lab reports
 
-Open the report from your lab, select all of its text, copy it, and paste it under **Import and export**, **Read a lab
-report**. The app shows each result beside the line it came from, and saves only the ones you leave ticked.
+Under **Import and export**, **Read a lab report**, choose the PDF from your lab, or paste the text of the report. The app
+shows each result beside the line it came from, and saves only the ones you leave ticked. The PDF is read on this computer
+and is not kept.
 
 - It reads reports that print each test on its own line with a unit, a range or a flag, as Quest and Labcorp do.
 - Common tests get one name, such as LDL Cholesterol, so that results from two labs line up. The lab's name is kept in the notes.
 - A line it does not fully understand is listed as not read. It never guesses.
+- A small mark beside a number, such as a footnote, never becomes part of the number. That line is listed as not read.
+- A scan or a photo in a PDF cannot be read, and the app names the pages it could not fully read.
+- A PDF that needs a password cannot be opened. Print it to a new PDF and choose that one.
+- A name printed on two lines can be cut short, so compare each result with the report.
 - It keeps the lab's own flag and range, and adds none of its own.
 - A report with someone else's birth date is refused. If the report does not say whose it is, you are asked to check.
 - It was built from published layouts and made-up reports, not yet from a real one.

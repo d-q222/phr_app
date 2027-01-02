@@ -83,6 +83,14 @@ matches each line as a whole: name, result, flag, an earlier result with its dat
 means the line is not read. `POST /api/people/{person_id}/import/lab-report` takes the same text, the day and the line
 numbers the person ticked, and reads the text again, so the page cannot change a result on the way.
 
+**PDFs.** `POST /api/people/{person_id}/read/pdf` turns a PDF into text and saves nothing; the page then reads that text as
+if it were pasted. `pdf_text.py` uses pypdf to open the file, its fonts and its drawing steps, and places each piece of text
+itself. pypdf's own text output was tried first and joined a raised 1 to 95, giving 951, and put text inside a form on
+another row. A digit whose size, height or spacing differs from the character before it gets a `^`, which keeps the line
+from being read. Hidden and sideways text, form fields, fonts that do not name their letters and pages without text are
+left out, and their pages are named. `MOST_PAGES` and `MOST_BYTES` bound the work. pypdf is loaded only when a PDF is opened,
+because the demo does not install it.
+
 **Hospital records.** `POST /api/people/{person_id}/import/health-record` takes one file for one open profile.
 `hospital_records.py` finds out what it is, `ccda.py` or `fhir.py` turns it into records, and a birth date that is not the
 profile's refuses the whole file. XML with a document type is refused, and so is nesting past `ccda.DEEPEST`. `incoming.py`

@@ -35,7 +35,7 @@ FLAGS = {
 }
 FLAG = "|".join(sorted(FLAGS, key=len, reverse=True))
 RESULT = re.compile(
-    rf"(?P<test_name>[A-Za-z].*?)(?: 0\d)? (?P<result_value>(?:[<>]=? ?)?(?:{NUMBER})|{WORDS})(?: (?P<flag>{FLAG}))?"
+    rf"(?P<test_name>[A-Za-z][^\^\ufffd]*?)(?: 0\d|\^\d\d?)? (?P<result_value>(?:[<>]=? ?)?(?:{NUMBER})|{WORDS})(?: (?P<flag>{FLAG}))?"
     rf"(?: (?:{NUMBER}|{WORDS}) (?:{DAY}))?(?: (?P<unit>{UNIT}))?(?: (?P<range>{RANGE}))?(?: (?P<unit_after>{UNIT}))?(?: \(calc\))?(?: 0\d)?",
     re.IGNORECASE,
 )
@@ -121,7 +121,7 @@ def read(text: str, person: dict) -> dict:
 
 def _record(row: dict, collected: str) -> tuple[str, dict]:
     written_range = f"Range as written: {row['range']}." if row["range"] and not BETWEEN.fullmatch(row["range"]) else None
-    notes = " ".join(filter(None, ("Read from a pasted lab report.", row["said"], written_range)))
+    notes = " ".join(filter(None, ("Read from a lab report.", row["said"], written_range)))
     return "lab_results", {key: value for key, value in row.items() if key not in {"line", "written", "range", "said"}} | {
         "lab_date": collected,
         "notes": notes,

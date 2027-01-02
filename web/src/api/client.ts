@@ -77,7 +77,7 @@ export function saveFile(name: string, content: Blob) {
   URL.revokeObjectURL(link.href);
 }
 
-export async function upload(path: string, file: File): Promise<Schemas["Imported"]> {
+export async function upload<T = Schemas["Imported"]>(path: string, file: File): Promise<T> {
   let response: Response;
   try {
     response = await globalThis.fetch(path, { method: "POST", body: file });

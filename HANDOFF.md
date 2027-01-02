@@ -1,6 +1,6 @@
 # Handoff
 
-The app is finished as a local, free prototype, with a 3D body and the next visit first. The demo is live. Updated 2027-01-01.
+The app is finished as a local, free prototype, with a 3D body and the next visit first. The demo is live. Updated 2027-01-02.
 
 ## Done
 - React client, FastAPI, SQLite, profile locks, typed schema with safe upgrades (PRs 27 to 31).
@@ -17,7 +17,7 @@ The app is finished as a local, free prototype, with a 3D body and the next visi
   and removes everything else, so `streamlit` has to stay in that group.
 - `start.command` opens the app in a browser. There is no Mac app, online provider or key.
 - "Stay healthy" gives official advice on movement, food, sleep and checkups for the person's age (`healthy_living.py`).
-- A lab report can be pasted in (`lab_report.py`). Every line is matched whole or listed as not read.
+- A lab report can be chosen as a PDF (`pdf_text.py`) or pasted in (`lab_report.py`). Every line is matched whole or listed as not read.
 - `docs/promises.toml` lists what the app promises. CI breaks the app on purpose to test each one and writes a proof page,
   live at `/proof.html`. AGENTS.md §10.1 has the commit lines a change needs.
 - Random checks run on their own: made-up records on every change, random clicking after every merge and every night
@@ -28,7 +28,8 @@ The app is finished as a local, free prototype, with a 3D body and the next visi
 ## Next
 - The `Guard` workflow fails to start until the owner allows `pull_request_target` for `.github/workflows/guard.yml` in the
   Actions event policy. Then require `guard-from-main` and remove the bypass in the main branch rules.
-- Try a real patient-portal download and a real iPhone export. Both readers were built from published formats only.
+- Read a scanned or photographed lab report with a local AI model.
+- Try a real lab report PDF, a real patient-portal download and a real iPhone export. The readers were built from published formats only.
 
 ## Know before you start
 - `./scripts/verify.sh` runs everything side by side, one line per check. `./scripts/verify.sh --lint` takes two seconds.
