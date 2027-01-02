@@ -1,7 +1,7 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
 import { dayNumber } from "../format";
-import { DateAxis, FlagStrip, MedicationTimeline, MonthlyCounts, RangeBands, RecordTrend, SeverityChart, Sparkline, ticksFor, TrendChart } from "./Charts";
+import { DateAxis, FlagStrip, MedicationTimeline, MonthlyCounts, RangeBands, RecordTrend, SeverityChart, Sparkline, ticksFor, TrendChart, valueScale } from "./Charts";
 import { flagHistory, medicationSpans, monthlyCounts, severityPoints, testsOf, trendPoints, valueRanges, type Point } from "./data";
 import { ResultChart } from "./ResultChart";
 
@@ -360,6 +360,62 @@ test("a chart of nothing draws nothing", () => {
   for (const chart of [<TrendChart key="t" points={[]} />, <MedicationTimeline key="m" spans={[]} />, <MonthlyCounts key="c" counts={[]} />, <SeverityChart key="s" entries={[]} />, <Sparkline key="p" title="None" points={[]} />]) {
     const { container, unmount } = render(chart);
     expect(container.querySelector("svg")).toBeNull();
+    unmount();
+  }
+});
+
+test("the chart uses its whole height, from the lowest number on the axis to the highest", () => {
+  const y = valueScale([50, 60, 70, 80, 90], 10, 210);
+  expect([50, 70, 90].map(y)).toEqual([210, 110, 10]);
+});
+
+test("on a result page the shaded range changes halfway between two results and fits the chart", () => {
+  const rows = [lab(1, "2026-01-01", 95, { reference_low: 50, reference_high: 130 }), lab(2, "2026-02-01", 96, { reference_low: 60, reference_high: 120 }), lab(3, "2026-03-01", 97), lab(4, "2026-04-01", 98, { reference_low: 70, reference_high: 110 })];
+  const { container } = resultChart([], rows, 0);
+  const { all, grid, valueAt } = readOff(container);
+  const marks = all(".point").map((mark) => centerOf(mark)[0]);
+  const halfway = (index: number) => (marks[index]! + marks[index + 1]!) / 2;
+  const bands = all(".band").map((band) => [number(band, "x"), number(band, "x") + number(band, "width")] as const);
+  expect(bands[0]![0]).toBeLessThan(marks[0]!);
+  expect(bands[0]![1]).toBeCloseTo(halfway(0));
+  expect(bands[1]![0]).toBeCloseTo(halfway(0));
+  expect(bands[1]![1]).toBeCloseTo(halfway(1));
+  expect(bands[2]![0]).toBeCloseTo(halfway(2));
+  expect(bands[2]![1]).toBeGreaterThan(marks[3]!);
+  const reach = all(".band").map((band) => [valueAt(number(band, "y") + number(band, "height")), valueAt(number(band, "y"))].map(Math.round));
+  expect(reach).toEqual([
+    [50, 130],
+    [60, 120],
+    [70, 110],
+  ]);
+  expect(Math.min(...grid.map(([, value]) => value))).toBeLessThanOrEqual(50);
+  expect(Math.max(...grid.map(([, value]) => value))).toBeGreaterThanOrEqual(130);
+});
+
+test("each blood pressure has a mark for both of its numbers, and a lab result has one", () => {
+  const taken = (id: number, side: string, day: string, value: number) => ({ id, metric_type: `Blood Pressure ${side}`, timestamp: day, value, unit: "mmHg" });
+  const pressures = [taken(1, "Systolic", "2026-01-01", 150), taken(2, "Diastolic", "2026-01-01", 95), taken(3, "Systolic", "2026-02-01", 120), taken(4, "Diastolic", "2026-02-01", 80)];
+  const shapes = (container: HTMLElement) => [...container.querySelectorAll(".point")].map((mark) => mark.querySelectorAll("circle, path").length);
+  const both = resultChart([], [], 0, pressures).container;
+  const one = resultChart([], LABS.slice(0, 2), 0).container;
+  expect(shapes(both)).toEqual([2, 2]);
+  expect(shapes(one)).toEqual([1, 1]);
+});
+
+test("the table names each flag, says when there is none, and explains flags only for lab results", () => {
+  const { unmount } = render(<RecordTrend points={trendPoints({ lab_results: [lab(2, "2026-02-01", 5, { flag: "" }), lab(1, "2026-01-01", 6, { flag: "High" })] })} label="Chart" />);
+  expect(screen.getAllByRole("row").slice(1).map((row) => row.textContent)).toEqual(expect.arrayContaining([expect.stringContaining("Not flagged"), expect.stringContaining("High")]));
+  const said = screen.getByText(/flag/i, { selector: "p.quiet:not(.small)" }).textContent;
+  unmount();
+  render(<RecordTrend points={trendPoints({ wearable_records: [{ id: 1, metric_type: "Steps", timestamp: "2026-01-01", value: 5, unit: "steps" }] })} label="Chart" />);
+  expect(screen.queryByText(said!)).toBeNull();
+});
+
+test("the chart to open first is chosen by the newest result, in whatever order the results arrive", () => {
+  const rows = [lab(3, "2026-03-01", 5, { test_name: "Zinc", flag: "Low" }), lab(1, "2026-01-01", 5, { test_name: "Iron", flag: "High" }), lab(4, "2026-04-01", 5, { test_name: "Iron", flag: "Normal" }), lab(2, "2026-01-02", 5, { test_name: "Zinc" })];
+  for (const order of [rows, rows.toReversed()]) {
+    const { unmount } = render(<RecordTrend points={trendPoints({ lab_results: order })} label="Chart" />);
+    expect(screen.getByRole("combobox", { name: "Chart" })).toHaveValue("Zinc");
     unmount();
   }
 });
