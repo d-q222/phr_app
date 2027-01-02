@@ -1,3 +1,4 @@
+import json
 from dataclasses import replace
 
 import pytest
@@ -21,7 +22,7 @@ def demo(monkeypatch):
 
 
 def _try(demo, then, *changes):
-    return demo.post(tryout.PATH, json={"changes": changes, "then": then})
+    return demo.post(tryout.PATH, json={"changes": changes, "ask": then})
 
 
 def _names(answer):
@@ -42,7 +43,7 @@ def test_a_visitor_sees_their_own_changes_and_nobody_else_does(demo):
 def test_a_demo_opened_by_its_one_time_address_can_be_tried_too(demo):
     settings = replace(demo.app.state.settings, launch_token="once")
     with TestClient(create_app(settings)) as opened:
-        assert opened.post(tryout.PATH, json={"changes": [], "then": ADD}).status_code == 403
+        assert opened.post(tryout.PATH, json={"changes": [], "ask": ADD}).status_code == 403
         opened.get("/api/open", params={"token": "once"}, follow_redirects=False)
         assert _try(opened, ADD).status_code == 201
 
@@ -108,6 +109,9 @@ def test_a_visitor_can_keep_only_so_many_changes(demo):
 
 
 def test_too_much_text_and_changes_that_do_not_fit_are_refused(demo):
+    spare = tryout.MOST_BYTES - len(json.dumps({"changes": [], "ask": READ}))
+    assert demo.post(tryout.PATH, content=json.dumps({"changes": [], "ask": READ}) + " " * spare).status_code == 200
+    assert demo.post(tryout.PATH, content=json.dumps({"changes": [], "ask": READ}) + " " * (spare + 1)).status_code == 413
     long = _try(demo, ADD | {"body": {"notes": "x" * tryout.MOST_BYTES}})
     assert (long.status_code, long.json()["detail"]) == (413, tryout.TOO_LONG)
     assert _try(demo, READ, {"method": "DELETE", "path": f"{LABS}/999999"}).status_code == 409
@@ -117,10 +121,10 @@ def test_too_much_text_and_changes_that_do_not_fit_are_refused(demo):
 
 
 def test_another_site_cannot_send_changes(demo):
-    answer = demo.post(tryout.PATH, json={"changes": [], "then": ADD}, headers={"Origin": "https://phr-app.local"})
+    answer = demo.post(tryout.PATH, json={"changes": [], "ask": ADD}, headers={"Origin": "https://phr-app.local"})
     assert answer.status_code == 403
 
 
 def test_a_family_s_own_app_has_no_such_address(tmp_path):
     with TestClient(create_app(Settings(demo=False, db_path=tmp_path / "phr.db")), base_url="http://localhost") as client:
-        assert client.post(tryout.PATH, json={"changes": [], "then": READ}).status_code in {404, 405}
+        assert client.post(tryout.PATH, json={"changes": [], "ask": {"method": "GET", "path": "/api/health"}}).status_code in {404, 405}

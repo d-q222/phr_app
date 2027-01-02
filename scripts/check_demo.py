@@ -40,7 +40,7 @@ def tried(person: int) -> list[str]:
     found = []
     allergies = f"/api/people/{person}/records/allergies"
     step = {"method": "POST", "path": allergies, "body": {"allergen": TRIED}}
-    status, added, _ = call("/api/try", {"changes": [], "then": step})
+    status, added, _ = call("/api/try", {"changes": [], "ask": step})
     if status != 201 or json.loads(added).get("allergen") != TRIED:
         found.append(f"a visitor cannot try a change: {status}")
     if TRIED.encode() in call(allergies)[1]:

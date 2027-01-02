@@ -7,7 +7,7 @@ trap 'rm -rf "$FOLDER"' EXIT
 
 if [[ "${1:-}" == --check ]]; then uv lock -q --check; else uv lock -q "$@"; fi
 uv export -q --locked --no-header --no-annotate --extra files --no-dev -o "$FOLDER/requirements.txt"
-uv export -q --locked --no-header --no-annotate --extra files -o "$FOLDER/requirements-dev.txt"
+uv export -q --locked --no-header --no-annotate --extra files --no-dev --group checks -o "$FOLDER/requirements-dev.txt"
 for name in requirements.txt requirements-dev.txt; do
   if [[ "${1:-}" != --check ]]; then
     cp "$FOLDER/$name" "$name"

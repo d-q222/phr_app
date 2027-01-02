@@ -88,10 +88,7 @@ export function App() {
 
   useEffect(() => {
     Promise.all([send(api.GET("/api/people")), send(api.GET("/api/record-types")), send(api.GET("/api/ai")), send(api.GET("/api/health"))]).then(
-      ([people, recordTypes, ai, health]) => {
-        keepChangesHere(Boolean(health.demo));
-        setData({ people, recordTypes, ai, demo: Boolean(health.demo) });
-      },
+      ([people, recordTypes, ai, { demo }]) => (keepChangesHere(Boolean(demo)), setData({ people, recordTypes, ai, demo: Boolean(demo) })),
       (failure: unknown) => setError(messageOf(failure)),
     );
     whenLocked(reloadPeople);

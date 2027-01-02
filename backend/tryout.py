@@ -3,16 +3,15 @@ from __future__ import annotations
 import asyncio
 import json
 import re
-import secrets
-import sqlite3
-from contextlib import closing
 from dataclasses import replace
 from typing import Annotated, Any, Literal
+from uuid import uuid4
 
 from fastapi import APIRouter, FastAPI, HTTPException, Request, Response
 from pydantic import BaseModel, ValidationError
 from pydantic import Field as Limit
 
+import db
 from backend.config import Settings
 
 PATH = "/api/try"
@@ -38,7 +37,7 @@ class Step(BaseModel):
 
 class Tryout(BaseModel):
     changes: list[Step]
-    then: Step
+    ask: Step
 
 
 async def _ask(app: FastAPI, step: Step) -> Response:
@@ -80,23 +79,23 @@ async def _read(request: Request) -> Tryout:
         raise HTTPException(422, NO_LONGER_FIT) from None
     if not all(step.changes_a_record() for step in asked.changes):
         raise HTTPException(403, NO_LONGER_FIT)
-    if len(asked.changes) + asked.then.changes_a_record() > MOST_CHANGES:
+    if len(asked.changes) + asked.ask.changes_a_record() > MOST_CHANGES:
         raise HTTPException(422, TOO_MANY)
     return asked
 
 
-@router.post(PATH, include_in_schema=False)
+@router.post(PATH)
 async def try_changes(request: Request) -> Response:
     from backend.main import create_app
 
     asked = await _read(request)
     settings: Settings = request.app.state.settings
-    own_copy = f"file:try-{secrets.token_hex(16)}?mode=memory&cache=shared"
-    with closing(sqlite3.connect(own_copy, uri=True)) as kept_open:
-        with closing(sqlite3.connect(settings.db_path, uri=True)) as shared:
-            shared.backup(kept_open)
+    own_copy = f"file:try-{uuid4().hex}?mode=memory&cache=shared"
+    with db.get_connection(own_copy):
+        with db.get_connection(settings.db_path) as shared:
+            shared.exec_driver_sql("VACUUM INTO ?", (own_copy,))
         app = create_app(replace(settings, db_path=own_copy, is_own_copy=True, launch_token=None, web_dir=None))
         for step in asked.changes:
             if (await _ask(app, step)).status_code >= 300:
                 raise HTTPException(409, NO_LONGER_FIT)
-        return await _ask(app, asked.then)
+        return await _ask(app, asked.ask)
