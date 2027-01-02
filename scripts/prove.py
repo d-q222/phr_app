@@ -32,6 +32,7 @@ GIVES_NOTHING = re.compile(r"return(?: None(?:, None)*)?\s*")
 SETTING = re.compile(r"\b(?:strict|exist_ok|missing_ok|parents|check|frozen|capture_output|text|indent)=$")
 WORKERS = 4
 LONGEST = 240
+WORDS_OF_A_FAILURE = 1500
 FEW = 12
 AROUND = 10
 CAUGHT = {"failed", "crashed", "slow"}
@@ -308,6 +309,12 @@ def choose(lines: dict[str, set[int]] | None, most: int, seed: str) -> list[Muta
     return sorted(picked, key=lambda mutant: (mutant.file, mutant.start))
 
 
+def why(report: Path) -> Iterator[str]:
+    for case in ET.parse(report).iter("testcase") if report.exists() else ():
+        for reason in [*case.findall("failure"), *case.findall("error")]:
+            yield f"{case.get('name')}\n{(reason.text or '')[-WORDS_OF_A_FAILURE:]}"
+
+
 def who_runs(tree: Path, files: set[str]) -> tuple[dict[str, dict[int, set[str]]], dict[str, str]]:
     data = tree / "lines.db"
     settings = tree / "lines.ini"
@@ -315,6 +322,7 @@ def who_runs(tree: Path, files: set[str]) -> tuple[dict[str, dict[int, set[str]]
     more = ["-n", str(WORKERS * 2), f"--cov-config={settings}", "--cov", "--cov-context=test", "--cov-report="]
     outcome = python_results(tree, ["tests"], *more)
     if not outcome or (bad := [name for name, state in outcome.items() if state not in {"passed", "skipped"}]):
+        print(*why(tree / "results.xml"), sep="\n\n")
         raise SystemExit(f"These do not pass on the code as it is, so breaking it would prove nothing: {', '.join(bad) if outcome else 'every test'}")
     from coverage import CoverageData
 

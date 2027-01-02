@@ -569,3 +569,11 @@ def test_each_promise_is_on_the_page_once_under_its_own_heading(evidence):
         assert text.count(proof_page.escape(promise["says"])) == 1
         before = text[: text.index(proof_page.escape(promise["says"]))]
         assert before.rsplit("<h3>", 1)[1].startswith(proof_page.escape(promise["area"]))
+
+
+def test_a_test_that_fails_before_anything_is_broken_says_why(tmp_path, capsys):
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests/test_busy.py").write_text("def test_busy():\n    raise SystemExit('The app did not ' + 'start.')\n")
+    with pytest.raises(SystemExit, match="::test_busy"):
+        prove.who_runs(tmp_path, set())
+    assert "The app did not start." in capsys.readouterr().out
