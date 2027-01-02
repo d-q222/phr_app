@@ -449,6 +449,19 @@ const steps = {
     await visit(alex.id, "results");
     check(!(await page.locator("#content").innerText()).includes("FOLATE"), "a result that was not ticked was saved");
   },
+  "a computer without 3D graphics shows a flat body": async () => {
+    const plain = await chromium.launch({ channel: "chrome", args: ["--disable-3d-apis"] });
+    try {
+      const flat = await (await plain.newContext({ storageState: await page.context().storageState() })).newPage();
+      const said = [];
+      flat.on("console", (message) => message.type() === "error" && said.push(message.text()));
+      await flat.goto(`${origin}/#/${alex.id}/body-map`);
+      await flat.locator(".is-flat").getByRole("button").first().waitFor();
+      check(said.length === 0, `the console says ${said[0]}`);
+    } finally {
+      await plain.close();
+    }
+  },
 };
 
 let failed = 0;
