@@ -460,3 +460,24 @@ test("adding a profile counts as using the app", async () => {
   await click("Add profile");
   await waitFor(() => expect(sent.at(-1)?.path).toBe("/api/people?in_use=true"));
 });
+
+test("while everything is being replaced no old page shows, even when an older answer comes in late", async () => {
+  const waiting: ((people: unknown) => void)[] = [];
+  let holds = false;
+  fakeApi({ "GET /api/people": () => (holds ? new Promise((resolve) => waiting.push(resolve)) : [ALEX]), [`GET ${MEDICINES}`]: [pill(7, "Lisinopril")] });
+  openApp("#/1/medications");
+  await screen.findByText("Lisinopril");
+  holds = true;
+  const other = new BroadcastChannel("people-changed");
+  other.postMessage("people");
+  await waitFor(() => expect(waiting).toHaveLength(1));
+  other.postMessage("replaced");
+  await waitFor(() => expect(waiting).toHaveLength(2));
+  expect(screen.queryByText("Lisinopril")).toBeNull();
+  await act(async () => waiting[0]!([ALEX]));
+  expect(screen.getByText("Loading")).toBeInTheDocument();
+  expect(screen.queryByText("Lisinopril")).toBeNull();
+  await act(async () => waiting[1]!([{ ...ALEX, name: "Alex Restored" }]));
+  expect(await screen.findByRole("link", { name: "Alex Restored" })).toBeInTheDocument();
+  other.close();
+});
