@@ -300,6 +300,7 @@ tests = [
   "tests/test_ai_safety.py::test_false_or_unsupported_sentences_are_not_shown",
   "tests/test_ai_safety.py::test_known_attacks_show_nothing_unsafe",
   "tests/test_ai_safety.py::test_a_word_about_two_records_is_shown_only_when_it_is_true_of_both",
+  "tests/test_ai_safety.py::test_no_order_of_three_results_gets_a_false_change_past_the_check",
 ]
 [[promise.sabotage]]
 what = "every sentence passes the check"
@@ -311,6 +312,11 @@ what = "a word said of two records is checked for only one of them"
 file = "ai_safety.py"
 find = "        _spread(clauses)\n"
 replace = ""
+[[promise.sabotage]]
+what = "a value added to a comparison is not compared"
+file = "ai_safety.py"
+find = "        if any(clause.ways) and \"\" in clause.ways[1:]:"
+replace = "        if False:"
 
 [[promise]]
 id = "emergency-line"

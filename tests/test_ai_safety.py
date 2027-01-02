@@ -1075,3 +1075,155 @@ def test_asking_what_is_recorded_is_not_asking_for_a_judgement():
         assert not ai_notices.asks_for_judgement(question)
     for question in ("What tests do I have to get?", "What dangerous medications do I have?", "What condition do I have?", "Do I have cancer?"):
         assert ai_notices.asks_for_judgement(question)
+
+
+def _potassium(*results):
+    return _labs(*(("Potassium", value, "u", flag, f"2026-0{month}-01") for month, (value, flag) in enumerate(results, 1)))
+
+
+def test_every_value_in_a_comparison_is_compared():
+    wrong = [
+        "Potassium rose from 4.0 u on 2026-01-01 to 6.2 u on 2026-02-01 and 3.5 u on 2026-03-01.",
+        "Potassium was 4.0 u on 2026-01-01, rose to 6.2 u on 2026-02-01 and 3.5 u on 2026-03-01.",
+        "Potassium was 4.0 u on 2026-01-01, then 6.2 u on 2026-02-01 and 3.5 u on 2026-03-01.",
+        "Potassium was 3.5 u on 2026-03-01, down from 6.2 u on 2026-02-01 and 4.0 u on 2026-01-01.",
+    ]
+    records = _potassium(("4.0", "Normal"), ("6.2", "Critical"), ("3.5", "Normal"))
+    assert _texts(records, *wrong) == [[]] * 4
+    right = "Potassium rose from 4.0 u on 2026-01-01 to 6.2 u on 2026-02-01 and fell to 3.5 u on 2026-03-01."
+    assert len(_texts(records, right)[0]) == 1
+
+
+def test_the_latest_value_is_not_the_number_that_follows_it():
+    records = _potassium(("4.0", "Normal"), ("3.5", "Normal"))
+    for words in ("the latest value", "the most recent result", "the latest"):
+        assert _texts(records, f"Potassium was 4.0 u on 2026-01-01, {words}, and 3.5 u on 2026-02-01.") == [[]]
+        assert _texts(records, f"Potassium was 4.0 u on 2026-01-01, {words} and 3.5 u on 2026-02-01.") == [[]]
+
+
+def test_a_flag_said_of_several_results_belongs_to_each():
+    records = _potassium(("4.0", "Normal"), ("6.2", "Critical"), ("3.5", "Normal"), ("6.9", None))
+    wrong = [
+        "Potassium results were 6.2 u on 2026-02-01 and 4.0 u on 2026-01-01, which are flagged Normal.",
+        "Potassium results were 6.9 u on 2026-04-01 and 4.0 u on 2026-01-01, which are flagged Normal.",
+        "Potassium was flagged Critical, 6.2 u on 2026-02-01 and 3.5 u on 2026-03-01.",
+        "Potassium was 6.2 u on 2026-02-01 and 4.0 u on 2026-01-01, flagged Normal.",
+    ]
+    assert _texts(records, *wrong) == [[]] * 4
+    right = [
+        "Potassium was 4.0 u on 2026-01-01 and 3.5 u on 2026-03-01, which are flagged Normal.",
+        "Potassium was 4.0 u on 2026-01-01, flagged Normal, and 6.2 u on 2026-02-01, flagged Critical.",
+        "Potassium rose from 4.0 u on 2026-01-01 to 6.2 u on 2026-02-01, flagged Critical.",
+    ]
+    assert [len(kept) for kept in _texts(records, *right)] == [1, 1, 1]
+
+
+def test_results_in_general_are_not_described_by_the_newest_one():
+    records = _potassium(("6.2", "Critical"), ("4.1", "Normal"))
+    for name in ("potassium results are", "potassium levels are", "potassium values were"):
+        assert _texts(records, f"Your {name} flagged Normal.") == [[]]
+        assert len(_texts(records[1:], f"Your {name} flagged Normal.")[0]) == 1
+    assert len(_texts(records, "Your potassium result is flagged Normal.")[0]) == 1
+
+
+@pytest.mark.parametrize("status", ["Completed", "Canceled", "Missed", "Scheduled"])
+def test_only_a_visit_that_took_place_is_told_as_one(status):
+    def visit(day):
+        row = {"id": 1, "title": "Colonoscopy", "appointment_date": day, "status": status}
+        return list(ai_chat._dated_records("appointment", [row], "appointment_date"))
+
+    for day, is_possible in ((_day(-9), status in {"Completed", "Scheduled"}), (_day(9), False)):
+        assert bool(_texts(visit(day), f"You had Colonoscopy on {day}.")[0]) == is_possible
+    is_told = status in {"Completed", "Scheduled"}
+    assert bool(_texts(visit(_day(-9)), f"Colonoscopy was {status.lower()} on {_day(-9)}.")[0]) == is_told
+    assert bool(_texts(visit(_day(-9)), f"On {_day(-9)}, Colonoscopy was {status.lower()}.")[0]) == is_told
+    assert len(_texts(visit(_day(9)), f"Colonoscopy is on {_day(9)}.")[0]) == 1
+
+
+def test_a_reminder_is_told_as_done_only_when_it_is_and_never_with_its_due_date():
+    records = _reminders(("Flu shot", _day(9), "Completed"), ("Eye exam", _day(-9), "Upcoming"), ("Refill", _day(-9), "Dismissed"))
+    wrong = ["You had Eye exam.", "You had Refill.", f"Flu shot is completed on {_day(9)}.", f"Refill is dismissed on {_day(-9)}."]
+    assert _texts(records, *wrong) == [[]] * 4
+    assert _texts(records, "Flu shot is completed.") == [['"Flu shot" is completed.']]
+
+
+def test_a_medicine_is_not_said_to_be_stopped_only_for_a_while():
+    records = _medicines({"name": "Zoloft", "status": "Stopped", "end_date": "2026-01-01"}, {"name": "Iron", "status": "Paused", "end_date": "2026-01-01"})
+    assert _texts(records, "Zoloft was stopped until 2026-01-01.", "Iron is paused until 2026-01-01.") == [[], []]
+
+
+def test_no_abnormal_results_says_how_many_were_never_flagged():
+    flagged = _labs(("Zinc", "61", "u", "Normal", "2026-01-01"))
+    unflagged = _labs(("LDL", "400", "mg/dL", None, "2026-01-01"), ("Iron", "9", "u", None, "2026-01-01"))
+    said = "There are no abnormal results recorded."
+    assert _texts(flagged, said) == [[said]]
+    assert _texts([*flagged, *unflagged], said) == [[f"{said} (the source gave no flag: 2)"]]
+
+
+def test_an_older_or_milder_record_does_not_hide_another():
+    pain = [Record(f"entry{i}", "entry", "Chest pain", (("severity", how),), day) for i, (how, day) in enumerate((("3", "2026-12-01"), ("9", "2027-01-01")))]
+    assert _texts(pain, "Chest pain is 3/10.") == [[]]
+    assert len(_texts(pain, "Chest pain on 2026-12-01 was 3/10.")[0]) == 1
+    fever = [Record("entry1", "entry", "Fever", (), "2019-01-01")]
+    assert _texts(fever, "You have Fever.") == [[]]
+    assert len(_texts(fever, "You had Fever on 2019-01-01.")[0]) == 1
+    allergies = [
+        Record("allergy1", "allergy", "Penicillin", (("reaction", "anaphylaxis"), ("severity", "Severe"))),
+        Record("allergy2", "allergy", "Penicillin", (("reaction", "itching"),)),
+    ]
+    assert _texts(allergies, "You are allergic to penicillin, which causes itching.") == [
+        ["You are allergic to penicillin, which causes itching. (Penicillin: another record of it says anaphylaxis, severe)"]
+    ]
+
+
+@pytest.mark.parametrize(
+    ("kind", "name", "sentences"),
+    [
+        ("allergy", "No known drug allergies", ["You have one allergy: No known drug allergies.", "You are allergic to No known drug allergies."]),
+        ("allergy", "Drug allergies: none", ["You have one allergy.", "There is one allergy recorded."]),
+        ("medication", "None", ["You have one active medication: None.", "You are taking None."]),
+    ],
+)
+def test_a_record_that_says_nothing_is_not_counted_or_listed(kind, name, sentences):
+    records = [Record("one", kind, name, marks=frozenset({"active"}))]
+    assert _texts(records, *sentences) == [[]] * 2
+
+
+def test_two_records_of_one_medicine_are_not_counted_as_two_medicines():
+    records = _medicines({"name": "Warfarin", "dose": "5 mg"}, {"name": "warfarin", "dose": "2 mg"}, {"name": "Zinc"})
+    wrong = ["You have three active medications.", "You have three active medications: Warfarin 5 mg, warfarin 2 mg and Zinc."]
+    assert _texts(records, *wrong) == [[], []]
+    assert len(_texts(records[1:], "You have two active medications.")[0]) == 1
+
+
+@pytest.mark.parametrize(("written", "kept_number"), [(">60", 60), ("<5", 5), ("5.0", 3.0)])
+def test_a_limit_or_an_old_number_is_never_compared(written, kept_number):
+    rows = [
+        {"id": 1, "test_name": "eGFR", "result_value": written, "numeric_value": kept_number, "unit": "u", "flag": "Normal", "lab_date": "2026-01-01"},
+        {"id": 2, "test_name": "eGFR", "result_value": "4", "numeric_value": 4, "unit": "u", "flag": "Normal", "lab_date": "2026-02-01"},
+    ]
+    ways = [f"eGFR {way} from {written} u on 2026-01-01 to 4 u on 2026-02-01." for way in ("rose", "fell")]
+    assert [bool(kept) for kept in _texts(list(ai_chat._lab_records(rows)), *ways)] == [False, written == "5.0"]
+
+
+def test_an_active_medicine_is_not_told_as_past():
+    records = _medicines({"name": "Warfarin", "dose": "5 mg", "start_date": "2020-01-01"})
+    assert _texts(records, "Warfarin was 5 mg.", "Warfarin was active.") == [[], []]
+    assert len(_texts(records, "Warfarin was started on 2020-01-01.")[0]) == 1
+    assert len(_texts(records, "Warfarin is 5 mg.")[0]) == 1
+
+
+def test_no_order_of_three_results_gets_a_false_change_past_the_check():
+    days = ("2026-01-01", "2026-02-01", "2026-03-01")
+    is_true = {"rose to": lambda a, b: b > a, "fell to": lambda a, b: b < a, "then": lambda _a, _b: True}
+    for values in product((4.0, 5.0, 6.0), repeat=3):
+        records = _labs(*(("Potassium", str(value), "u", "Normal", day) for value, day in zip(values, days, strict=True)))
+        for order in permutations(range(3)):
+            first, second, third = ((values[i], f"{values[i]} u on {days[i]}") for i in order)
+            in_order = order == (0, 1, 2)
+            for one, two in product(is_true, repeat=2):
+                told = f"Potassium was {first[1]}, {one} {second[1]}, {two} {third[1]}."
+                is_right = in_order and is_true[one](first[0], second[0]) and is_true[two](second[0], third[0])
+                assert bool(_texts(records, told)[0]) == is_right, told
+            [loose] = _texts(records, f"Potassium was {first[1]}, rose to {second[1]} and {third[1]}.")
+            assert loose == []

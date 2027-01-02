@@ -9,6 +9,7 @@ from pathlib import Path
 
 import ai_config
 import services
+import validation
 from ai_notices import EMERGENCY_NOTICE, JUDGEMENT_NOTICE, asks_for_judgement, needs_emergency_notice
 from ai_safety import KINDS, Checked, Gate, Record, normalize, same_name
 from models import LAB_FLAGS, is_source_flagged
@@ -259,7 +260,7 @@ def _lab_records(rows: Sequence[dict]) -> Iterable[Record]:
             day,
             frozenset({"latest"} if is_latest else ()),
             row.get("notes") or "",
-            row.get("numeric_value"),
+            validation.number_after_edit(row["result_value"], row.get("numeric_value")) if row.get("result_value") else row.get("numeric_value"),
             f"the source flagged it {flag}" if is_source_flagged(flag) else "",
             str(row.get("unit") or "").lower(),
         )
