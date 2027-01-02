@@ -204,6 +204,8 @@ def web_results(tree: Path, files: list[str], *words: str) -> dict[str, str]:
     found = {}
     for suite in json.loads(report.read_text())["testResults"] if report.exists() else ():
         file = suite["name"].rsplit("/web/", 1)[-1]
+        if suite.get("status") == "failed" and not suite["assertionResults"]:
+            found[f"web/{file}"] = "error"
         for case in suite["assertionResults"]:
             places = WEB_WHERE.findall(" ".join(case.get("failureMessages", [])))
             crashed = case["status"] == "failed" and places and not re.search(r"\.test\.|test-", places[0])

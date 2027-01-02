@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import subprocess
 from concurrent.futures import ThreadPoolExecutor
+from types import SimpleNamespace
 
 import guard
 import proof_page
@@ -500,6 +501,19 @@ def test_page_tests_are_read_one_by_one(tmp_path, monkeypatch):
     assert prove.results(tmp_path, ["web/src/other.test.tsx::opens"]) == {"slow": "slow"}
     monkeypatch.setattr(prove, "run", lambda words, cwd: True)
     assert prove.results(tmp_path, ["web/src/a.test.tsx::opens"]) == {}
+
+
+def test_a_break_that_keeps_a_page_from_loading_is_not_counted_as_unnoticed(tmp_path, monkeypatch):
+    opens = {"title": "opens", "status": "passed"}
+    unloaded = {"name": "/copy/web/src/a.test.tsx", "status": "failed", "assertionResults": []}
+    other = {"name": "/copy/web/src/b.test.tsx", "status": "passed", "assertionResults": [opens]}
+    said: list[dict] = []
+    monkeypatch.setattr(prove, "run", lambda words, cwd: (tmp_path / "results.json").write_text(json.dumps({"testResults": said})))
+    mutant = prove.Mutant("web/src/a.tsx", 1, 0, 1, "b", "a")
+    trees = SimpleNamespace(with_change=lambda file, change, look: look(tmp_path))
+    for suites, state in (([unloaded], "broken"), ([unloaded, other], "broken"), ([other], "missed"), ([], "missed")):
+        said[:] = suites
+        assert prove.try_mutant(trees, mutant, [])["state"] == state
 
 
 def test_the_guard_answers_with_its_exit_code(project, tmp_path_factory, monkeypatch, capsys):
