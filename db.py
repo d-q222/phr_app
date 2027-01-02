@@ -354,8 +354,6 @@ _COMPARE = {"gte": operator.ge, "lte": operator.le, "": operator.eq}
 def _filter(table: str, key: str, value: object):
     name, _, kind = key.partition("__")
     column = _column(table, name, "filter")
-    if kind == "like":
-        return column.icontains(str(value), autoescape=True), lambda written: str(value).lower() in str(written).lower()
     if kind not in _COMPARE:
         raise ValueError(f"Unsupported filter column: {key}")
     compare = _COMPARE[kind]

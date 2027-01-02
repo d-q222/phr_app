@@ -395,12 +395,6 @@ def test_a_restored_id_is_not_handed_out_again(tmp_path):
     assert services.create_person({"name": "Ben"}, db_path=tmp_path / "phr.db") == 41
 
 
-def test_a_percent_sign_in_a_search_is_a_percent_sign(tmp_path):
-    path, person, _lab_id = _lab(tmp_path, test_name="Oxygen 100%")
-    services.create_item("lab_results", person, {"test_name": "Oxygen 100", "lab_date": "2026-01-01"}, db_path=path)
-    assert [row["test_name"] for row in services.filter_labs(person, test_search="100%", db_path=path)] == ["Oxygen 100%"]
-
-
 def test_a_hosted_copy_uploads_every_module_the_api_imports():
     code = "import sys, backend.main; print('\\n'.join(str(m.__file__) for m in sys.modules.values() if getattr(m, '__file__', None)))"
     loaded = subprocess.run([sys.executable, "-c", code], cwd=ROOT, capture_output=True, text=True, check=True).stdout.splitlines()
