@@ -417,6 +417,15 @@ def test_one_job_that_did_not_succeed_spoils_the_page(evidence, job, result):
     assert proof_page.headline(found)[0] == "Do not trust this version yet"
 
 
+def test_the_list_of_what_ran_shows_each_job_as_it_ended(evidence):
+    [failed, lost, *_] = proof_page.JOBS
+    found = proof_page.gather(evidence, {job: state for job, state in (ALL_GREEN | {failed: "failure"}).items() if job != lost}, "abc")
+    ran = proof_page.page(found, "https://example.com/run", evidence).split("What ran")[1]
+    said = {job: ran.split(f"<span>{words}</span>")[1].split("</li>")[0] for job, words in proof_page.JOBS.items()}
+    wanted = dict.fromkeys(proof_page.JOBS, "<b class='good'>passed</b>") | {failed: "<b class='bad'>failure</b>", lost: "<b class='bad'>did not run</b>"}
+    assert said == wanted
+
+
 @pytest.mark.parametrize("lost", ["prove/prove.json", "guard/guard.json", "walkthrough/steps.json"])
 def test_evidence_that_is_missing_or_from_another_version_spoils_the_page(evidence, lost):
     if lost.endswith("steps.json"):

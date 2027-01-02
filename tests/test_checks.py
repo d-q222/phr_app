@@ -49,6 +49,43 @@ def test_each_project_rule_catches_its_mistake(project, mistake):
     assert all(reason in problem for problem in found)
 
 
+@pytest.mark.parametrize(
+    ("name", "text", "line"),
+    [
+        ("tool.py", "count = 1\n\nsize = 2  # a note\n", 3),
+        ("tool.py", 'def go():\n    name = "é"\n    return name\n\n\ndef stop():\n    """Stops."""\n', 7),
+        ("page.tsx", "const a = 1;\nconst b = 2; // a note\n", 2),
+        ("notes.md", "one\ntwo\n/Us" + "ers/someone/files\n", 3),
+        ("tool.py", 'a = 1\nwhere = "https://records.example.net/x"\n', 2),
+        ("README.md", "See\n\n`gone/away.py`.\n", 3),
+        ("README.md", "See\n`clean.py::test_gone`.\n", 2),
+    ],
+)
+def test_a_broken_rule_names_its_line(project, name, text, line):
+    (project / name).write_text(text)
+    [problem] = check_project.problems()
+    assert problem.startswith(f"{name}:{line}: ")
+
+
+def test_a_script_that_cannot_run_and_a_loose_color_are_found(project):
+    (project / "web/src").mkdir(parents=True)
+    (project / "web/src/styles.css").write_text("a { color: #fff }\n")
+    (project / "web/src/page.css").write_text("a { color: red }\n")
+    (project / "start.sh").write_text("true\n")
+    (project / "start.sh").chmod(0o755)
+    assert list(check_project.problems()) == []
+    (project / "web/src/page.css").write_text("a { color: #fff }\n")
+    (project / "start.sh").chmod(0o644)
+    assert {problem.split(":")[0] for problem in check_project.problems()} == {"web/src/page.css", "start.sh"}
+
+
+def test_only_the_app_itself_is_held_to_known_hosts(project):
+    for name in ("tests/test_tool.py", "web/src/page.test.ts", "web/src/page.ts", "scripts/tool.py"):
+        (project / name).parent.mkdir(parents=True, exist_ok=True)
+        (project / name).write_text('where = "https://records.example.net/x"\n')
+    assert {problem.split(":")[0] for problem in check_project.problems()} == {"web/src/page.ts", "scripts/tool.py"}
+
+
 @pytest.mark.skipif(shutil.which("git") is None, reason="needs git")
 @pytest.mark.parametrize(
     ("name", "text"),

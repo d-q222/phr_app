@@ -68,3 +68,37 @@ def test_a_demo_without_proof_of_the_version_it_shows_fails(monkeypatch, proof):
     _site(monkeypatch, proof=proof)
     [problem] = check_demo.problems("")
     assert "held up" in problem
+
+
+@pytest.mark.parametrize(
+    ("path", "answer", "says"),
+    [
+        ("/api/health", (200, b'{"demo": false}'), "it does not say it is a demo"),
+        ("/api/health", (500, b'{"demo": true}'), "it does not say it is a demo"),
+        ("/", (200, b"<p>Something else</p>"), "the page does not open: 200"),
+        ("/", (500, PAGE), "the page does not open: 500"),
+        ("/api/people", (500, b"[]"), "the fictional family is not shown: 500"),
+    ],
+)
+def test_a_demo_that_answers_wrongly_fails(monkeypatch, path, answer, says):
+    _site(monkeypatch)
+    right = check_demo.call
+    monkeypatch.setattr(check_demo, "call", lambda asked, body=None: (*answer, check_demo.NEEDED_HEADERS) if asked == path else right(asked, body))
+    assert says in check_demo.problems("")
+
+
+@pytest.mark.parametrize(("bad_looks", "failed"), [(0, 0), (1, 0), (4, 0), (5, 1)])
+def test_a_demo_gets_a_minute_to_come_up_and_then_fails_the_check(monkeypatch, capsys, bad_looks, failed):
+    looks, waited = [], []
+
+    def look(version):
+        looks.append(version)
+        return ["it is down"] if len(looks) <= bad_looks else []
+
+    monkeypatch.setattr(check_demo, "problems", look)
+    monkeypatch.setattr(check_demo.time, "sleep", waited.append)
+    monkeypatch.setattr(check_demo.sys, "argv", ["check_demo.py", "abc"])
+    assert check_demo.main() == failed
+    assert set(looks) == {"abc"}
+    assert (sum(waited) > 30) == (bad_looks >= 4)
+    assert ("it is down" in capsys.readouterr().out) == bool(failed)
