@@ -6,6 +6,7 @@ import {
   firstLatest,
   flagHistory,
   headlinePoints,
+  normalName,
   latestDay,
   medicationSpans,
   missingNumbers,
@@ -196,7 +197,7 @@ function Count({ label, value }: { label: string; value: string | number }) {
 
 function Trends({ points, medications, first }: { points: Point[]; medications: HealthRecord[]; first?: string | null }) {
   const names = [...new Set(points.map((point) => point.record))].toSorted();
-  const [chosen, setChosen] = useState([names.find((name) => name === first) ?? names[0]]);
+  const [chosen, setChosen] = useState([names.find((name) => normalName(name) === normalName(first)) ?? names[0]]);
   const shown = points.filter((point) => chosen.includes(point.record));
   const spans = medicationSpans(medications, today());
   const domain = timeDomain([...shown.map((point) => point.time), ...spans.flatMap((span) => [span.start, span.end])]);

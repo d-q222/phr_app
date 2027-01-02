@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Iterator
+from io import StringIO
 from pathlib import Path
 
 import db
@@ -19,6 +21,7 @@ from validation import (
     validate_person,
     validate_reminder,
     validate_wearable,
+    with_usual_day,
 )
 
 BACKUP_VALIDATORS = {
@@ -70,15 +73,26 @@ def _csv_cell(row, column: str) -> str:
     return "" if text in _CSV_NA_TOKENS else text
 
 
-def import_labs_csv(file_obj, person_id: int, db_path: Path | str | None = None) -> dict:
-    db_path = db.DB_PATH if db_path is None else db_path
+def _csv_rows(file_obj) -> Iterator[tuple[int, dict]]:
     import pandas as pd
 
-    frame = pd.read_csv(file_obj, dtype=str, keep_default_na=False)
+    written = file_obj.read()
+    text = written.decode("utf-8-sig") if isinstance(written, bytes) else written
+    table = text.lstrip()
+    line = 2 + text[: len(text) - len(table)].count("\n")
+    for row in pd.read_csv(StringIO(table), dtype=str, keep_default_na=False, skip_blank_lines=False).fillna("").to_dict("records"):
+        if any(row.values()):
+            yield line, row
+        line += 1 + sum(value.count("\n") for value in row.values())
+
+
+def import_labs_csv(file_obj, person_id: int, db_path: Path | str | None = None) -> dict:
+    db_path = db.DB_PATH if db_path is None else db_path
+    rows = list(_csv_rows(file_obj))
     imported = 0
     skipped = []
     with db.write_transaction(db_path) as connection:
-        for index, row in frame.fillna("").iterrows():
+        for line, row in rows:
             data = {
                 "test_name": _csv_cell(row, "test_name"),
                 "result_value": _csv_cell(row, "result_value"),
@@ -91,8 +105,10 @@ def import_labs_csv(file_obj, person_id: int, db_path: Path | str | None = None)
                 "notes": _csv_cell(row, "notes"),
             }
             errors = validate_lab(data)
+            if is_blank(data["result_value"]) and is_blank(data["numeric_value"]):
+                errors.append("There is no result. The column must be called result_value.")
             if errors:
-                skipped.append({"row": int(index) + 2, "errors": errors})
+                skipped.append({"row": line, "errors": errors})
                 continue
             data["numeric_value"] = normalize_optional_number(data["numeric_value"])
             if data["numeric_value"] is None:
@@ -106,25 +122,18 @@ def import_labs_csv(file_obj, person_id: int, db_path: Path | str | None = None)
 
 def import_wearables_csv(file_obj, person_id: int, db_path: Path | str | None = None) -> dict:
     db_path = db.DB_PATH if db_path is None else db_path
-    import pandas as pd
-
-    frame = pd.read_csv(file_obj, dtype=str)
+    rows = list(_csv_rows(file_obj))
     imported = 0
     skipped = []
     with db.write_transaction(db_path) as connection:
-        for index, row in frame.fillna("").iterrows():
-            data = {
-                "metric_type": row.get("metric_type", ""),
-                "value": row.get("value", ""),
-                "unit": row.get("unit", ""),
-                "timestamp": row.get("timestamp", ""),
-                "source": row.get("source", ""),
-            }
+        for line, row in rows:
+            data: dict[str, object] = {column: _csv_cell(row, column) for column in ("metric_type", "value", "unit", "timestamp", "source")}
             errors = validate_wearable(data)
             if errors:
-                skipped.append({"row": int(index) + 2, "errors": errors})
+                skipped.append({"row": line, "errors": errors})
                 continue
-            data["value"] = float(data["value"])
+            data["value"] = float(str(data["value"]))
+            data["timestamp"] = with_usual_day(str(data["timestamp"]))
             services.create_item("wearable_records", person_id, data, db_path=db_path, connection=connection)
             imported += 1
     return {"imported": imported, "skipped": skipped}

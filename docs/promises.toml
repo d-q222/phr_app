@@ -120,6 +120,20 @@ find = "    return {table: list_records(table, order_by=\"id\", descending=False
 replace = "    return {table: list_records(table, order_by=\"id\", descending=False, db_path=db_path) if table != \"allergies\" else [] for table in TABLES}"
 
 [[promise]]
+id = "backup-never-overwrites"
+area = "Keeping records"
+says = "Adding a backup never replaces one record with a different one, even when the file was edited by hand."
+tests = [
+  "tests/test_storage.py::test_a_backup_row_without_a_stamp_never_replaces_a_different_record",
+  "tests/test_storage.py::test_a_backup_person_without_a_stamp_never_replaces_a_different_person",
+]
+[[promise.sabotage]]
+what = "a record with the same number is taken for the same record"
+file = "db.py"
+find = "            return found[\"id\"] if all(incoming.get(key) == found[key] for key in same) else None"
+replace = "            return found[\"id\"]"
+
+[[promise]]
 id = "bad-file-changes-nothing"
 area = "Bringing records in"
 says = "A broken or unsafe file changes nothing."
@@ -178,6 +192,26 @@ find = "            if not read:\n"
 replace = "            if False:\n"
 
 [[promise]]
+id = "denied-is-never-saved"
+area = "Bringing records in"
+says = "What the hospital denies, did not finish or took back is named on the screen and never saved as yours. \"No known allergies\" does not become an allergy."
+tests = [
+  "tests/test_hospital_records.py::test_an_entry_that_says_there_is_none_is_named_and_never_saved",
+  "tests/test_hospital_records.py::test_an_entry_taken_back_as_a_whole_is_not_saved",
+  "tests/test_hospital_records.py::test_what_the_source_denies_or_takes_back_is_reported_and_never_saved",
+]
+[[promise.sabotage]]
+what = "\"no known allergies\" is saved as an allergy"
+file = "incoming.py"
+find = "    if table in _KIND and "
+replace = "    if False and "
+[[promise.sabotage]]
+what = "a problem the hospital took back is saved"
+file = "ccda.py"
+find = "yield observation, _is_withdrawn(act) or _is_withdrawn(observation)"
+replace = "yield observation, False"
+
+[[promise]]
 id = "lab-report-never-guesses"
 area = "Bringing records in"
 says = "A pasted lab report is read line by line. A line that could mean two things is shown as not read, and only what you leave ticked is saved."
@@ -186,12 +220,24 @@ tests = [
   "tests/test_lab_report.py::test_nothing_it_reads_was_made_up_or_passed_over",
   "tests/test_lab_report.py::test_reading_saves_nothing_and_names_what_it_could_not_read",
   "tests/test_lab_report.py::test_only_the_chosen_lines_are_saved_and_never_twice",
+  "tests/test_lab_report.py::test_a_limit_keeps_its_sign_and_is_never_an_exact_number",
+  "tests/test_lab_report.py::test_a_line_that_can_be_read_two_ways_is_listed_and_not_saved",
 ]
 steps = ["a pasted lab report saves only what stays ticked"]
 [[promise.sabotage]]
 what = "two numbers on a line are read as one result"
 file = "lab_report.py"
 find = 'LOOSE_NUMBER.search(found["test_name"]) or '
+replace = ""
+[[promise.sabotage]]
+what = "a result of more than 60 is saved as exactly 60"
+file = "lab_report.py"
+find = "(?P<result_value>(?:(?:{SAID_LIMIT}) ?)?"
+replace = "(?P<result_value>(?:(?:[<>]=?) ?)?"
+[[promise.sabotage]]
+what = "a result of about 0.01 is saved as exactly 0.01"
+file = "lab_report.py"
+find = 'UNSURE_NAME.search(found["test_name"]) or '
 replace = ""
 [[promise.sabotage]]
 what = "every result is saved, ticked or not"
@@ -285,12 +331,24 @@ says = "An AI sentence that the records do not prove is never shown."
 tests = [
   "tests/test_ai_safety.py::test_false_or_unsupported_sentences_are_not_shown",
   "tests/test_ai_safety.py::test_known_attacks_show_nothing_unsafe",
+  "tests/test_ai_safety.py::test_a_word_about_two_records_is_shown_only_when_it_is_true_of_both",
+  "tests/test_ai_safety.py::test_no_order_of_three_results_gets_a_false_change_past_the_check",
 ]
 [[promise.sabotage]]
 what = "every sentence passes the check"
 file = "ai_safety.py"
 find = "        raise problem or _Refused(\"names no record\")"
 replace = "        return Checked(shown, ())"
+[[promise.sabotage]]
+what = "a word said of two records is checked for only one of them"
+file = "ai_safety.py"
+find = "        _spread(clauses)\n"
+replace = ""
+[[promise.sabotage]]
+what = "a value added to a comparison is not compared"
+file = "ai_safety.py"
+find = "        if any(clause.ways) and \"\" in clause.ways[1:]:"
+replace = "        if False:"
 
 [[promise]]
 id = "emergency-line"
@@ -388,6 +446,18 @@ what = "touching a chart reads out nothing"
 file = "web/src/charts/Charts.tsx"
 find = "setNear(nearestMark(event.currentTarget, event, width));"
 replace = "setNear(event ? null : nearestMark(event.currentTarget, event, width));"
+
+[[promise]]
+id = "controls-have-names"
+area = "Using it"
+says = "Every button, link and box has a name that a screen reader can say, and headings come in order."
+tests = ["web/src/pages/body-and-conditions.test.tsx::everything that can be pressed or filled in has a name a screen reader can say"]
+steps = ["a screen reader finds a name for every control and headings in order"]
+[[promise.sabotage]]
+what = "the date slider has no name"
+file = "web/src/charts/ResultChart.tsx"
+find = "          aria-label=\"Date\"\n"
+replace = ""
 
 [[promise]]
 id = "readings-in-words"
@@ -530,16 +600,16 @@ says = "Files from real hospitals, real lab reports and a real iPhone. The reade
 says = "Medical wording. Facts were checked against official pages, but no doctor or nurse has reviewed the app."
 
 [[unproven]]
-says = "Every possible AI sentence. Known attacks are blocked, but free text can always be reworded."
+says = "Every possible AI sentence. On January 2, 2027, three searches found about 31 kinds of misleading sentence that the check let through. Each is now blocked, but every search found some, so more may be left."
 
 [[unproven]]
 says = "A deliberate attack on the server by a security expert."
 
 [[unproven]]
-says = "Safari, Firefox and screen readers. The walkthrough uses Chrome."
+says = "Safari, Firefox, and how the app sounds in a real screen reader. The walkthrough uses Chrome and checks only that names are there."
 
 [[unproven]]
-says = "Older code is less closely watched than new code. On January 1, 2027, 50 of 143 random breaks across the whole app went unnoticed."
+says = "Older code is less closely watched than new code. On January 2, 2027, about 12 in 100 random breaks in the server and 18 in 100 in the web pages went unnoticed. No test notices a break in the 3D drawing of the body."
 
 [[unproven]]
 says = "A change to the checking steps on GitHub themselves. The separate guard that would catch one is written, but GitHub will not start it until the owner allows it."

@@ -105,6 +105,15 @@ async function fits(where) {
   check(extra <= 1, `${where} is ${extra}px wider than the screen`);
 }
 
+async function canBeHeard(where) {
+  const spoken = (await page.locator("body").ariaSnapshot()).split("\n").map((line) => line.trim());
+  const nameless = spoken.filter((line) => /^- (button|link|textbox|searchbox|combobox|checkbox|radio|slider|spinbutton|img|dialog)( \[[^\]]*\])*(:.*)?$/.test(line));
+  check(nameless.length === 0, `${where} has something without a name: ${nameless.slice(0, 5).join(", ")}`);
+  const levels = spoken.flatMap((line) => /^- heading .*\[level=(\d)\]/.exec(line)?.[1] ?? []).map(Number);
+  check(levels.filter((level) => level === 1).length === 1, `${where} has ${levels.filter((level) => level === 1).length} main headings`);
+  check(levels.every((level, index) => index === 0 || level <= levels[index - 1] + 1), `${where} skips a level of headings: ${levels.join(" ")}`);
+}
+
 async function backup() {
   await visit(1, "files");
   const [file] = await Promise.all([page.waitForEvent("download"), page.getByRole("link", { name: "Export JSON backup for everyone" }).click()]);
@@ -179,6 +188,12 @@ const steps = {
       await button(next).click();
       await page.reload();
       check((await shade()) === (colors === "bright" ? "dark" : "light"), `"${next}" was not remembered`);
+    }
+  },
+  "a screen reader finds a name for every control and headings in order": async () => {
+    for (const id of await pageIds(alex.id)) {
+      await visit(alex.id, id);
+      await canBeHeard(id);
     }
   },
   "each health insight is its own report, for one person": async () => {

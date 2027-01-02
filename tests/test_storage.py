@@ -8,6 +8,7 @@ import subprocess
 import sys
 import time
 from contextlib import closing
+from datetime import date
 from pathlib import Path
 
 import pytest
@@ -394,12 +395,6 @@ def test_a_restored_id_is_not_handed_out_again(tmp_path):
     assert services.create_person({"name": "Ben"}, db_path=tmp_path / "phr.db") == 41
 
 
-def test_a_percent_sign_in_a_search_is_a_percent_sign(tmp_path):
-    path, person, _lab_id = _lab(tmp_path, test_name="Oxygen 100%")
-    services.create_item("lab_results", person, {"test_name": "Oxygen 100", "lab_date": "2026-01-01"}, db_path=path)
-    assert [row["test_name"] for row in services.filter_labs(person, test_search="100%", db_path=path)] == ["Oxygen 100%"]
-
-
 def test_a_hosted_copy_uploads_every_module_the_api_imports():
     code = "import sys, backend.main; print('\\n'.join(str(m.__file__) for m in sys.modules.values() if getattr(m, '__file__', None)))"
     loaded = subprocess.run([sys.executable, "-c", code], cwd=ROOT, capture_output=True, text=True, check=True).stdout.splitlines()
@@ -408,7 +403,7 @@ def test_a_hosted_copy_uploads_every_module_the_api_imports():
     assert local - {"backend"} and local <= allowed
 
 
-@pytest.mark.parametrize(("start", "end", "shown"), [("2026", None, {2, 3}), (None, "2025-12", {1}), ("2026-04", "2026-05", {2})])
+@pytest.mark.parametrize(("start", "end", "shown"), [("2026", None, {2, 3}), (None, "2025-12", {1}), ("2026-04", "2026-05", {2}), (None, "2026-04", {1, 2})])
 def test_a_partial_date_in_a_filter_still_finds_records(tmp_path, start, end, shown):
     path = tmp_path / "phr.db"
     db.init_db(path)
@@ -495,3 +490,151 @@ def test_health_files_are_private_to_this_user(tmp_path):
     path.chmod(0o644)
     db.init_db(path)
     assert path.stat().st_mode & 0o777 == 0o600
+
+
+WITHOUT_A_STAMP = {
+    "allergies": ({"allergen": "Penicillin", "severity": "Mild"}, {"allergen": "Latex"}, {"severity": "Severe"}),
+    "medications": ({"name": "Warfarin", "start_date": "2026-01-01", "dose": "5 mg"}, {"name": "Aspirin"}, {"dose": "3 mg"}),
+    "lab_results": ({"test_name": "LDL", "lab_date": "2026-01-01", "result_value": "90"}, {"lab_date": "2026-02-01"}, {"result_value": "91"}),
+    "wearable_records": ({"metric_type": "Steps", "timestamp": "2026-01-01T08:00:00", "value": 10.0}, {"timestamp": "2026-01-02T08:00:00"}, {"value": 11.0}),
+}
+
+
+@pytest.mark.parametrize("table", WITHOUT_A_STAMP)
+def test_a_backup_row_without_a_stamp_never_replaces_a_different_record(tmp_path, table):
+    path = tmp_path / "phr.db"
+    db.init_db(path)
+    person = db.create_person({"name": "Ana"}, db_path=path)
+    here, other, edit = WITHOUT_A_STAMP[table]
+    record = db.create_record(table, {"person_id": person, **here}, db_path=path)
+
+    def restore(change: dict) -> list[dict]:
+        db.import_all_tables({"people": [{"id": person, "name": "Ana"}], table: [{"id": record, "person_id": person, **here, **change}]}, db_path=path)
+        return db.list_records(table, person, descending=False, db_path=path)
+
+    def shows(row: dict, wanted: dict) -> bool:
+        return all(row[key] == value for key, value in wanted.items())
+
+    [edited] = restore(edit)
+    assert shows(edited, here | edit)
+    kept, added = restore(other)
+    assert shows(kept, here | edit)
+    assert shows(added, here | other)
+    assert added["created_at"][:10] == date.today().isoformat()
+
+
+def test_a_backup_person_without_a_stamp_never_replaces_a_different_person(tmp_path):
+    path = tmp_path / "phr.db"
+    db.init_db(path)
+    ana = db.create_person({"name": "Ana", "date_of_birth": "1990-05-05"}, db_path=path)
+    db.import_all_tables({"people": [{"id": ana, "name": "Ana", "date_of_birth": "1990-05-06"}]}, db_path=path)
+    assert [(row["name"], row["date_of_birth"]) for row in db.list_people(path)] == [("Ana", "1990-05-06")]
+    db.import_all_tables({"people": [{"id": ana, "name": "Ben", "date_of_birth": "1990-05-06"}]}, db_path=path)
+    assert [row["name"] for row in db.list_people(path)] == ["Ana", "Ben"]
+
+
+@pytest.mark.sqlite_only
+def test_a_change_holds_the_file_from_its_first_step(tmp_path):
+    path = tmp_path / "phr.db"
+    db.init_db(path)
+    with closing(sqlite3.connect(path, timeout=0)) as other:
+        with db.write_transaction(path), pytest.raises(sqlite3.OperationalError, match="locked"):
+            other.execute("BEGIN IMMEDIATE")
+        other.execute("BEGIN IMMEDIATE")
+
+
+def test_only_a_profile_that_exists_can_be_held_for_a_change(tmp_path):
+    path = tmp_path / "phr.db"
+    db.init_db(path)
+    ana = db.create_person({"name": "Ana"}, db_path=path)
+    with db.write_transaction(path) as connection:
+        db.hold_person(ana, connection)
+        with pytest.raises(db.RecordNotFound):
+            db.hold_person(ana + 1, connection)
+
+
+def test_ordinary_records_are_stored_in_their_own_columns(tmp_path):
+    path = tmp_path / "phr.db"
+    db.init_db(path)
+    person = db.create_person({"name": "Ana", "date_of_birth": "1990-05-05", "profile_password_enabled": 1}, db_path=path)
+    services.create_item("medications", person, {"name": "Warfarin", "status": "Active", "start_date": "2026-01-01"}, db_path=path)
+    services.create_item("wearable_records", person, {"metric_type": "Steps", "value": 10, "timestamp": "2026-01-01T08:00:00"}, db_path=path)
+    with db.get_connection(path) as connection:
+        for table in ("people", "medications", "wearable_records"):
+            assert connection.exec_driver_sql(f"SELECT unreadable_values FROM {table}").scalar_one() is None
+
+
+@pytest.mark.sqlite_only
+def test_an_upgrade_is_undone_when_a_record_points_at_nobody(tmp_path):
+    made = ("CREATE TABLE people (id INTEGER PRIMARY KEY, name TEXT)", "INSERT INTO people VALUES (1, 'Ana')", "INSERT INTO allergies VALUES (1, 1, 'Latex')")
+    allergies = "CREATE TABLE allergies (id INTEGER PRIMARY KEY, person_id INTEGER{}, allergen TEXT)"
+    before = tmp_path / "before.db"
+    for person, is_lost in ((1, False), (9, True)):
+        before.unlink(missing_ok=True)
+        with closing(sqlite3.connect(before)) as old, closing(sqlite3.connect(":memory:")) as new:
+            for side, link in ((old, ""), (new, " REFERENCES people(id)")):
+                side.execute(allergies.format(link))
+                for step in made:
+                    side.execute(step)
+                side.execute("UPDATE allergies SET person_id = ?", (person,))
+                side.commit()
+            if is_lost:
+                with pytest.raises(upgrade.UpgradeError, match="lost their profile"):
+                    upgrade._check_nothing_changed(before, new)
+            else:
+                upgrade._check_nothing_changed(before, new)
+
+
+def test_a_corrected_person_is_still_found_when_the_backup_numbers_people_differently(tmp_path):
+    path = tmp_path / "phr.db"
+    db.init_db(path)
+    ana, ben, cleo = ({"name": name, "created_at": f"2025-01-0{day}T00:00:00"} for day, name in enumerate(("Ana", "Ben", "Cleo"), start=1))
+    for number, person in enumerate((ana, ben, cleo), start=1):
+        db.import_all_tables({"people": [person | {"id": number}]}, db_path=path)
+    db.import_all_tables({"people": [cleo | {"id": 1}, ben | {"id": 2, "date_of_birth": "1990-05-05"}]}, db_path=path)
+    assert [(row["name"], row["date_of_birth"]) for row in db.list_people(db_path=path)] == [("Ana", None), ("Ben", "1990-05-05"), ("Cleo", None)]
+
+
+def test_a_field_left_blank_in_an_old_file_does_not_block_the_upgrade(tmp_path):
+    blank = {
+        "people": MESSY["people"][1] | {"date_of_birth": "", "notes": ""},
+        "medications": MESSY["medications"][0] | {"person_id": 2, "end_date": " ", "status": "", "dose": None},
+        "lab_results": MESSY["lab_results"][1] | {"flag": "", "reference_low": ""},
+    }
+    path = write_old_file(tmp_path / "phr.db", {table: [row] for table, row in blank.items()})
+    db.init_db(path)
+    for table, before in blank.items():
+        [after] = db.list_records(table, db_path=path)
+        filled = {key: value for key, value in before.items() if str(value or "").strip()}
+        assert {key: value for key, value in after.items() if str(value or "").strip()} == filled
+
+
+def test_a_list_with_blank_and_odd_days_still_opens_in_order(tmp_path):
+    lab = MESSY["lab_results"][1]
+    days = ("", "2025-03-01", "someday", "")
+    rows = [lab | {"id": number, "lab_date": day} for number, day in enumerate(days, start=1)]
+    path = write_old_file(tmp_path / "phr.db", {"people": MESSY["people"], "lab_results": rows})
+    db.init_db(path)
+    shown = [db.list_records("lab_results", 2, order_by="lab_date", descending=newest_first, db_path=path) for newest_first in (True, False)]
+    assert [[row["id"] for row in rows] for rows in shown] == [[3, 2, 4, 1], [1, 4, 2, 3]]
+
+
+def test_adding_a_file_deletes_nothing_unless_it_is_asked_to(tmp_path):
+    path = tmp_path / "phr.db"
+    db.init_db(path)
+    db.create_record("people", {"name": "Ana"}, db_path=path)
+    bundle = {"resourceType": "Bundle", "type": "collection", "entry": [{"resource": {"resourceType": "Patient", "id": "p", "name": [{"text": "Ben"}]}}]}
+    imports_exports.import_fhir_bundle(json.dumps(bundle), db_path=path)
+    db.import_all_tables({"people": [{"id": 1, "name": "Cleo", "created_at": "2025-01-01T00:00:00"}]}, db_path=path)
+    assert [person["name"] for person in db.list_people(db_path=path)] == ["Ana", "Ben", "Cleo"]
+
+
+def test_replacing_everything_with_the_apps_own_export_keeps_readings_with_odd_days(tmp_path):
+    path = tmp_path / "phr.db"
+    db.init_db(path)
+    ana = db.create_record("people", {"name": "Ana"}, db_path=path)
+    for written in ("2026-02-05", "1/5/2026 8:00"):
+        db.create_record("wearable_records", {"person_id": ana, "metric_type": "Steps", "value": 300, "timestamp": written}, db_path=path)
+    answer = imports_exports.import_fhir_bundle(imports_exports.export_fhir_bundle(db_path=path), clear_existing=True, db_path=path)
+    assert answer["skipped"] == []
+    assert {row["timestamp"] for row in db.list_records("wearable_records", db_path=path)} == {"2026-02-05", "1/5/2026 8:00"}

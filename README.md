@@ -190,7 +190,8 @@ reads a C-CDA summary (XML), a FHIR file (JSON), a SMART Health Card, or a zip h
   name in the file so that you can check.
 - Common tests get one name, such as LDL Cholesterol, so that results from two labs line up. The source's own name is kept in
   the notes.
-- What the source denies, cancels or takes back is never saved. Importing the same file again adds nothing.
+- What the source denies, cancels or takes back is never saved. "No known allergies" is mentioned, not kept as an allergy.
+  Importing the same file again adds nothing.
 - One file must be about one person. A zip that mixes people is refused, and so is a file for another name when the birth
   dates cannot be compared.
 - The signature on a health card is not checked, because that needs the internet.
@@ -210,7 +211,7 @@ On the iPhone, open Health, tap your picture, then Export All Health Data. The s
   cannot tell whose export it is.
 
 Importing again adds only what is new. A day whose number changed is replaced, except that a day's steps and
-active minutes only go up, so an older export cannot undo a newer one.
+active minutes only go up and a weight is replaced only by a later one, so an older export cannot undo a newer one.
 
 ## Backups and imports
 

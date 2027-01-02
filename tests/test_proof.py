@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import subprocess
 from concurrent.futures import ThreadPoolExecutor
+from types import SimpleNamespace
 
 import guard
 import proof_page
@@ -417,6 +418,15 @@ def test_one_job_that_did_not_succeed_spoils_the_page(evidence, job, result):
     assert proof_page.headline(found)[0] == "Do not trust this version yet"
 
 
+def test_the_list_of_what_ran_shows_each_job_as_it_ended(evidence):
+    [failed, lost, *_] = proof_page.JOBS
+    found = proof_page.gather(evidence, {job: state for job, state in (ALL_GREEN | {failed: "failure"}).items() if job != lost}, "abc")
+    ran = proof_page.page(found, "https://example.com/run", evidence).split("What ran")[1]
+    said = {job: ran.split(f"<span>{words}</span>")[1].split("</li>")[0] for job, words in proof_page.JOBS.items()}
+    wanted = dict.fromkeys(proof_page.JOBS, "<b class='good'>passed</b>") | {failed: "<b class='bad'>failure</b>", lost: "<b class='bad'>did not run</b>"}
+    assert said == wanted
+
+
 @pytest.mark.parametrize("lost", ["prove/prove.json", "guard/guard.json", "walkthrough/steps.json"])
 def test_evidence_that_is_missing_or_from_another_version_spoils_the_page(evidence, lost):
     if lost.endswith("steps.json"):
@@ -491,6 +501,19 @@ def test_page_tests_are_read_one_by_one(tmp_path, monkeypatch):
     assert prove.results(tmp_path, ["web/src/other.test.tsx::opens"]) == {"slow": "slow"}
     monkeypatch.setattr(prove, "run", lambda words, cwd: True)
     assert prove.results(tmp_path, ["web/src/a.test.tsx::opens"]) == {}
+
+
+def test_a_break_that_keeps_a_page_from_loading_is_not_counted_as_unnoticed(tmp_path, monkeypatch):
+    opens = {"title": "opens", "status": "passed"}
+    unloaded = {"name": "/copy/web/src/a.test.tsx", "status": "failed", "assertionResults": []}
+    other = {"name": "/copy/web/src/b.test.tsx", "status": "passed", "assertionResults": [opens]}
+    said: list[dict] = []
+    monkeypatch.setattr(prove, "run", lambda words, cwd: (tmp_path / "results.json").write_text(json.dumps({"testResults": said})))
+    mutant = prove.Mutant("web/src/a.tsx", 1, 0, 1, "b", "a")
+    trees = SimpleNamespace(with_change=lambda file, change, look: look(tmp_path))
+    for suites, state in (([unloaded], "broken"), ([unloaded, other], "broken"), ([other], "missed"), ([], "missed")):
+        said[:] = suites
+        assert prove.try_mutant(trees, mutant, [])["state"] == state
 
 
 def test_the_guard_answers_with_its_exit_code(project, tmp_path_factory, monkeypatch, capsys):
@@ -577,3 +600,30 @@ def test_a_test_that_fails_before_anything_is_broken_says_why(tmp_path, capsys):
     with pytest.raises(SystemExit, match="::test_busy"):
         prove.who_runs(tmp_path, set())
     assert "The app did not start." in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    ("caught", "missed", "holds"), [(1, 1, True), (0, 2, False), (2, 1, True), (1, 2, False), (3, 1, True), (2, 2, False), (4, 1, True), (3, 2, False)]
+)
+def test_a_handful_of_small_breaks_is_judged_as_strictly_as_it_can_be(caught, missed, holds):
+    tried = [{"state": "caught"}] * caught + [{"state": "missed"}] * missed
+    assert (prove.mutant_problem(tried, 20) is None) == holds
+
+
+def test_a_break_deep_in_a_long_statement_runs_the_tests_of_the_whole_statement():
+    text = "SIZE = 1\ndef go(a):\n    b = a\n    return max(\n        b,\n        SIZE,\n        20,\n    )\n"
+    by_line = {1: {"import"}, 3: {"first"}, 4: {"start"}, 6: {"middle"}, 8: {"end"}}
+    tests = {line: prove.tests_for(prove.Mutant("go.py", line, 0, 1, "", ""), text, by_line) for line in (3, 4, 7)}
+    assert tests == {3: ["first"], 4: ["start"], 7: ["middle", "start"]}
+
+
+def test_page_code_is_broken_on_the_line_it_says():
+    text = "const a = 1;\nconst b = a\n  === 2;\nconst c = true;"
+    assert [(mutant.line, mutant.was.strip()) for mutant in prove.mutants_of("go.tsx", text)] == [(3, "==="), (4, "true")]
+
+
+def test_a_promise_nobody_checked_claims_no_tests(evidence):
+    change(evidence, "prove/prove.json", promises=[])
+    found = proof_page.gather(evidence, ALL_GREEN, "abc")
+    assert {promise["tests"] for promise in found["promises"]} == {0}
+    assert "<summary>0 tests" in proof_page.page(found, "https://example.com/run", evidence)

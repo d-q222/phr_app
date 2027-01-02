@@ -139,3 +139,9 @@ def test_a_failure_or_no_server_is_a_plain_problem(ollama, monkeypatch):
     monkeypatch.setattr(ai_config, "OLLAMA_URL", "http://127.0.0.1:9")
     with pytest.raises(ai_config.AIUnavailable, match="did not answer"):
         ai_config.complete([])
+
+
+def test_the_whole_answer_is_asked_for_at_once_and_without_the_thinking(ollama):
+    ai_config.complete([{"role": "user", "content": "Hi"}])
+    body = ollama.asked[-1][1]
+    assert (body["stream"], body["think"]) == (False, False)

@@ -55,8 +55,8 @@ def _number(name: str, label: str, *, required: bool = False) -> Field:
     return Field(name=name, label=label, kind="number", required=required)
 
 
-def _choice(name: str, label: str, options: list[str]) -> Field:
-    return Field(name=name, label=label, kind="choice", options=options)
+def _choice(name: str, label: str, options: list[str], *, required: bool = False) -> Field:
+    return Field(name=name, label=label, kind="choice", options=options, required=required)
 
 
 def _notes(name: str = "notes", label: str = "Notes") -> Field:
@@ -159,7 +159,7 @@ RECORD_TYPES = [
         newest_first=True,
         fields=[
             Field(name="timestamp", label="Timestamp", kind="timestamp", required=True, starts_today=True),
-            _choice("metric_type", "Metric type", models.WEARABLE_METRIC_TYPES),
+            _choice("metric_type", "Metric type", models.WEARABLE_METRIC_TYPES, required=True),
             _number("value", "Value", required=True),
             _text("unit", "Unit"),
             _text("source", "Source"),

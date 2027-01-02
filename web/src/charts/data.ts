@@ -48,6 +48,11 @@ const text = (value: Value | undefined) => String(value ?? "").trim();
 
 const inOrder = (a: Point, b: Point) => a.time - b.time || a.table.localeCompare(b.table) || a.id - b.id;
 
+function underOneName<T extends { record: string }>(oldestFirst: T[]): T[] {
+  const newest = new Map(oldestFirst.map((item) => [item.record.toLowerCase(), item.record]));
+  return oldestFirst.map((item) => ({ ...item, record: newest.get(item.record.toLowerCase()) ?? item.record }));
+}
+
 export function trendPoints(records: Records): Point[] {
   const points: Point[] = [];
   for (const [table, rows] of Object.entries(records)) {
@@ -74,7 +79,7 @@ export function trendPoints(records: Records): Point[] {
       });
     }
   }
-  return points.toSorted(inOrder);
+  return underOneName(points.toSorted(inOrder));
 }
 
 export function missingNumbers(table: string, rows: HealthRecord[]): number {
@@ -122,7 +127,7 @@ export function flagHistory(records: Records): Mark[] {
       marks.push({ record: text(row[nameField]), date: String(date), time, flag: table === "lab_results" ? text(row.flag) : "" });
     }
   }
-  return marks.toSorted((a, b) => a.time - b.time || a.record.localeCompare(b.record));
+  return underOneName(marks.toSorted((a, b) => a.time - b.time || a.record.localeCompare(b.record)));
 }
 
 export type MonthCount = { month: string; type: string; count: number };
@@ -257,7 +262,7 @@ export function uncharted(rows: HealthRecord[]): number {
   return rows.filter((row) => text(row.severity)).length - severityPoints(rows).length;
 }
 
-const normalName = (value: Value | undefined) =>
+export const normalName = (value: Value | undefined) =>
   text(value)
     .toLowerCase()
     .replace(/[^\p{L}\p{N}]+/gu, " ")
@@ -275,7 +280,7 @@ export function timeDomain(times: number[]): [number, number] | undefined {
 }
 
 export type Reading = Point & { text: string; note: string; lower: number | null };
-export type Test = { name: string; table: "lab_results" | "wearable_records"; unit: string; flag: string; latest: HealthRecord; latestText: string; latestDate: Value; readings: Reading[]; others: number; rows: HealthRecord[] };
+export type Test = { name: string; title: string; table: "lab_results" | "wearable_records"; unit: string; flag: string; latest: HealthRecord; latestText: string; latestDate: Value; readings: Reading[]; others: number; rows: HealthRecord[] };
 
 const SYSTOLIC = "Blood Pressure Systolic";
 const DIASTOLIC = "Blood Pressure Diastolic";
@@ -309,8 +314,10 @@ function testOf(table: Test["table"], rows: HealthRecord[]): Test | null {
     const row = byId.get(point.id) ?? {};
     return point.unit === unit ? [{ ...point, text: textOf(row), note: text(row.notes), lower: numberOf(row.lower) }] : [];
   });
+  const name = text(latest[NAME_FIELDS[table] ?? ""]);
   return {
-    name: text(latest[NAME_FIELDS[table] ?? ""]),
+    name,
+    title: name,
     table,
     unit,
     flag: table === "lab_results" ? text(latest.flag) : "",
@@ -323,8 +330,10 @@ function testOf(table: Test["table"], rows: HealthRecord[]): Test | null {
   };
 }
 
+export const atHome = (name: string) => `${name}, at home`;
+
 export function testsOf(labs: HealthRecord[], wearables: HealthRecord[]): Test[] {
-  return ([["lab_results", labs], ["wearable_records", joinPressure(wearables)]] as const).flatMap(([table, rows]) => {
+  const tests = ([["lab_results", labs], ["wearable_records", joinPressure(wearables)]] as const).flatMap(([table, rows]) => {
     const groups = new Map<string, HealthRecord[]>();
     for (const row of rows) {
       const name = text(row[NAME_FIELDS[table] ?? ""]).toLowerCase();
@@ -332,6 +341,9 @@ export function testsOf(labs: HealthRecord[], wearables: HealthRecord[]): Test[]
     }
     return [...groups.values()].flatMap((group) => testOf(table, group) ?? []).toSorted((a, b) => a.name.localeCompare(b.name));
   });
+  const fromLabs = new Set(tests.filter((test) => test.table === "lab_results").map((test) => test.name.toLowerCase()));
+  for (const test of tests) if (test.table === "wearable_records" && fromLabs.has(test.name.toLowerCase())) test.title = atHome(test.name);
+  return tests;
 }
 
 function comparedWith(now: Reading, then: Reading): string {

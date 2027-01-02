@@ -109,7 +109,7 @@ def test_each_metric_becomes_one_reading_a_day(importing):
         ("Oxygen Saturation", day, 97, "%"),
         ("Resting Heart Rate", day, 58, "bpm"),
         ("Steps", day, 7000, "steps"),
-        ("Weight", day, 154.6, "lb"),
+        ("Weight", f"{day}T21:00:00-05:00", 154.6, "lb"),
     ]
     assert (answer["added"], answer["updated"], answer["already_there"], answer["skipped"]) == (6, 0, 0, [])
     assert set(answer["imported"].values()) == {1}
@@ -344,3 +344,77 @@ def test_the_route_answers_for_one_open_profile_only(home):
     with db.limit_access({alice}), pytest.raises(db.AccessDenied):
         apple_health.import_export(BytesIO(GOOD), bob, db_path=db_path)
     assert client.post("/api/people/999/import/apple-health", content=GOOD).status_code == 404
+
+
+def test_a_full_hundred_percent_and_a_sleep_of_one_day_are_the_most_it_believes(importing):
+    run, readings = importing
+    answer = run(
+        export(
+            quantity("OxygenSaturation", 1, unit="%"),
+            quantity("OxygenSaturation", 100, "2026-02-01", unit="%"),
+            quantity("OxygenSaturation", 100.5, "2026-02-02", unit="%"),
+            sleep("2026-01-10 08:00:00", "2026-01-11 08:00:00"),
+            sleep("2026-01-20 08:00:00", "2026-01-21 08:00:01"),
+            sleep("2026-01-25 08:00:00", "2026-01-25 08:00:00"),
+        )
+    )
+    assert sorted(readings()) == [
+        ("Oxygen Saturation", "2026-01-31", 100, "%"),
+        ("Oxygen Saturation", "2026-02-01", 100, "%"),
+        ("Sleep", "2026-01-11", 24, "hours"),
+    ]
+    assert sorted(answer["skipped"]) == ["1 Oxygen Saturation reading(s) that could not be read.", "1 Sleep reading(s) that could not be read."]
+
+
+def test_a_nap_far_from_the_night_is_added_to_the_day_it_ended(importing):
+    run, readings = importing
+    run(
+        export(
+            sleep("2026-01-30 16:30:00", "2026-01-30 17:30:00"),
+            sleep("2026-01-30 21:00:00", "2026-01-30 23:00:00"),
+            sleep("2026-01-31 01:30:00", "2026-01-31 06:00:00"),
+        )
+    )
+    assert sorted(readings()) == [("Sleep", "2026-01-30", 1, "hours"), ("Sleep", "2026-01-31", 6.5, "hours")]
+
+
+def test_the_days_a_blood_pressure_file_covers_are_named_as_days(importing):
+    run, _ = importing
+    answer = run(
+        export(
+            quantity("BloodPressureSystolic", 121, "2026-01-30", unit="mmHg"),
+            quantity("BloodPressureDiastolic", 79, "2026-01-30", unit="mmHg"),
+            quantity("BloodPressureSystolic", 118, "2026-02-02", unit="mmHg"),
+        )
+    )
+    assert (answer["first_day"], answer["last_day"]) == ("2026-01-30", "2026-02-02")
+
+
+def test_a_hospital_file_that_is_too_large_is_counted_and_the_rest_is_read(home, monkeypatch):
+    _, alice, _, db_path = home
+    small, large = json.dumps(lab()), json.dumps(lab(code={"text": "Sodium"})) + " " * 100
+    monkeypatch.setattr(incoming, "MOST_RECORD_BYTES", len(small))
+    answer = apple_health.import_export(BytesIO(zipped(export(), {"a.json": small, "b.json": large})), alice, db_path=db_path)
+    assert [row["test_name"] for row in services.list_items("lab_results", alice, db_path=db_path)] == ["Glucose"]
+    assert answer["skipped"] == ["1 health record file(s) too large to read."]
+
+
+def test_a_day_with_no_active_minutes_is_a_zero_and_not_an_unreadable_row(importing):
+    run, readings = importing
+    assert run(export(quantity("AppleExerciseTime", 0, unit="min")))["skipped"] == []
+    assert readings() == [("Active Minutes", "2026-01-31", 0, "min")]
+
+
+def test_a_reading_written_in_another_time_zone_is_the_same_reading(importing):
+    send, readings = importing
+    for zone, at in (("-0500", "08:00:00"), ("-0800", "05:00:00")):
+        send(export(quantity("BloodPressureSystolic", 121, unit="mmHg", at=at, zone=zone)))
+    assert [value for _, _, value, _ in readings()] == [121]
+
+
+def test_an_older_export_never_replaces_a_later_weight(importing):
+    send, readings = importing
+    morning, evening = (quantity("BodyMass", value, unit="kg", at=at) for value, at in ((70, "07:00:00"), (72, "21:00:00")))
+    for content in (export(morning), export(morning, evening), export(morning)):
+        send(content)
+    assert [value for _, _, value, _ in readings()] == [72]

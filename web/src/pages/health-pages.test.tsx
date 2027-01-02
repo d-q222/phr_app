@@ -192,7 +192,7 @@ test("each kind of reading says its newest value and its change, and lab results
   });
   openApp("#/1/wearable_records");
   const readings = within(await screen.findByRole("region", { name: "Each reading over time" }));
-  expect(readings.getAllByRole("link").map((link) => [link.textContent, link.getAttribute("href")])).toEqual([["Steps", "#/1/results/Steps"], ["Glucose", "#/1/results/Glucose"], ["Weight", "#/1/results/Weight"]]);
+  expect(readings.getAllByRole("link").map((link) => [link.textContent, link.getAttribute("href")])).toEqual([["Steps", "#/1/results/Steps%2C%20at%20home"], ["Glucose", "#/1/results/Glucose%2C%20at%20home"], ["Weight", "#/1/results/Weight%2C%20at%20home"]]);
   expect(readings.getByText("9100 steps")).toBeInTheDocument();
   expect(readings.getByText("Higher than 5200 on September 7, 2026.")).toBeInTheDocument();
   expect(readings.getAllByRole("img")).toHaveLength(1);

@@ -9,6 +9,7 @@ from pathlib import Path
 
 import ai_config
 import services
+import validation
 from ai_notices import EMERGENCY_NOTICE, JUDGEMENT_NOTICE, asks_for_judgement, needs_emergency_notice
 from ai_safety import KINDS, Checked, Gate, Record, normalize, same_name
 from models import LAB_FLAGS, is_source_flagged
@@ -259,7 +260,7 @@ def _lab_records(rows: Sequence[dict]) -> Iterable[Record]:
             day,
             frozenset({"latest"} if is_latest else ()),
             row.get("notes") or "",
-            row.get("numeric_value"),
+            validation.number_after_edit(row["result_value"], row.get("numeric_value")) if row.get("result_value") else row.get("numeric_value"),
             f"the source flagged it {flag}" if is_source_flagged(flag) else "",
             str(row.get("unit") or "").lower(),
         )
@@ -313,15 +314,14 @@ def _reading(record_id: str, name: str, value: object, unit: str | None, day: st
 
 
 def _blood_pressures(rows: Sequence[dict]) -> Iterable[Record]:
-    pairs: dict[str, dict[str, dict]] = defaultdict(dict)
-    for row in rows:
+    sides: dict[str, dict[str, list[dict]]] = defaultdict(lambda: {"systolic": [], "diastolic": []})
+    for row in sorted(rows, key=lambda row: row["id"]):
         side = next((side for side in ("systolic", "diastolic") if side in row["metric_type"].lower()), None)
         if side and "pressure" in row["metric_type"].lower() and isinstance(row.get("value"), (int, float)):
-            pairs[row["timestamp"]].setdefault(side, row)
-    whole = {when: pair for when, pair in pairs.items() if len(pair) == 2}
-    newest = max((_day(when)[0] for when in whole), default="")
-    for when, pair in sorted(whole.items(), reverse=True):
-        systolic, diastolic = pair["systolic"], pair["diastolic"]
+            sides[row["timestamp"]][side].append(row)
+    pairs = [(when, *pair) for when, found in sides.items() if len(found["systolic"]) == len(found["diastolic"]) for pair in zip(*found.values(), strict=True)]
+    newest = max((_day(when)[0] for when, _, _ in pairs), default="")
+    for when, systolic, diastolic in sorted(pairs, key=lambda pair: pair[0], reverse=True):
         value = f"{systolic['value']:.12g}/{diastolic['value']:.12g}"
         yield _reading(f"pressure{systolic['id']}", "Blood pressure", value, systolic.get("unit"), _day(when)[0], newest)
 

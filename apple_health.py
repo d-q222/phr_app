@@ -134,8 +134,8 @@ class _Export:
         for day, asleep in self._nights().items():
             if asleep:
                 yield SLEEP, day.isoformat(), asleep / timedelta(hours=1), "hours"
-        for day, (_, value, unit) in self.weights.items():
-            yield WEIGHT, day.isoformat(), value, unit
+        for moment, value, unit in self.weights.values():
+            yield WEIGHT, moment.isoformat(), value, unit
         for moment, sources in self.pressures.items():
             for metric, (value, unit) in max(sources.values(), key=len).items():
                 yield metric, moment.isoformat(), value, unit
@@ -212,7 +212,7 @@ def _read(file: BinaryIO) -> tuple[_Export, list[tuple[str, dict]], Counter[str]
 
 def _place(metric: str, timestamp: object) -> tuple[str, str]:
     written = str(timestamp)
-    return metric, written if metric in {SYSTOLIC, DIASTOLIC} else written[:10]
+    return metric, incoming.instant(written) if metric in {SYSTOLIC, DIASTOLIC} else written[:10]
 
 
 def import_export(file: BinaryIO, person_id: int, db_path: Path | str | None = None) -> dict:
@@ -256,7 +256,8 @@ def _save_reading(found: dict | None, row: Row, person_id: int, connection: Conn
         return "added"
     before = services.as_number(found["value"])
     is_partial = metric in {STEPS, ACTIVE} and before is not None and before > value
-    if before is not None and (is_partial or isclose(before, value)) and found["unit"] == unit:
+    is_older = metric == WEIGHT and incoming.instant(str(found["timestamp"])) > incoming.instant(timestamp)
+    if is_older or (before is not None and (is_partial or isclose(before, value)) and found["unit"] == unit):
         return "already_there"
-    db.update_record("wearable_records", found["id"], {"value": value, "unit": unit}, person_id=person_id, connection=connection)
+    db.update_record("wearable_records", found["id"], {"value": value, "unit": unit, "timestamp": timestamp}, person_id=person_id, connection=connection)
     return "updated"

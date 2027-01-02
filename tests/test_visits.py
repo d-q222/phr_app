@@ -387,3 +387,184 @@ def test_home_counts_only_this_persons_medicines_and_allergies(home):
     after = {person: home_of(client, person) for person in (alice, bob)}
     assert [after[alice][key] - before[alice][key] for key in ("medicines_now", "allergies")] == [1, 1]
     assert [after[bob][key] - before[bob][key] for key in ("medicines_now", "allergies")] == [0, 0]
+
+
+def test_a_question_from_a_visit_nobody_closed_waits_for_an_answer(home):
+    client, alice, *_ = home
+    visit = book(client, alice, -1)
+    ask(client, alice, visit)
+    book(client, alice, 5)
+    [left] = home_of(client, alice)["left_questions"]
+    assert left["visit"]["id"] == visit and asked(left) == [QUESTION]
+
+
+def test_a_moved_visit_leaves_other_errands_and_answered_questions_on_their_day(home):
+    client, alice, _, db_path = home
+    visit = book(client, alice, 5)
+    add(client, alice, "reminders", reminder_type="Other", title="Pick up glasses", due_date=day(5), status="Upcoming")
+    add(client, alice, "reminders", reminder_type=visit_services.QUESTION, title="Answered", due_date=day(5), status="Completed")
+    ask(client, alice, visit)
+    move(client, alice, visit, appointment_date=day(9))
+    dates = {row["title"]: row["due_date"] for row in services.list_items("reminders", alice, db_path=db_path)}
+    assert dates == {"Pick up glasses": day(5), "Answered": day(5), QUESTION: day(9)}
+
+
+def test_a_moved_visit_leaves_what_someone_wrote_to_prepare_on_its_day(home):
+    client, alice, _, db_path = home
+    visit = book(client, alice, 5)
+    add(client, alice, "reminders", reminder_type=visit_services.PREPARED, title="Eat nothing from 8 pm", due_date=day(4), status="Upcoming")
+    add(client, alice, "reminders", reminder_type=visit_services.PREPARED, title="Bring the insurance card", due_date=day(5), status="Upcoming")
+    move(client, alice, visit, appointment_date=day(9))
+    dates = {row["title"]: row["due_date"] for row in services.list_items("reminders", alice, db_path=db_path)}
+    assert dates == {"Eat nothing from 8 pm": day(4), "Bring the insurance card": day(5)}
+
+
+def test_the_folder_holds_readings_from_its_first_day_on_and_shows_their_dates(home):
+    client, alice, *_ = home
+    for offset, steps in ((-183, 1000), (-182, 2000), (-1, 3000)):
+        add(client, alice, "wearable_records", metric_type="Steps", value=steps, unit="steps", timestamp=day(offset))
+    sheet = sheet_of(client.get(visit_url(alice, book(client, alice, 5))).json(), "readings")
+    assert sheet["summary"] == "2 readings of 1 kind"
+    assert [(line["date"], line["detail"]) for line in sheet["groups"][0]["lines"]] == [(day(-182), "2000"), (day(-1), "3000")]
+
+
+def test_only_severe_notes_inside_the_folders_time_become_questions(home):
+    client, alice, bob, _ = home
+    for title, offset, severity in (("Mild", -5, 6), ("Severe", -5, 7), ("First day", -182, 8), ("Too old", -183, 9), ("No number", -4, None)):
+        add(client, alice, "health_entries", title=title, entry_date=day(offset), severity=severity, note=f"{title} at night")
+    folder = client.get(visit_url(alice, book(client, alice, 5))).json()
+    assert [text.split('"')[1] for text in folder["suggestions"]] == ["Severe", "First day"]
+    lines = sheet_of(folder, "notes")["groups"][0]["lines"]
+    assert ("Severe", day(-5), "Severe at night") in [(line["name"], line["date"], line["note"]) for line in lines]
+    assert client.get(visit_url(bob, book(client, bob, 5))).json()["suggestions"] == []
+
+
+def test_an_earlier_critical_result_becomes_a_question_only_inside_the_folders_time_and_when_the_newest_has_no_flag(home):
+    client, alice, *_ = home
+    for name, first, newest_flag in (("Potassium", -182, "Normal"), ("Sodium", -183, "Normal"), ("Calcium", -60, "High")):
+        lab(client, alice, name, "9.9", first, "Critical")
+        lab(client, alice, name, "5.5", -2, newest_flag)
+    lab(client, alice, "Iron", "9.9", -3, "Critical")
+    suggested = client.get(visit_url(alice, book(client, alice, 5))).json()["suggestions"]
+    assert [text.split(" was ")[0] for text in suggested] == ["My Iron", "My Calcium", "The Potassium result"]
+    assert suggested[2].endswith("Does it need checking again?")
+
+
+def test_a_critical_flag_is_listed_before_other_current_flags(home):
+    client, alice, *_ = home
+    for name, flag in (("Albumin", "Low"), ("Potassium", "Critical"), ("LDL", "High")):
+        lab(client, alice, name, "9", -2, flag)
+    assert next(item["test"] for item in home_of(client, alice)["flags"]) == "Potassium"
+
+
+def test_a_pair_is_not_called_the_newest_pressure_when_loose_ones_share_its_day(home):
+    client, alice, *_ = home
+    pressure(client, alice, 138, 88, f"{day(-9)}T08:00:00")
+    pressure(client, alice, 122, 78, f"{day(-1)}T08:00:00")
+    assert [change["latest"] for change in home_of(client, alice)["changes"]] == ["122/78"]
+    for upper, lower in ((182, 112), (176, 108)):
+        pressure(client, alice, upper, lower, f"{day(-1)}T18:00:00")
+    assert home_of(client, alice)["changes"] == []
+
+
+def test_changes_lead_with_what_moved_most_for_its_size(home):
+    client, alice, *_ = home
+    for name, first, last in (("Platelets", "250", "260"), ("TSH", "2", "4"), ("Ferritin", "100", "20")):
+        lab(client, alice, name, first, -40)
+        lab(client, alice, name, last, -3)
+    assert [change["name"] for change in home_of(client, alice)["changes"]] == ["TSH", "Ferritin", "Platelets"]
+
+
+def test_the_folder_lists_what_ended_and_which_visits_happened_from_its_first_day_to_today(home):
+    client, alice, *_ = home
+    for offset in (-183, -182, 0):
+        add(client, alice, "medications", name=f"Pill {offset}", status="Stopped", end_date=day(offset))
+        book(client, alice, offset, title=f"Visit {offset}", provider="Dr. Lee", status="Completed")
+    add(client, alice, "medications", name="Course", status="Completed", end_date=day(-4))
+    folder = client.get(visit_url(alice, book(client, alice, 5))).json()
+    assert {line["name"] for line in lines_under(sheet_of(folder, "medicines"), "Paused or stopped")} == {"Pill -182", "Pill 0", "Course"}
+    assert [line["name"] for line in lines_under(sheet_of(folder, "visits"), "Newest first")] == ["Visit 0", "Visit -182"]
+    assert [text.split(" was stopped on ")[0] for text in folder["suggestions"]] == ["Pill 0", "Pill -182"]
+
+
+def test_blood_pressure_is_asked_about_only_when_it_was_measured(home):
+    client, alice, *_ = home
+    add(client, alice, "wearable_records", metric_type="Steps", value=4000, unit="steps", timestamp=day(-1))
+    path = visit_url(alice, book(client, alice, 5))
+    assert client.get(path).json()["suggestions"] == []
+    pressure(client, alice, 122, 78, day(-1))
+    assert client.get(path).json()["suggestions"] == ["What do you see in my home blood pressure readings?"]
+
+
+@pytest.mark.parametrize(("length", "is_whole"), [(120, True), (121, False)])
+def test_a_long_note_is_quoted_whole_or_shortened_and_says_so(home, length, is_whole):
+    client, alice, *_ = home
+    title = "x" * length
+    add(client, alice, "health_entries", title=title, entry_date=day(-1), severity=8)
+    [suggested] = client.get(visit_url(alice, book(client, alice, 5))).json()["suggestions"]
+    quoted = suggested.split('"')[1]
+    assert len(quoted) <= 120
+    assert (quoted == title) is is_whole and quoted.endswith("...") is not is_whole
+
+
+def test_a_question_carried_to_the_next_visit_is_not_also_shown_as_left_over(home):
+    client, alice, *_ = home
+    called_off = book(client, alice, 5)
+    ask(client, alice, called_off)
+    client.patch(url(alice, "appointments", called_off), json={"status": "Canceled"})
+    book(client, alice, 9)
+    found = home_of(client, alice)
+    assert (asked(found["folder"]), found["left_questions"]) == ([QUESTION], [])
+
+
+def test_a_change_is_shown_when_the_flag_changed_but_never_across_units(home):
+    client, alice, *_ = home
+    lab(client, alice, "LDL", "90", -40, "Normal")
+    lab(client, alice, "LDL", "130", -3, "High")
+    lab(client, alice, "Glucose", "5.5", -40)
+    add(client, alice, "lab_results", test_name="Glucose", result_value="99", unit="mmol/L", lab_date=day(-3), flag="Normal")
+    assert [(change["name"], change["flag"]) for change in home_of(client, alice)["changes"]] == [("LDL", "High")]
+
+
+def test_the_days_on_home_hold_only_visits_that_happened(home):
+    client, alice, *_ = home
+    for offset, status in ((-6, "Completed"), (-5, "Canceled"), (-4, "Missed"), (-3, "Scheduled")):
+        book(client, alice, offset, title=status, status=status)
+    assert [(found["date"], [item["text"] for item in found["items"]]) for found in home_of(client, alice)["days"]] == [(day(-6), ["Completed, Dr. Patel"])]
+
+
+def test_something_due_today_is_not_overdue_yet(home):
+    client, alice, *_ = home
+    for offset in (-1, 0):
+        add(client, alice, "reminders", reminder_type="Other", title=f"Due {offset}", due_date=day(offset), status="Upcoming")
+    assert [(row["title"], row["when"]) for row in home_of(client, alice)["to_do"]] == [("Due -1", "overdue"), ("Due 0", "ahead")]
+
+
+def test_the_days_on_home_keep_the_flag_the_lab_gave(home):
+    client, alice, *_ = home
+    lab(client, alice, "LDL", "160", -3, "High")
+    add(client, alice, "health_entries", title="Slept well", entry_date=day(-3))
+    [found] = home_of(client, alice)["days"]
+    assert {(item["text"], item["flag"]) for item in found["items"]} == {("LDL 160 mg/dL", "High"), ("Slept well", None)}
+
+
+def test_a_visit_finished_today_starts_the_next_folder_today(home):
+    client, alice, *_ = home
+    book(client, alice, 0, status="Completed")
+    folder = client.get(visit_url(alice, book(client, alice, 30))).json()
+    assert (folder["since"], folder["since_last_visit"]) == (day(0), True)
+
+
+def test_a_packed_sheet_is_stored_under_the_name_a_person_reads(home):
+    client, alice, _, db_path = home
+    client.put(visit_url(alice, book(client, alice, 5), "/sheets/medicines"), json={"packed": True})
+    assert [row["title"] for row in services.list_items("reminders", alice, db_path=db_path)] == ["In the folder: Medicines and allergies"]
+
+
+def test_moving_one_visit_leaves_the_questions_of_another_where_they_are(home):
+    client, alice, *_ = home
+    stays, goes = book(client, alice, 3), book(client, alice, 5)
+    ask(client, alice, stays, "Is this normal?")
+    ask(client, alice, goes)
+    move(client, alice, goes, appointment_date=day(9))
+    assert [asked(client.get(visit_url(alice, visit)).json()) for visit in (stays, goes)] == [["Is this normal?"], [QUESTION]]

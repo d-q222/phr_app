@@ -4,7 +4,7 @@ import threading
 import time
 from contextlib import closing
 from datetime import date
-from io import StringIO
+from io import BytesIO, StringIO
 
 import pytest
 
@@ -1646,6 +1646,9 @@ def test_two_threads_importing_get_a_retryable_failure_not_a_traceback(tmp_path)
         ({"status": "recorded", "effectivePeriod": {"end": "2020-01-15"}}, "Completed", False),
         ({"status": "recorded", "effectivePeriod": {"end": "2999-01-15"}}, "Active", True),
         ({"status": "recorded"}, "Active", True),
+        ({"status": "recorded", "adherence": {"code": {"coding": [{"code": "stopped"}]}}}, "Stopped", False),
+        ({"status": "recorded", "adherence": {"code": {"coding": [{"code": "on-hold"}]}}}, "Paused", False),
+        ({"status": "recorded", "adherence": {"code": {"coding": [{"code": "not-taking"}]}}}, "Stopped", False),
     ],
 )
 def test_fhir_adherence_never_revives_an_ended_or_withdrawn_medicine(more, status, active):
@@ -1663,3 +1666,316 @@ def test_fhir_keeps_what_a_blank_status_means(version, end_date, active):
     resource = fhir._medication_statement_resource(medicine, version)
     assert "adherence" not in resource
     assert services.is_active(fhir._medication_from_resource(resource)) is active is services.is_active(medicine)
+
+
+@pytest.mark.parametrize(
+    ("end", "status"),
+    [
+        ("2026-03-13", "Completed"),
+        ("2026-03-14", "Active"),
+        ("2026-03-14T08:00:00Z", "Active"),
+        ("2026-03", "Active"),
+        ("2026-02", "Completed"),
+        ("", "Active"),
+    ],
+)
+@pytest.mark.parametrize("adherence", [None, {"code": {"coding": [{"code": "taking"}]}}])
+def test_a_medicine_is_taken_through_its_last_day(monkeypatch, end, status, adherence):
+    class PiDay(date):
+        @classmethod
+        def today(cls):
+            return cls(2026, 3, 14)
+
+    monkeypatch.setattr(fhir, "date", PiDay)
+    resource = {"resourceType": "MedicationStatement", "status": "recorded", "adherence": adherence, "effectivePeriod": {"end": end}}
+    assert fhir._medication_from_resource(resource)["status"] == status
+
+
+WRITTEN = {
+    "allergies": [
+        {"allergen": "Peanuts", "reaction": "Hives", "severity": "Moderate", "notes": "Carries an injector."},
+        {"allergen": "Latex", "reaction": None, "severity": None, "notes": None},
+    ],
+    "medications": [
+        {"name": "Metformin", "dose": "500 mg", "frequency": "Twice a day", "reason": "Type 2 diabetes", "notes": "With food.", "start_date": "2026-01-01"},
+        {"name": "Ibuprofen", "dose": None, "frequency": None, "reason": None, "notes": None, "end_date": "2020-02-03", "status": "Completed"},
+    ],
+    "lab_results": [
+        {"test_name": "LDL", "numeric_value": 120, "unit": "mg/dL", "reference_low": 0, "reference_high": 100, "flag": "High", "lab_date": "2026-02-01"},
+        {"test_name": "LDL", "numeric_value": 131.5, "unit": "mg/dL", "lab_date": "2026-02-01", "notes": "Second tube."},
+        {"test_name": "Troponin I", "result_value": "<0.01", "unit": "ng/mL", "lab_date": "2026-02-02"},
+        {"test_name": "Platelets", "result_value": "1,250", "numeric_value": 1250, "unit": "x10E3/uL", "lab_date": "2026-02-02"},
+    ],
+    "health_entries": [
+        {"entry_date": "2026-02-03", "title": "Headache", "body_system": "Neurologic", "body_part": "Head", "severity": 4, "note": "After lunch."},
+        {"entry_date": "2026-02-03", "title": "Dizzy", "body_system": None, "body_part": None, "severity": None, "note": None},
+    ],
+    "appointments": [
+        {
+            "appointment_date": "2026-02-04",
+            "title": "Checkup",
+            "provider": "Dr. Ruiz",
+            "location": "Main Clinic",
+            "status": "Missed",
+            "notes": "Bring the list.",
+        },
+        {"appointment_date": "2026-02-05", "title": "Eye exam", "provider": None, "location": None, "status": "Canceled", "notes": None},
+    ],
+    "reminders": [
+        {"reminder_type": "Lab", "title": "Repeat LDL", "due_date": "2026-03-01", "status": "Completed", "notes": "Fasting."},
+        {"reminder_type": "Lab", "title": "Repeat A1c", "due_date": "2026-03-01", "status": "Dismissed", "notes": None},
+    ],
+    "wearable_records": [
+        {"metric_type": "Weight", "value": 70.5, "unit": "kg", "timestamp": "2026-02-02T08:00:00", "source": "Manual"},
+        {"metric_type": "Weight", "value": 71, "unit": "kg", "timestamp": "2026-02-02T08:00:00", "source": None},
+    ],
+}
+
+
+@pytest.mark.parametrize("version", ["R4", "R5"])
+def test_a_fhir_copy_brings_every_detail_back_in_the_same_order(tmp_path, version):
+    source, target = tmp_path / "source.db", tmp_path / "target.db"
+    for path in (source, target):
+        db.init_db(path)
+    person = services.create_person({"name": "Fictional Person"}, db_path=source)
+    services.create_person({"name": "Someone Else"}, db_path=target)
+    for table, written in WRITTEN.items():
+        for row in written:
+            services.create_item(table, person, row, db_path=source)
+
+    content = fhir.export_bundle(version, person_id=person, db_path=source)
+    assert fhir.import_bundle(content, db_path=target)["skipped"] == []
+
+    other, copy = services.list_people(db_path=target)
+    if other["name"] != "Someone Else":
+        other, copy = copy, other
+    for table, written in WRITTEN.items():
+        kept = services.list_items(table, int(copy["id"]), order_by="id", descending=False, db_path=target)
+        assert [{key: row[key] for key in wanted} for row, wanted in zip(kept, written, strict=True)] == written
+        assert services.list_items(table, int(other["id"]), db_path=target) == []
+
+
+@pytest.mark.parametrize("version", ["R4", "R5"])
+def test_a_fhir_copy_is_written_the_way_its_version_asks(tmp_path, version):
+    db_path = tmp_path / "phr.db"
+    db.init_db(db_path)
+    person = services.create_person({"name": "Fictional Person"}, db_path=db_path)
+    for table, written in WRITTEN.items():
+        services.create_item(table, person, written[0], db_path=db_path)
+    resources = [entry["resource"] for entry in json.loads(fhir.export_bundle(version, person_id=person, db_path=db_path))["entry"]]
+    found = {resource["resourceType"]: resource for resource in reversed(resources)}
+    hives, notes = {"text": "Hives"}, "Bring the list."
+    assert found["AllergyIntolerance"]["reaction"][0]["manifestation"] == [hives if version == "R4" else {"concept": hives}]
+    assert found["AllergyIntolerance"]["clinicalStatus"]["coding"][0]["code"] == "active"
+    assert found["Observation"]["category"][0]["coding"][0]["code"] == "laboratory"
+    assert (found["Appointment"].get("comment"), found["Appointment"].get("note")) == ((notes, None) if version == "R4" else (None, [{"text": notes}]))
+
+
+def test_two_versions_of_one_patient_are_one_person_under_the_newest_name(tmp_path):
+    db_path = tmp_path / "phr.db"
+    db.init_db(db_path)
+    address = "https://hospital.example/Patient/p1"
+
+    def version(number, name, day):
+        patient = {"resourceType": "Patient", "id": "p1", "name": [{"text": name}], "meta": {"lastUpdated": day}}
+        return {"fullUrl": f"{address}/_history/{number}", "resource": patient}
+
+    asthma = {"resourceType": "Condition", "code": {"text": "Asthma"}, "subject": {"reference": address}}
+    bundle = {"resourceType": "Bundle", "entry": [version(2, "Ana Ruiz", "2026-01-02"), version(1, "Ana Field", "2020-01-02"), {"resource": asthma}]}
+    answer = fhir.import_bundle(json.dumps(bundle), db_path=db_path)
+    [person] = services.list_people(db_path=db_path)
+    assert (person["name"], answer["skipped"]) == ("Ana Ruiz", [])
+    assert [row["condition_name"] for row in services.list_items("conditions", int(person["id"]), db_path=db_path)] == ["Asthma"]
+
+
+def test_people_a_fhir_file_does_not_name_can_still_be_told_apart(tmp_path):
+    db_path = tmp_path / "phr.db"
+    db.init_db(db_path)
+    entry = [{"resource": {"resourceType": "Patient", "id": one}} for one in ("p8", "p9")]
+    fhir.import_bundle(json.dumps({"resourceType": "Bundle", "entry": entry}), db_path=db_path)
+    assert sorted(person["name"] for person in services.list_people(db_path=db_path)) == ["FHIR Patient p8", "FHIR Patient p9"]
+
+
+@pytest.mark.parametrize(
+    ("importer", "text", "table"),
+    [
+        (
+            imports_exports.import_labs_csv,
+            "test_name,result_value,lab_date\nLDL,120,2026-03-01\nHDL,50,2026-02-30\nA1c,5.6,2026-03-01\n,7,2026-03-01\n",
+            "lab_results",
+        ),
+        (
+            imports_exports.import_wearables_csv,
+            "metric_type,value,unit,timestamp\nSteps,7500,steps,2026-03-01\nSteps,many,steps,2026-03-02\nWeight,70,kg,2026-03-01\nWeight,71,kg,\n",
+            "wearable_records",
+        ),
+    ],
+)
+def test_a_spreadsheet_import_counts_what_it_saved_and_names_the_rows_it_left_out(tmp_path, importer, text, table):
+    db_path = tmp_path / "phr.db"
+    db.init_db(db_path)
+    alice, bob = (services.create_person({"name": name}, db_path=db_path) for name in ("Alice", "Bob"))
+    answer = importer(StringIO(text), alice, db_path=db_path)
+    assert (answer["imported"], [item["row"] for item in answer["skipped"]]) == (2, [3, 5])
+    assert len(services.list_items(table, alice, db_path=db_path)) == 2
+    assert services.list_items(table, bob, db_path=db_path) == []
+
+
+def test_a_backup_typed_by_hand_keeps_its_numbers_and_its_blanks(tmp_path):
+    db_path = tmp_path / "phr.db"
+    db.init_db(db_path)
+    tables = {
+        "people": [{"id": 1, "name": "Fictional Person"}],
+        "lab_results": [
+            {"id": 1, "person_id": 1, "test_name": "LDL", "lab_date": "2026-01-01", "numeric_value": "120", "reference_low": "", "reference_high": "99.5"},
+            {"id": 2, "person_id": 1, "test_name": "HDL", "lab_date": "2026-01-02"},
+        ],
+        "wearable_records": [{"id": 1, "person_id": 1, "metric_type": "Steps", "value": "7500", "timestamp": "2026-01-01"}],
+        "health_entries": [
+            {"id": 1, "person_id": 1, "title": "Headache", "entry_date": "2026-01-01", "severity": "4.0"},
+            {"id": 2, "person_id": 1, "title": "Dizzy", "entry_date": "2026-01-01", "severity": ""},
+            {"id": 3, "person_id": 1, "title": "Cough", "entry_date": "2026-01-01"},
+        ],
+    }
+    imports_exports.import_json_backup(json.dumps(tables), db_path=db_path)
+
+    def kept(table, *columns):
+        return [tuple(row[column] for column in columns) for row in services.list_items(table, 1, order_by="id", descending=False, db_path=db_path)]
+
+    assert kept("lab_results", "test_name", "numeric_value", "reference_low", "reference_high") == [("LDL", 120, None, 99.5), ("HDL", None, None, None)]
+    assert kept("wearable_records", "metric_type", "value") == [("Steps", 7500)]
+    assert kept("health_entries", "title", "severity") == [("Headache", 4), ("Dizzy", None), ("Cough", None)]
+
+
+def test_a_backup_with_one_bad_row_names_that_row_and_changes_nothing(tmp_path):
+    db_path = tmp_path / "phr.db"
+    db.init_db(db_path)
+    tables = {"people": [{"id": 1, "name": "First"}, {"id": 2, "name": "Second"}, {"id": 3, "name": ""}]}
+    with pytest.raises(ValueError, match="Backup table 'people' row 3 is invalid: Name is required"):
+        imports_exports.import_json_backup(json.dumps(tables), db_path=db_path)
+    assert services.list_people(db_path=db_path) == []
+
+
+def _imported_as(tmp_path, *patients):
+    db_path = tmp_path / "phr.db"
+    db.init_db(db_path)
+    asthma = {"resourceType": "Condition", "id": "c1", "code": {"text": "Asthma"}, "subject": {"reference": "Patient/p1"}}
+    entry = [{"resource": {"resourceType": "Patient", "id": "p1"} | patient} for patient in patients]
+    answer = fhir.import_bundle(json.dumps({"resourceType": "Bundle", "entry": [*entry, {"resource": asthma}]}), db_path=db_path)
+    return len(services.list_people(db_path=db_path)), answer["imported"]["conditions"], answer["skipped"]
+
+
+def test_one_patient_listed_twice_in_a_fhir_file_is_one_person(tmp_path):
+    ana = {"name": [{"text": "Ana Ruiz"}], "birthDate": "1980-01-02"}
+    assert _imported_as(tmp_path, ana, ana) == (1, 1, [])
+
+
+@pytest.mark.parametrize(
+    "other",
+    [{"name": [{"text": "Ana Ruiz"}], "birthDate": "2010-01-02"}, {"name": [{"text": "Bo Ruiz"}], "birthDate": "1980-01-02"}, {"birthDate": "1980-01-02"}],
+    ids=["another birth date", "another name", "no name"],
+)
+def test_a_record_that_could_belong_to_two_people_goes_to_neither(tmp_path, other):
+    lost = {"resourceType": "Condition", "id": "c1", "reason": "No matching Patient resource."}
+    assert _imported_as(tmp_path, {"name": [{"text": "Ana Ruiz"}], "birthDate": "1980-01-02"}, other) == (2, 0, [lost])
+
+
+def test_a_fhir_import_lists_each_record_it_left_out_by_kind_and_reason(tmp_path):
+    db_path = tmp_path / "phr.db"
+    db.init_db(db_path)
+    left_out = [
+        {"resourceType": "Condition", "id": "c1", "code": {}},
+        {"resourceType": "CarePlan", "id": "c2"},
+        {"resourceType": "Procedure", "id": "c3", "status": "not-done", "code": {"text": "Biopsy"}},
+        {"resourceType": "Condition", "id": "c4", "code": {"text": "Gout"}, "subject": {"reference": "Patient/none"}},
+    ]
+    entry = [{"resource": {"resourceType": "Patient", "id": "p1", "name": [{"text": "Ana Ruiz"}]}}, *({"resource": item} for item in left_out)]
+    answer = fhir.import_bundle(json.dumps({"resourceType": "Bundle", "entry": entry}), db_path=db_path)
+    assert [(item["resourceType"], item["id"], item["reason"]) for item in answer["skipped"]] == [
+        ("Condition", "c1", "Condition name is required."),
+        ("CarePlan", "c2", "Unsupported FHIR resource."),
+        ("Procedure", "c3", "The source says this was not done."),
+        ("Condition", "c4", "No matching Patient resource."),
+    ]
+    assert services.list_items("conditions", int(services.list_people(db_path=db_path)[0]["id"]), db_path=db_path) == []
+
+
+def test_a_fhir_appointment_goes_to_the_patient_who_attends_and_not_the_doctor(tmp_path):
+    db_path = tmp_path / "phr.db"
+    db.init_db(db_path)
+    people = [("urn:uuid:1", "Patient", "Ana Ruiz"), ("urn:uuid:2", "Patient", "Bo Field"), ("urn:uuid:3", "Practitioner", "Dr. Example")]
+    entry = [{"fullUrl": address, "resource": {"resourceType": kind, "name": [{"text": name}]}} for address, kind, name in people]
+    attending = [{"actor": {"reference": "urn:uuid:3", "display": "Dr. Example"}}, {"actor": {"reference": "urn:uuid:2"}}]
+    visit = {"resourceType": "Appointment", "status": "booked", "description": "Checkup", "start": "2026-02-04", "participant": attending}
+    fhir.import_bundle(json.dumps({"resourceType": "Bundle", "entry": [*entry, {"fullUrl": "urn:uuid:4", "resource": visit}]}), db_path=db_path)
+    found = {person["name"]: services.list_items("appointments", int(person["id"]), db_path=db_path) for person in services.list_people(db_path=db_path)}
+    assert {name: [(row["title"], row["provider"]) for row in rows] for name, rows in found.items()} == {
+        "Ana Ruiz": [],
+        "Bo Field": [("Checkup", "Dr. Example")],
+    }
+
+
+def test_another_hospitals_patient_number_never_stands_for_a_person_kept_here(tmp_path):
+    db_path = tmp_path / "phr.db"
+    db.init_db(db_path)
+    person = services.create_person({"name": "Ana Ruiz", "notes": "Imported from FHIR."}, db_path=db_path)
+    before = db.export_all_tables(db_path=db_path)
+    stranger = {"resourceType": "Patient", "name": [{"text": "Ana Ruiz"}], "identifier": [{"system": "urn:hospital:mrn", "value": str(person)}]}
+    with pytest.raises(ValueError, match="profiles this bundle does not contain"):
+        fhir.import_bundle(json.dumps(stranger), clear_existing=True, db_path=db_path)
+    assert db.export_all_tables(db_path=db_path) == before
+
+
+def test_the_page_says_which_row_of_a_spreadsheet_was_left_out_and_why(home):
+    client, alice, bob, db_path = home
+    text = "test_name,result_value,lab_date\nLDL,120,2026-03-01\nHDL,50,2026-02-30\n"
+    answer = client.post(f"/api/people/{alice}/import/labs", content=text)
+    assert answer.json() == {"counts": {"records": 1}, "skipped": ["Row 3: Lab date must be a valid YYYY-MM-DD date."]}
+    assert [row["test_name"] for row in services.list_items("lab_results", alice, db_path=db_path)] == ["LDL"]
+    assert services.list_items("lab_results", bob, db_path=db_path) == []
+
+
+@pytest.fixture
+def one_person(tmp_path):
+    db_path = tmp_path / "phr.db"
+    db.init_db(db_path)
+    return services.create_person({"name": "Ana Ruiz"}, db_path=db_path), db_path
+
+
+def test_a_spreadsheet_row_is_named_by_the_line_it_is_on(one_person):
+    written = '\n\ntest_name,result_value,lab_date,notes\nLDL,120,2026-03-01,"two\nlines"\n\n\nHDL,50,bad,\nALT,20,worse,\n'
+    for content in (StringIO(written), BytesIO(b"\xef\xbb\xbf" + written.encode())):
+        answer = imports_exports.import_labs_csv(content, one_person[0], db_path=one_person[1])
+        assert (answer["imported"], [item["row"] for item in answer["skipped"]]) == (1, [8, 9])
+
+
+def test_a_spreadsheet_row_with_no_result_or_no_day_is_refused(one_person):
+    person, db_path = one_person
+    labs = imports_exports.import_labs_csv(StringIO("test_name,result,lab_date\nLDL,120,2026-03-01\n"), person, db_path=db_path)
+    assert labs == {"imported": 0, "skipped": [{"row": 2, "errors": ["There is no result. The column must be called result_value."]}]}
+    only_number = "test_name,numeric_value,lab_date\nLDL,120,2026-03-01\n"
+    assert imports_exports.import_labs_csv(StringIO(only_number), person, db_path=db_path)["imported"] == 1
+    steps = "metric_type,value,unit,timestamp\nSteps,7500,steps,last tuesday\nSteps,7500,steps,2026-03-01 08:00\nSteps,7500,steps,\n"
+    answer = imports_exports.import_wearables_csv(StringIO(steps), person, db_path=db_path)
+    assert (answer["imported"], [item["row"] for item in answer["skipped"]]) == (1, [2, 4])
+
+
+def test_a_restored_file_keeps_ones_own_words_and_drops_what_a_hospital_denies(one_person):
+    person, db_path = one_person
+    services.create_item("allergies", person, {"allergen": "No known allergies"}, db_path=db_path)
+    ours = fhir.export_bundle("R4", db_path=db_path)
+    fhir.import_bundle(ours, clear_existing=True, db_path=db_path)
+    assert [row["allergen"] for row in db.list_records("allergies", db_path=db_path)] == ["No known allergies"]
+    theirs = json.loads(ours) | {"id": "hospital"}
+    canceled = {"resourceType": "Appointment", "status": "entered-in-error", "description": "Surgery", "start": "2027-05-01"}
+    theirs["entry"].append({"resource": canceled})
+    answer = fhir.import_bundle(json.dumps(theirs), db_path=db_path)
+    assert (answer["imported"]["allergies"], answer["imported"]["appointments"]) == (0, 0)
+    assert [item["reason"] for item in answer["skipped"]] == ["The source says there is no known allergy.", "The source has retracted this record."]
+
+
+def test_what_a_restore_leaves_out_is_told_in_words(home):
+    client, *_ = home
+    plans = [{"resource": {"resourceType": "CarePlan", "id": number}} for number in ("c1", [None], None)]
+    answer = client.post("/api/import/fhir", content=json.dumps({"resourceType": "Bundle", "entry": plans}))
+    assert answer.json()["skipped"] == ["CarePlan c1: No matching Patient resource.", *["CarePlan: No matching Patient resource."] * 2]

@@ -171,7 +171,7 @@ select.is-set { border-color: var(--ink); background-color: var(--tint); font-we
 
 .records { width: 100%; border-collapse: collapse; font-size: 0.9375rem; font-variant-numeric: tabular-nums; }
 .records th { padding: 0.625rem 0.5rem; background: var(--tint); color: var(--ink); text-align: left; vertical-align: bottom; font-size: 0.875rem; font-weight: 650; }
-.sort { position: relative; display: inline-block; min-height: 0; padding: 0 0.75rem 0 0; border: 0; color: inherit; background: none; text-align: inherit; font: inherit; }
+.sort { position: relative; display: inline-block; min-height: 1.5rem; padding: 0 0.75rem 0 0; border: 0; color: inherit; background: none; text-align: inherit; font: inherit; }
 .sort:hover:not(:disabled) { background: none; color: var(--ink); text-decoration: underline; }
 .records th:first-child { border-radius: var(--control) 0 0 var(--control); }
 .records th:last-child { border-radius: 0 var(--control) var(--control) 0; }

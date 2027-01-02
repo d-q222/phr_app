@@ -27,7 +27,7 @@ LEDGER = "docs/promises.toml"
 WALKTHROUGH = "web/walkthrough.mjs"
 SAMPLE = 48
 MAY_MISS = 20
-MAY_MISS_ANYWHERE = 35
+MAY_MISS_ANYWHERE = 25
 GIVES_NOTHING = re.compile(r"return(?: None(?:, None)*)?\s*")
 SETTING = re.compile(r"\b(?:strict|exist_ok|missing_ok|parents|check|frozen|capture_output|text|indent)=$")
 WORKERS = 4
@@ -204,6 +204,8 @@ def web_results(tree: Path, files: list[str], *words: str) -> dict[str, str]:
     found = {}
     for suite in json.loads(report.read_text())["testResults"] if report.exists() else ():
         file = suite["name"].rsplit("/web/", 1)[-1]
+        if suite.get("status") == "failed" and not suite["assertionResults"]:
+            found[f"web/{file}"] = "error"
         for case in suite["assertionResults"]:
             places = WEB_WHERE.findall(" ".join(case.get("failureMessages", [])))
             crashed = case["status"] == "failed" and places and not re.search(r"\.test\.|test-", places[0])

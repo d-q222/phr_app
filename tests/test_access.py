@@ -284,3 +284,44 @@ OPEN_WITHOUT_A_PROFILE = {
 def test_a_new_route_must_check_access_or_be_listed_here():
     routes = [route for part in (main, records, reports, transfer) for route in part.router.routes]
     assert {route.endpoint.__name__ for route in routes if not _needs(route.dependant, access.open_person)} == OPEN_WITHOUT_A_PROFILE
+
+
+def test_a_profile_is_open_the_moment_it_is_unlocked_and_shut_at_the_limit(client, app_and_ids):
+    _, alice, _, clock = app_and_ids
+    unlock(client, alice)
+    assert not is_locked(client, alice)
+    clock.now += access.IDLE_SECONDS
+    assert is_locked(client, alice)
+
+
+def test_a_busy_session_ends_exactly_at_its_limit(client, app_and_ids):
+    _, alice, _, clock = app_and_ids
+    unlock(client, alice)
+    started = clock.now
+    while clock.now + access.IDLE_SECONDS - 1 < started + access.LIFETIME_SECONDS - 1:
+        clock.now += access.IDLE_SECONDS - 1
+        assert not is_locked(client, alice)
+    clock.now = started + access.LIFETIME_SECONDS - 1
+    assert not is_locked(client, alice)
+    clock.now += 1
+    assert is_locked(client, alice)
+
+
+@pytest.mark.parametrize("kept", [None, "", "h", "$$$", "md5$1$AAAA$AAAA", "pbkdf2_sha256$many$AAAA$AAAA", "pbkdf2_sha256$0$AAAA$AAAA", "pbkdf2_sha256$1$A$A"])
+def test_a_password_that_was_kept_badly_opens_nothing(client, app_and_ids, kept):
+    app, alice, *_ = app_and_ids
+    db.update_record("people", alice, {"profile_password_hash": kept}, db_path=app.state.settings.db_path)
+    for password in (PASSWORD, kept or "h"):
+        assert unlock(client, alice, password).status_code == 403
+        assert is_locked(client, alice)
+
+
+def test_unlocking_someone_else_counts_as_using_the_app(client, app_and_ids):
+    _, alice, bob, clock = app_and_ids
+    client.put(f"/api/people/{bob}/password", json={"password": "another"})
+    unlock(client, alice)
+    clock.now += access.IDLE_SECONDS - 1
+    unlock(client, bob, "another")
+    clock.now += access.IDLE_SECONDS - 1
+    assert not is_locked(client, bob)
+    assert not is_locked(client, alice)

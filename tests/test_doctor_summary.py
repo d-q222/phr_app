@@ -212,3 +212,26 @@ def test_each_summary_holds_only_its_own_person(family):
     ana, ben = (doctor_summary.write(family[person], db_path=family[0]) for person in (1, 2))
     assert ana.count("Anas") == 5 and "Ben" not in ana
     assert ben.count("Bens") == 5 and "Ana" not in ben
+
+
+def test_the_summary_tells_what_the_family_wrote_about_the_person(family):
+    services.update_person(family[1], {"sex": "Female", "notes": "Uses a hearing aid.", "emergency_contact": "Lee, 555-0100"}, db_path=family[0])
+    ana, ben = _parts(family), _parts(family, person=2)
+    assert {"- Sex: Female", "- Emergency contact: Lee, 555-0100"} <= set(ana["opening"]) and ana["About This Person"] == ["Uses a hearing aid."]
+    assert {"- Sex: Not recorded", "- Emergency contact: Not recorded"} <= set(ben["opening"]) and ben["About This Person"] == ["None recorded."]
+
+
+def test_a_summary_opened_without_choices_leaves_nothing_out(home):
+    client, alice, *_ = home
+    text = client.get(f"/api/people/{alice}/provider-summary").text
+    assert "Left out" not in text
+    assert all(f"## {heading}" in text for heading in ("Flagged by the Lab", "Health Notes", "Home Readings"))
+
+
+def test_a_medicine_stopped_long_ago_is_counted_even_when_it_is_the_only_one_and_nothing_hidden_is_claimed(family):
+    _keep(family, "medications", {"name": "Codeine", "status": "Completed", "start_date": ago(900), "end_date": ago(800)})
+    _keep(family, "health_entries", {"title": "Short walk", "entry_date": ago(1)})
+    parts = _parts(family)
+    assert parts["Medicines Paused or Stopped"] == ["- 1 more stopped earlier in the record, not listed here."]
+    assert len(parts["Health Notes"]) == 1
+    assert "Medicines Paused or Stopped" not in _parts(family, person=2)

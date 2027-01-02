@@ -1,6 +1,6 @@
 import { useCallback, useState } from "react";
 import { api, send, type HealthRecord, type Person, type RecordType, type Schemas } from "../api/client";
-import { changeWords, happeningsNear, readingAt, testsOf, type Test } from "../charts/data";
+import { atHome, changeWords, happeningsNear, readingAt, testsOf, type Test } from "../charts/data";
 import { FEWEST_TO_SLIDE, ResultChart } from "../charts/ResultChart";
 import { Flag, isCritical } from "../flags";
 import { countOf, dayInWords, dayNumber, dayOf, grouped, isFlagged, rangeOf, resultOf, today } from "../format";
@@ -16,7 +16,7 @@ import "./care.css";
 
 type Loaded = { labs: HealthRecord[]; readings: HealthRecord[]; medicines: HealthRecord[]; entries: HealthRecord[]; measures: Schemas["Measure"][] };
 
-const isHere = (test: Test, name: string) => test.name.toLowerCase() === name.toLowerCase();
+const isHere = (test: Test, name: string) => [test.title, ...(test.table === "wearable_records" ? [atHome(test.name)] : [])].some((title) => title.toLowerCase() === name.toLowerCase());
 
 export function Results({ person }: { person: Person }) {
   const load = useCallback(async (): Promise<Loaded> => {
@@ -59,13 +59,13 @@ export function Results({ person }: { person: Person }) {
             <div className="results">
               <label className="test-picker">
                 Test
-                <select value={test.name} onChange={(event) => goTo(person.id, "results", event.target.value)}>
+                <select value={test.title} onChange={(event) => goTo(person.id, "results", event.target.value)}>
                   {groups.map(
                     ([title, items]) =>
                       items.length > 0 && (
                         <optgroup key={title} label={title}>
                           {items.map((item) => (
-                            <option key={item.name}>{item.name}</option>
+                            <option key={item.title}>{item.title}</option>
                           ))}
                         </optgroup>
                       ),
@@ -80,9 +80,9 @@ export function Results({ person }: { person: Person }) {
                         <h2>{title}</h2>
                         <ul>
                           {items.map((item) => (
-                            <li key={item.name}>
-                              <a href={hrefFor(person.id, "results", item.name)} aria-current={item === test ? "true" : undefined}>
-                                <span>{item.name}</span>
+                            <li key={item.title}>
+                              <a href={hrefFor(person.id, "results", item.title)} aria-current={item === test ? "true" : undefined}>
+                                <span>{item.title}</span>
                                 <span className="test-value">
                                   {grouped(item.latestText)} {item.unit}
                                 </span>
@@ -128,12 +128,12 @@ function TestDetail({ person, test, data, editor }: { person: Person; test: Test
   const near = reading ? happeningsNear(data.medicines, data.entries, time) : [];
   const chosenDay = new Date(time).toISOString().slice(0, 10);
   const isBetween = reading && dayOf(reading.date) !== chosenDay;
-  const topic = data.measures.find((measure) => measure.name.toLowerCase() === test.name.toLowerCase());
+  const topic = data.measures.find((measure) => (measure.kind === "reading") === (test.table === "wearable_records") && measure.name.toLowerCase() === test.name.toLowerCase());
   const rows = test.rows.map((row) => ({ ...row, text: resultOf({ numeric_value: row.value ?? null, ...row }), range: rangeOf(row) }));
   return (
     <article className="test">
       <header>
-        <h1>{test.name}</h1>
+        <h1>{test.title}</h1>
         <p className="value">
           {grouped(test.latestText) || "No result written"}
           {test.latestText && <span> {unit}</span>}
@@ -155,7 +155,7 @@ function TestDetail({ person, test, data, editor }: { person: Person; test: Test
       </header>
       {readings.length > 1 && reading && (
         <>
-          <ResultChart name={test.name} unit={unit} readings={readings} chosen={index} time={time} onMove={setTime} />
+          <ResultChart name={test.title} unit={unit} readings={readings} chosen={index} time={time} onMove={setTime} />
           {readings.length >= FEWEST_TO_SLIDE && <p className="quiet small no-print">Drag the slider to move through time.</p>}
           <div className="moment" aria-live="polite">
             <div>
@@ -187,7 +187,7 @@ function TestDetail({ person, test, data, editor }: { person: Person; test: Test
           </div>
         </>
       )}
-      <Explain person={person} question={`What do the records say about ${test.name} over time?`} />
+      <Explain person={person} question={`What do the records say about ${test.title} over time?`} />
       <AskNext person={person} test={test} />
       <section>
         <h2>{countOf(test.rows.length, test.table === "lab_results" ? "result" : "reading")}</h2>
@@ -216,7 +216,7 @@ function AskForm({ person, test, folder }: { person: Person; test: Test; folder:
     <section className="ask-next">
       <h2>{provider ? `Ask ${provider}` : "Ask at the next visit"}</h2>
       {state.problem && <p className="problem">{state.problem}</p>}
-      <QuestionBox state={state} label={`A question for ${title}, ${dayInWords(day)}`} start={`What does ${your === "your" ? "my" : your} ${test.name} result mean?`} />
+      <QuestionBox state={state} label={`A question for ${title}, ${dayInWords(day)}`} start={`What does ${your === "your" ? "my" : your} ${test.title} result mean?`} />
     </section>
   );
 }

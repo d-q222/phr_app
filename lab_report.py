@@ -17,6 +17,9 @@ WORDS = r"negative|positive|non[- ]?reactive|reactive|not detected|detected|none
 DAY = r"\d{1,2}/\d{1,2}/\d{4}|\d{4}-\d{2}-\d{2}"
 UNIT = r"%(?: of total hgb)?|(?:x ?)?10[\^*]?[0-9E]+/[µμu]?L|[A-Za-zµμ]+(?:/[A-Za-z0-9.^]+)+|(?:mmol|mg|g|ng|pg|fL|IU|U|mEq|sec|seconds|mm|ratio)(?![A-Za-z])"
 LIMIT = r"<=|>=|[<>] ?or ?=|[<>≤≥]"
+SAID_LIMIT = rf"{LIMIT}|(?:less|greater|more) than"
+UNSURE_NAME = re.compile(r"(?:[-–+~=<>≤≥]|\b(?:about|approx\.?|up to|at least|at most|under|over|below|above|than))$", re.IGNORECASE)
+SAYS_A_RESULT = re.compile(rf"\d|\b(?:{WORDS})\W*$", re.IGNORECASE)
 RANGE = rf"(?:{NUMBER})\s?[-–]\s?(?:{NUMBER})|(?:{LIMIT})\s?(?:{NUMBER})|{WORDS}|not estab\."
 FLAGS = {
     "h": "High",
@@ -35,7 +38,7 @@ FLAGS = {
 }
 FLAG = "|".join(sorted(FLAGS, key=len, reverse=True))
 RESULT = re.compile(
-    rf"(?P<test_name>[A-Za-z][^\^\ufffd]*?)(?: 0\d|\^\d\d?)? (?P<result_value>(?:[<>]=? ?)?(?:{NUMBER})|{WORDS})(?: (?P<flag>{FLAG}))?"
+    rf"(?P<test_name>[A-Za-z][^\^\ufffd]*?)(?: 0\d|\^\d\d?)? (?P<result_value>(?:(?:{SAID_LIMIT}) ?)?(?:{NUMBER})|{WORDS})(?: (?P<flag>{FLAG}))?"
     rf"(?: (?:{NUMBER}|{WORDS}) (?:{DAY}))?(?: (?P<unit>{UNIT}))?(?: (?P<range>{RANGE}))?(?: (?P<unit_after>{UNIT}))?(?: \(calc\))?(?: 0\d)?",
     re.IGNORECASE,
 )
@@ -73,12 +76,14 @@ def _ends(written: str, value: float | None) -> tuple[float | None, float | None
 
 def read_line(line: str) -> dict | None:
     found = RESULT.fullmatch(line) if len(line) <= LONGEST_LINE else None
-    if not found or LOOSE_NUMBER.search(found["test_name"]) or (found["unit"] and found["unit_after"]):
+    if not found or LOOSE_NUMBER.search(found["test_name"]) or UNSURE_NAME.search(found["test_name"]) or (found["unit"] and found["unit_after"]):
         return None
     flag, unit, written = FLAGS.get((found["flag"] or "").lower(), ""), found["unit"] or found["unit_after"] or "", found["range"] or ""
     if not (flag or unit or written) or (len(found["flag"] or "") == 1 and not unit):
         return None
     value = _number(found["result_value"])
+    if value is not None and not (flag or unit) and re.fullmatch(WORDS, written, re.IGNORECASE):
+        return None
     low, high = _ends(written, value)
     return {
         "test_name": found["test_name"].rstrip(" :"),
@@ -113,9 +118,14 @@ def read(text: str, person: dict) -> dict:
         raise ValueError(hospital_records.SEVERAL)
     for name in names or [None]:
         hospital_records.check_person(name, next(iter(births), None), person, "report")
-    rows = [{"line": number, "written": line, **_with_shared_name(row)} for number, line in lines if (row := read_line(line))]
+    bare = {number: " ".join(BORN.sub("", TAKEN.sub("", line)).split()) for number, line in lines}
+    rows = [
+        {"line": number, "written": line, **_with_shared_name(row)}
+        for number, line in lines
+        if (len(taken) < 2 or not TAKEN.search(line)) and (row := read_line(bare[number]))
+    ]
     known = {row["line"] for row in rows}
-    unread = [line for number, line in lines if number not in known and re.search(r"\d", line) and not BORN.search(line) and not TAKEN.search(line)]
+    unread = [line for number, line in lines if number not in known and SAYS_A_RESULT.search(line) and (bare[number] == line or read_line(bare[number]))]
     return {"patient": names[0] if names else None, "collected": taken.pop() if len(taken) == 1 else None, "rows": rows, "unread": unread}
 
 

@@ -1,4 +1,5 @@
 import type { Person, Schemas } from "../api/client";
+import { atHome } from "../charts/data";
 import { Flag } from "../flags";
 import { hrefFor } from "../route";
 import { Spark } from "./Spark";
@@ -11,7 +12,7 @@ export function Measures({ person, measures }: { person: Person; measures: Schem
       {measures.map((measure) => (
         <li key={measure.id}>
           <div className="measure-top">
-            <a href={hrefFor(person.id, "results", measure.name)}>{measure.name}</a>
+            <a href={hrefFor(person.id, "results", measure.kind === "reading" ? atHome(measure.name) : measure.name)}>{measure.name}</a>
             <span>
               <strong>{measure.latest}</strong> <Flag flag={measure.flag} />
             </span>

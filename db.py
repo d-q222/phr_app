@@ -354,8 +354,6 @@ _COMPARE = {"gte": operator.ge, "lte": operator.le, "": operator.eq}
 def _filter(table: str, key: str, value: object):
     name, _, kind = key.partition("__")
     column = _column(table, name, "filter")
-    if kind == "like":
-        return column.icontains(str(value), autoescape=True), lambda written: str(value).lower() in str(written).lower()
     if kind not in _COMPARE:
         raise ValueError(f"Unsupported filter column: {key}")
     compare = _COMPARE[kind]
@@ -480,7 +478,8 @@ class _Restore:
             else:
                 if values.get("id") in self.taken:
                     del values["id"]
-                match = _insert(self.connection, table, values, set_aside)
+                missing = [key for key in ("created_at", "updated_at") if key in TABLE_COLUMNS[table] and values.get(key) is None and key not in set_aside]
+                match = _insert(self.connection, table, values | dict.fromkeys(missing, datetime.fromisoformat(now_iso())), set_aside)
                 self.taken.add(match)
             if table == "people" and old_id is not None and match != old_id:
                 self.moved[old_id] = match
@@ -527,7 +526,8 @@ class _Restore:
         if found is None or (table != "people" and incoming.get("person_id", found["person_id"]) != found["person_id"]):
             return None
         if not incoming.get("created_at"):
-            return found["id"] if table != "people" or incoming.get("name") == found["name"] else None
+            same = ("name",) if table == "people" else _TOLD_APART_BY[table]
+            return found["id"] if all(incoming.get(key) == found[key] for key in same) else None
         if incoming["created_at"] != found["created_at"]:
             return None
         if any(found[key] and incoming.get(key) == found[key] for key in _TOLD_APART_BY[table]):

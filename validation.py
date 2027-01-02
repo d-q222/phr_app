@@ -166,8 +166,12 @@ def validate_reminder(data: dict) -> list[str]:
 def validate_wearable(data: dict) -> list[str]:
     errors = require(data.get("metric_type"), "Metric type")
     errors += valid_number(data.get("value"), "Value", required=True)
-    errors += require(data.get("timestamp"), "Timestamp")
+    errors += valid_date(str(data.get("timestamp") or "")[:10], "Timestamp", required=True)
     return errors
+
+
+def with_usual_day(written: str) -> str:
+    return written if valid_date(written[:10], "Timestamp") else date.fromisoformat(written[:10]).isoformat() + written[10:]
 
 
 STATUS_WHEN_BLANK = {"medications": "Active", "reminders": "Upcoming"}
@@ -183,6 +187,8 @@ def clean_payload(table: str, payload: dict, *, derive_numeric_value: bool = Tru
             cleaned["numeric_value"] = parse_plain_decimal(cleaned.get("result_value"))
     if table == "wearable_records" and "value" in cleaned and not is_blank(cleaned["value"]):
         cleaned["value"] = float(cleaned["value"])
+    if table == "wearable_records" and cleaned.get("timestamp"):
+        cleaned["timestamp"] = with_usual_day(str(cleaned["timestamp"]))
     if table in {"allergies", "health_entries"} and "severity" in cleaned:
         if is_blank(cleaned["severity"]):
             cleaned["severity"] = None

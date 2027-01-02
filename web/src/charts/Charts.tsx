@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState, type PointerEvent, type ReactNode } from "react";
 import type { HealthRecord } from "../api/client";
 import { FlagShape, KNOWN_FLAGS } from "../flags";
-import { formatDate, keyed, isFlagged } from "../format";
+import { countOf, formatDate, keyed, isFlagged } from "../format";
 import { Table, type Column } from "../ui";
 import {
   bySeries,
@@ -217,7 +217,7 @@ export function TrendChart({ points, domain }: { points: Point[]; domain?: [numb
         { name: "value", label: "Value", kind: "number" },
         { name: "unit", label: "Unit" },
         { name: "flag", label: "Source flag" },
-        ...(bounds.length ? [{ name: "range", label: "Reference range" }] : []),
+        ...(points.some(rangeText) ? [{ name: "range", label: "Reference range" }] : []),
         ...(tables.length > 1 ? [{ name: "source", label: "Record type" }] : []),
       ]}
       rows={points.map((point) => ({
@@ -412,6 +412,7 @@ export function FlagStrip({ marks }: { marks: Mark[] }) {
 }
 
 const TYPES = ["Lab results", "Wearable records", "Medications", "Health entries"];
+const singular = (type: string) => type.toLowerCase().replace(/ies$/, "y").replace(/s$/, "");
 const monthIndex = (month: string) => Number(month.slice(0, 4)) * 12 + Number(month.slice(5, 7)) - 1;
 const monthName = (index: number) => periodLabel(Date.UTC(Math.floor(index / 12), index % 12, 1), "month");
 
@@ -465,7 +466,7 @@ export function MonthlyCounts({ counts }: { counts: MonthCount[] }) {
               below.set(item.month, start + item.count);
               const x = left + (monthIndex(item.month) - first) * slot + (slot - bar) / 2;
               return (
-                <rect key={`${item.month} ${item.type}`} className={`type-${TYPES.indexOf(item.type)}`} x={x} width={bar} y={y(start + item.count)} height={y(start) - y(start + item.count)} data-say={`${monthName(monthIndex(item.month))}: ${item.count} ${item.type.toLowerCase()}`} />
+                <rect key={`${item.month} ${item.type}`} className={`type-${TYPES.indexOf(item.type)}`} x={x} width={bar} y={y(start + item.count)} height={y(start) - y(start + item.count)} data-say={`${monthName(monthIndex(item.month))}: ${countOf(item.count, singular(item.type), item.type.toLowerCase())}`} />
               );
             })}
             <g className="axis">

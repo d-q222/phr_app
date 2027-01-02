@@ -91,6 +91,9 @@ def test_another_persons_record_looks_like_no_record(home, table):
     [
         ("health_entries", {"title": ""}, "title"),
         ("health_entries", {"entry_date": "soon"}, "entry_date"),
+        ("health_entries", {"entry_date": ""}, "entry_date"),
+        ("appointments", {"appointment_date": ""}, "appointment_date"),
+        ("reminders", {"due_date": ""}, "due_date"),
         ("health_entries", {"severity": "11"}, "severity"),
         ("medications", {"name": " "}, "name"),
         ("medications", {"end_date": "2020-01-01"}, "end_date"),
@@ -99,6 +102,7 @@ def test_another_persons_record_looks_like_no_record(home, table):
         ("lab_results", {"lab_date": ""}, "lab_date"),
         ("lab_results", {"numeric_value": "abc"}, "numeric_value"),
         ("lab_results", {"reference_low": "abc"}, "reference_low"),
+        ("lab_results", {"reference_high": "abc"}, "reference_high"),
         ("lab_results", {"flag": "Odd"}, "flag"),
         ("appointments", {"status": "Odd"}, "status"),
         ("reminders", {"reminder_type": ""}, "reminder_type"),
@@ -285,3 +289,83 @@ def test_a_new_lab_form_starts_with_no_flag():
     [labs] = [kind for kind in RECORD_TYPES if kind.table == "lab_results"]
     [flag] = [field for field in labs.fields if field.name == "flag"]
     assert flag.options[0] == ""
+
+
+@pytest.mark.parametrize("table", TABLES)
+def test_the_form_marks_exactly_what_the_server_insists_on(home, table):
+    client, alice, *_ = home
+    kind = next(kind for kind in RECORD_TYPES if kind.table == table)
+    insisted = {field.name for field in kind.fields if client.post(url(alice, table), json=VALID[table] | {field.name: ""}).status_code == 422}
+    assert insisted == {field.name for field in kind.fields if field.required}
+
+
+BY_DAY = {"health_entries", "lab_results", "appointments", "reminders", "wearable_records"}
+
+
+@pytest.mark.parametrize("table", TABLES)
+def test_a_list_opens_with_the_newest_day_first_or_in_order_of_name(home, table):
+    client, alice, *_ = home
+    for row in client.get(url(alice, table)).json():
+        client.delete(url(alice, table, row["id"]))
+    field = next(name for name in VALID[table] if (name.endswith(("_date", "timestamp")) and table in BY_DAY) or name in {"name", "allergen", "condition_name"})
+    later = "T08:00:00" if field == "timestamp" else ""
+    middle, last, first = (f"2026-01-{day}{later}" for day in (12, 20, 11)) if table in BY_DAY else ("Beta", "Gamma", "Alpha")
+    for value in (middle, last, first):
+        assert client.post(url(alice, table), json=VALID[table] | {field: value}).status_code == 201
+    shown = [row[field] for row in client.get(url(alice, table)).json()]
+    assert shown == ([last, middle, first] if table in BY_DAY else [first, middle, last])
+
+
+def test_a_new_form_never_guesses_a_day_that_may_not_have_come():
+    days = {field.name: field.starts_today for kind in RECORD_TYPES for field in kind.fields if field.kind in {"date", "timestamp"}}
+    assert {name for name, starts_today in days.items() if not starts_today} == {"end_date", "noted_date"}
+
+
+@pytest.mark.parametrize(("severity", "status"), [("0", 422), ("1", 201), ("10", 201), ("11", 422), ("4.5", 422)])
+def test_severity_runs_from_one_to_ten(home, severity, status):
+    client, alice, *_ = home
+    assert client.post(url(alice, "health_entries"), json=VALID["health_entries"] | {"severity": severity}).status_code == status
+
+
+def test_a_reminder_with_a_made_up_status_is_refused(home):
+    client, alice, *_ = home
+    assert client.post(url(alice, "reminders"), json=VALID["reminders"] | {"status": "Someday"}).status_code == 422
+
+
+@pytest.mark.parametrize(("number", "status"), [(2**31 - 1, 404), (2**31, 422), (0, 422)])
+def test_a_number_no_record_can_have_is_explained(home, number, status):
+    client, alice, *_ = home
+    assert client.get(f"/api/people/{number}").status_code == status
+    assert client.patch(f"/api/people/{alice}/records/allergies/{number}", json={"notes": "x"}).status_code == status
+
+
+def test_a_malformed_request_names_the_field_that_is_wrong(home):
+    client, *_ = home
+    problems = client.post("/api/people", json={"name": ["Ana"]}).json()["detail"]
+    assert {problem["field"] for problem in problems} == {"name"}
+
+
+def test_a_record_for_someone_deleted_a_moment_ago_is_refused_and_not_called_locked(home, monkeypatch):
+    client, alice, bob, db_path = home
+    add = services.create_item
+
+    def add_too_late(table, person_id, data, **more):
+        services.delete_person(person_id, db_path=db_path)
+        return add(table, person_id, data, **more)
+
+    before = client.get(url(bob, "allergies")).json()
+    monkeypatch.setattr(services, "create_item", add_too_late)
+    refused = client.post(url(alice, "allergies"), json=VALID["allergies"])
+    assert (refused.status_code, refused.json()) == (422, {"detail": "The database refused this record"})
+    assert client.get(url(bob, "allergies")).json() == before
+    assert len(db.export_all_tables(db_path=db_path)["allergies"]) == len(before)
+
+
+def test_every_form_the_page_asks_for_saves_what_was_typed_in_it(home):
+    client, alice, *_ = home
+    forms = {form["table"]: form for form in client.get("/api/record-types").json()}
+    assert set(forms) == set(TABLES)
+    for table, form in forms.items():
+        typed = {field["name"]: VALID[table].get(field["name"], "") for field in form["fields"]}
+        assert VALID[table].items() <= typed.items()
+        assert client.post(url(alice, table), json=typed).status_code == 201

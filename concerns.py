@@ -4,6 +4,7 @@ import re
 from collections import Counter, defaultdict
 from dataclasses import dataclass
 from datetime import date, timedelta
+from math import isclose
 from statistics import mean, median, quantiles
 
 import services
@@ -177,13 +178,13 @@ def _sentence(*parts: str) -> str:
 def _lab_measure(rows: list[tuple[date, dict]]) -> dict:
     latest = rows[-1][1]
     unit = text_of(latest.get("unit"))
-    points = []
+    points, newest = [], None
     for _, row in rows:
-        written = text_of(row.get("result_value"))
+        written, newest = text_of(row.get("result_value")), None
         value = number_after_edit(written, services.as_number(row.get("numeric_value"))) if written else services.as_number(row.get("numeric_value"))
         if value is not None and text_of(row.get("unit")) == unit:
-            points.append({"date": row["lab_date"], "value": float(value), "text": written or number_text(value), "flag": text_of(row.get("flag")) or None})
-    newest = points[-1]["value"] if points and points[-1]["date"] == latest["lab_date"] else None
+            newest = float(value)
+            points.append({"date": row["lab_date"], "value": newest, "text": written or number_text(value), "flag": text_of(row.get("flag")) or None})
     low, high = (services.as_number(latest.get(f"reference_{side}")) for side in ("low", "high"))
     place, flag = _place(newest, low, high), text_of(latest.get("flag"))
     if place:
@@ -272,10 +273,10 @@ def measures(person_id: int, db_path: Database = None) -> Rows:
 
 def _edge_note(item: dict) -> str:
     low, high, values = item["low"], item["high"], [point["value"] for point in item["points"][-3:]]
-    if item["place"] != "inside" or high is None or len(values) < 3:
+    if item["place"] != "inside" or len(values) < 3:
         return ""
-    room = NEAR_EDGE * (high - (low or 0))
-    if values[0] < values[1] < values[2] and high - values[2] < room:
+    room = NEAR_EDGE * ((low or 0) if high is None else high - (low or 0))
+    if high is not None and values[0] < values[1] < values[2] and high - values[2] < room:
         return "top"
     return "bottom" if low and values[0] > values[1] > values[2] and values[2] - low < room else ""
 
@@ -312,7 +313,7 @@ def _lab_concerns(items: Rows, labs: dict[int, dict], voice: tuple[str, str, str
             found.append(Concern("outside", "visit", f"{name} is {item['place']} the lab's range", seen, why, ask, about=name, table="lab_results", rows=[row]))
         elif edge := _edge_note(item):
             title = f"{name} is moving toward the {edge} of the lab's range"
-            ask = f"{question}. It is inside the lab's range but has moved the same way three times. Is that worth watching?"
+            ask = f"{question}. It is inside the lab's range, but its last three results came closer and closer to the {edge} of it. Is that worth watching?"
             found.append(Concern("edge", "visit", title, seen, why, ask, about=name, table="lab_results", rows=[row]))
     return found
 
@@ -387,7 +388,8 @@ def _reading_concerns(items: Rows, rows: Rows, paired: Paired, voice: tuple[str,
         average = mean(point["value"] for point in recent)
         least = 3 if item["name"] == "Oxygen Saturation" else abs(middle) * 0.1
         is_outside = average < low if sign < 0 else average > high
-        if not is_outside or abs(average - middle) < least:
+        away = abs(average - middle)
+        if not is_outside or (away < least and not isclose(away, least)):
             continue
         name, side, unit = item["name"], "lower" if sign < 0 else "higher", item["unit"]
         now, before = (f"{number_text(round(value, 1))} {unit}".strip() for value in (average, middle))
@@ -450,10 +452,10 @@ def _pressure_concerns(paired: Paired, rows: Rows, voice: tuple[str, str, str], 
 
     points = [{"date": item["date"], "value": item["upper"], "lower": item["lower"]} for item in readings if "/" in item["text"]]
     recent = _usual(points)[0] if points else []
-    average = [round(mean(point[side] for point in recent)) for side in ("value", "lower")] if recent else [0, 0]
+    average = [mean(point[side] for point in recent) for side in ("value", "lower")] if recent else [0, 0]
     if not is_adult or len(recent) < 3 or (average[0] < HIGH_PRESSURE[0] and average[1] < HIGH_PRESSURE[1]):
         return []
-    text = f"{average[0]}/{average[1]} mmHg"
+    text = f"{round(average[0])}/{round(average[1])} mmHg"
     return raised(
         "visit",
         "Home blood pressure has been on the high side",
