@@ -473,16 +473,23 @@ replace = "if (written !== null) return [];"
 [[promise]]
 id = "demo-cannot-be-changed"
 area = "The public demo"
-says = "Visitors to the public demo see made-up people only and cannot change anything."
+says = "Visitors to the public demo see made-up people only. A change a visitor makes is seen only by that visitor. The server never stores it, and it is gone when they reload the page."
 tests = [
   "tests/test_api.py::test_demo_refuses_every_write",
   "tests/test_api.py::test_a_public_host_is_always_the_demo",
+  "tests/test_tryout.py::test_a_visitor_sees_their_own_changes_and_nobody_else_does",
+  "tests/test_tryout.py::test_only_records_can_be_changed",
 ]
 [[promise.sabotage]]
 what = "the demo lets visitors write"
 file = "backend/main.py"
-find = "        elif is_write and settings.demo and not request.url.path.endswith(DEMO_REPORTS):"
+find = "        elif is_write and settings.demo and not _may_send_to_demo(request.url.path, settings):"
 replace = "        elif False:"
+[[promise.sabotage]]
+what = "every visitor changes the same copy"
+file = "backend/tryout.py"
+find = "        app = create_app(replace(settings, db_path=own_copy, "
+replace = "        app = create_app(replace(settings, db_path=settings.db_path.replace(\"=ro\", \"=rw\"), "
 [[promise.sabotage]]
 what = "a public copy can hold real records"
 file = "backend/config.py"

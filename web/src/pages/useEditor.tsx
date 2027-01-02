@@ -7,7 +7,7 @@ import { RecordForm } from "./RecordForm";
 type Editing = { type: RecordType; record: HealthRecord | null };
 
 export function useEditor(person: Person, onSaved: () => void) {
-  const { recordTypes, demo } = useApp();
+  const { recordTypes } = useApp();
   const [editing, setEditing] = useState<Editing | null>(null);
   const [saved, setSaved] = useState<string | null>(null);
 
@@ -30,5 +30,5 @@ export function useEditor(person: Person, onSaved: () => void) {
       onClose={() => setEditing(null)}
     />
   );
-  return { open: demo ? null : open, form, saved: saved && <Notice tone="good">{saved}</Notice> };
+  return { open, form, saved: saved && <Notice tone="good">{saved}</Notice> };
 }

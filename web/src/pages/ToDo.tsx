@@ -14,7 +14,7 @@ function dueText(item: HealthRecord) {
 }
 
 export function ToDo({ person, items }: { person: Person; items: HealthRecord[] }) {
-  const { demo, announce } = useApp();
+  const { announce } = useApp();
   const isShown = useIsShown();
   const [done, setDone] = useState<Value[]>([]);
   const [problem, setProblem] = useState<string | null>(null);
@@ -23,7 +23,6 @@ export function ToDo({ person, items }: { person: Person; items: HealthRecord[] 
     const change = (add: boolean) => setDone((now) => (add ? [...now, item.id ?? null] : now.filter((id) => id !== item.id)));
     setProblem(null);
     change(isDone);
-    if (demo) return;
     try {
       const path = { person_id: person.id, table: "reminders" as const, record_id: Number(item.id) };
       await send(api.PATCH("/api/people/{person_id}/records/{table}/{record_id}", { params: { path }, body: { status: isDone ? "Completed" : (item.status ?? "Upcoming") } }));

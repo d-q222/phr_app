@@ -16,6 +16,7 @@ class Settings:
     launch_token: str | None = None
     recorded_ai: dict[int, dict[str, str]] | None = None
     web_dir: Path | None = None
+    is_own_copy: bool = False
 
 
 def _is_public_host() -> bool:

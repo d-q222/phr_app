@@ -132,12 +132,10 @@ function NoVisit({ open }: { open: Open }) {
     <section className="no-visit">
       <h2>No visit is booked</h2>
       <p>When one is, this page helps gather what to take and what to ask.</p>
-      {open && (
-        <button className="primary" onClick={() => open("appointments")}>
-          <Icon name="plus" />
-          Add a visit
-        </button>
-      )}
+      <button className="primary" onClick={() => open("appointments")}>
+        <Icon name="plus" />
+        Add a visit
+      </button>
     </section>
   );
 }
@@ -152,22 +150,20 @@ function Start({ person, open }: { person: Person; open: Open }) {
     <header className="no-visit">
       <h1>Start {person.name}'s record</h1>
       <p>Nothing is recorded yet. Any of these is a good first step.</p>
-      {open && (
-        <ul className="first-steps">
-          {first.map(([table, label, why]) => (
-            <li key={table}>
-              <button onClick={() => open(table)}>{label}</button>
-              <span className="quiet">{why}</span>
-            </li>
-          ))}
-          <li>
-            <a className="button" href={hrefFor(person.id, "files")}>
-              Bring in a file
-            </a>
-            <span className="quiet">From a clinic, or a backup of this app.</span>
+      <ul className="first-steps">
+        {first.map(([table, label, why]) => (
+          <li key={table}>
+            <button onClick={() => open(table)}>{label}</button>
+            <span className="quiet">{why}</span>
           </li>
-        </ul>
-      )}
+        ))}
+        <li>
+          <a className="button" href={hrefFor(person.id, "files")}>
+            Bring in a file
+          </a>
+          <span className="quiet">From a clinic, or a backup of this app.</span>
+        </li>
+      </ul>
     </header>
   );
 }

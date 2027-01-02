@@ -4,7 +4,8 @@ A private record of a family's health, kept on your own computer: medications, a
 appointments, reminders, home readings and the conditions someone has been told about. It turns them into
 a folder to take to the next visit, charts, and a one-page emergency card.
 
-**[Try the demo](https://phr-demo-alpha.vercel.app)**. It shows a fictional family and cannot save anything.
+**[Try the demo](https://phr-demo-alpha.vercel.app)**. It shows a fictional family. You can try adding or changing a
+record: only you see it, until you reload the page.
 The first version, in Streamlit, [is still up too](https://archmerephr.streamlit.app).
 
 ![Home for a fictional person: a body to turn, a list of body systems, and what in the records is worth raising with a doctor](docs/images/home.png)
@@ -115,7 +116,7 @@ To run the same thing here:
 | Variable | What it does |
 | --- | --- |
 | `PHR_DB_PATH` | Uses another record file |
-| `PHR_DEMO=1` | Serves the fictional family read-only, with recorded AI answers, and never opens a real record file |
+| `PHR_DEMO=1` | Serves the fictional family, with recorded AI answers. Changes stay in the visitor's browser tab. Never opens a real record file |
 | `PHR_AI_MODEL` | Uses this Ollama model instead of the first one the app knows |
 | `PHR_OLLAMA_URL` | Uses Ollama at another address on this computer. Any other address is refused |
 | `PHR_OPEN_BROWSER=0` | Prints the address instead of opening it |

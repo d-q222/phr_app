@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import shutil
 import subprocess
+import tomllib
 from pathlib import Path
 
 import check_project
@@ -88,3 +89,11 @@ def _lint(folder):
     )
     assert result.returncode, result.stdout
     return result.stdout
+
+
+def test_the_older_demo_keeps_streamlit_when_packages_change_and_the_app_never_needs_it():
+    packages = tomllib.loads((ROOT / "uv.lock").read_text())["package"]
+    [app] = [package for package in packages if package["name"] == "phr-app"]
+    assert "streamlit" in {package["name"] for package in app["dev-dependencies"]["dev"]}
+    assert "streamlit" not in {package["name"] for package in app["dependencies"]}
+    assert "streamlit" not in (ROOT / "requirements.txt").read_text()

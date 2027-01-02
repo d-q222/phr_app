@@ -32,9 +32,9 @@ const check = (isTrue, problem) => {
 };
 
 let app;
-async function startApp() {
+async function startApp(isDemo = false) {
   const child = spawn(path.join(ROOT, "start.command"), {
-    env: { ...process.env, PHR_DB_PATH: path.join(folder, "phr.db"), PHR_OPEN_BROWSER: "0", PHR_OLLAMA_URL: NO_MODEL, PHR_DEMO: "" },
+    env: { ...process.env, PHR_DB_PATH: path.join(folder, "phr.db"), PHR_OPEN_BROWSER: "0", PHR_OLLAMA_URL: NO_MODEL, PHR_DEMO: isDemo ? "1" : "" },
   });
   app = child;
   let output = "";
@@ -461,6 +461,26 @@ const steps = {
     } finally {
       await plain.close();
     }
+  },
+  "what a visitor changes in the demo is theirs until they reload": async () => {
+    await stopApp();
+    await openApp(await startApp(true));
+    const labs = page.locator("#content");
+    await visit(alex.id, "lab_results");
+    await button("Add lab result").click();
+    await dialog("Add lab result").getByLabel("Test name").fill("Ferritin");
+    await dialog("Add lab result").getByLabel(/^Result/).first().fill("15");
+    await dialog("Add lab result").locator("button.primary").click();
+    await labs.getByText("Ferritin added.").waitFor();
+    await labs.getByRole("cell", { name: "Ferritin" }).first().waitFor();
+    const visitor = await page.context().newPage();
+    for (const tab of [visitor, page]) {
+      await tab.goto(`${origin}/#/${alex.id}/lab_results`);
+      await tab.reload();
+      await tab.locator("#content").getByRole("cell", { name: "LDL Cholesterol" }).first().waitFor();
+      check((await tab.locator("#content").getByRole("cell", { name: "Ferritin" }).count()) === 0, "a change was still there for another visitor or after a reload");
+    }
+    await visitor.close();
   },
 };
 

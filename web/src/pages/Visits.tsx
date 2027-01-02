@@ -28,8 +28,8 @@ export function Visits({ person }: { person: Person }) {
           const ahead = all.filter(isAhead).toSorted(byDay);
           const chosen = all.find((row) => String(row.id) === detail) ?? ahead[0];
           const earlier = all.filter((row) => !isAhead(row)).toSorted(byDay).toReversed();
-          const addVisit = editor.open && (
-            <button className={chosen ? undefined : "primary"} onClick={() => editor.open?.("appointments")}>
+          const addVisit = (
+            <button className={chosen ? undefined : "primary"} onClick={() => editor.open("appointments")}>
               <Icon name="plus" />
               Add a visit
             </button>
@@ -51,7 +51,7 @@ export function Visits({ person }: { person: Person }) {
               </div>
               <div className="actions-row more no-print">
                 {chosen && addVisit}
-                {editor.open && chosen && <button onClick={() => editor.open?.("appointments", chosen)}>Edit this visit</button>}
+                {chosen && <button onClick={() => editor.open("appointments", chosen)}>Edit this visit</button>}
                 <a href={hrefFor(person.id, "appointments")}>Search all visits</a>
               </div>
             </>
@@ -76,7 +76,7 @@ function VisitList({ title, person, rows, none, open }: { title: string; person:
               <h3>{isAhead(row) ? <a href={hrefFor(person.id, "visits", Number(row.id))}>{row.title}</a> : row.title}</h3>
               <p>{[dayInWords(row.appointment_date), row.provider, OVER.slice(1).includes(String(row.status)) && row.status].filter(Boolean).join(", ")}</p>
               {row.notes && <p className="quiet small">{row.notes}</p>}
-              {!isAhead(row) && open && (
+              {!isAhead(row) && (
                 <button className="link quiet small" aria-label={`Edit ${row.title}, ${dayInWords(row.appointment_date)}`} onClick={() => open("appointments", row)}>
                   Edit
                 </button>

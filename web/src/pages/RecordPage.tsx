@@ -31,7 +31,7 @@ export function applyFilters(type: RecordType, rows: HealthRecord[], { search, c
 type Props = { personId: number; type: RecordType; columns?: Column[]; intro?: string; isPart?: boolean; overview?: ReactNode; renderExtras?: (rows: HealthRecord[]) => ReactNode; onChange?: () => void };
 
 export function RecordPage({ personId, type, columns = type.fields, intro, isPart, overview, renderExtras, onChange }: Props) {
-  const { demo, announce } = useApp();
+  const { announce } = useApp();
   const isLate = useIsLate();
   const [search, setSearch] = useState("");
   const [chosen, setChosen] = useState("");
@@ -83,7 +83,7 @@ export function RecordPage({ personId, type, columns = type.fields, intro, isPar
     </div>
   );
 
-  const add = !demo && (
+  const add = (
     <button className="primary" onClick={() => setEditing({ record: null })}>
       <Icon name="plus" />
       Add {type.singular}
@@ -139,12 +139,12 @@ export function RecordPage({ personId, type, columns = type.fields, intro, isPar
                   </p>
                 )}
                 {renderExtras?.(rows)}
-                <Table columns={columns} rows={rows} actions={demo ? undefined : actions} atFirst={ROWS_AT_FIRST} />
+                <Table columns={columns} rows={rows} actions={actions} atFirst={ROWS_AT_FIRST} />
               </>
             )}
             {rows.length === 0 && (
               <p className="empty">
-                {all.length > 0 ? "Nothing matches these filters. " : `Nothing recorded yet. ${demo ? "" : `Add the first ${type.singular} above.`}`}
+                {all.length > 0 ? "Nothing matches these filters. " : `Nothing recorded yet. Add the first ${type.singular} above.`}
                 {all.length > 0 && (
                   <button className="link" onClick={clear}>
                     Clear filters

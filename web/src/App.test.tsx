@@ -134,13 +134,6 @@ test("deleting asks first", async () => {
   expect(await screen.findByText("Metformin deleted.")).toBeInTheDocument();
 });
 
-test("the demo offers no way to save", async () => {
-  fakeApi({ "GET /api/health": { status: "ok", demo: true }, [`GET ${RECORDS}`]: [METFORMIN] });
-  openApp("#/1/medications");
-  expect(await screen.findByText("Metformin")).toBeInTheDocument();
-  expect(screen.queryByRole("button", { name: /Add|Edit/ })).toBeNull();
-});
-
 test("a date filter keeps records whose date cannot be read", () => {
   const rows = [METFORMIN, { ...METFORMIN, id: 8, start_date: "last spring" }];
   const kept = applyFilters(MEDICATIONS, rows, { search: "", choice: "", from: "2026-01-01", to: "" });

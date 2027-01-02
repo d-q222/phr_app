@@ -1,5 +1,6 @@
 import createClient from "openapi-fetch";
 import type { components, paths } from "./schema";
+import { fetchFromApp } from "./tryout";
 
 export type Schemas = components["schemas"];
 export type Person = Schemas["PersonOut"];
@@ -11,7 +12,7 @@ export type HealthRecord = Record<string, Value>;
 
 export const api = createClient<paths>({
   baseUrl: globalThis.location?.origin ?? "",
-  fetch: (request) => globalThis.fetch(request),
+  fetch: fetchFromApp,
 });
 
 export class ApiError extends Error {
@@ -58,7 +59,7 @@ export async function send<T>(request: Promise<{ data?: T; error?: unknown; resp
 export async function download(path: string): Promise<void> {
   let response: Response;
   try {
-    response = await globalThis.fetch(path);
+    response = await fetchFromApp(new Request(new URL(path, globalThis.location.origin)));
   } catch {
     throw new ApiError(0, UNREACHABLE);
   }
