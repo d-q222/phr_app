@@ -115,7 +115,9 @@ function geometryOf({ positions, corners }: Shape): BufferGeometry {
 const partOf = (name: string): PartId => (name.startsWith("reproductive") ? "reproductive_organs" : name === "vessels" ? "heart" : (name as PartId));
 
 export function createScene(canvas: HTMLCanvasElement, { onPick, onHover }: Events) {
-  const renderer = new WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: "low-power" });
+  const context = canvas.getContext("webgl2", { antialias: true, powerPreference: "low-power" });
+  if (!context) throw new Error("This browser cannot draw in 3D");
+  const renderer = new WebGLRenderer({ canvas, context });
   renderer.setPixelRatio(Math.min(globalThis.devicePixelRatio, 2));
   const isStill = globalThis.matchMedia("(prefers-reduced-motion: reduce)").matches;
   const scene = new Scene();

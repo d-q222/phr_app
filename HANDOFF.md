@@ -16,6 +16,7 @@ The app is finished as a local, free prototype, with a 3D body and the next visi
 - The old Streamlit demo is frozen at tag `streamlit-final`; `app.py` only starts it.
 - `start.command` opens the app in a browser. There is no Mac app, online provider or key.
 - "Stay healthy" gives official advice on movement, food, sleep and checkups for the person's age (`healthy_living.py`).
+- A lab report can be pasted in (`lab_report.py`). Every line is matched whole or listed as not read.
 - `docs/promises.toml` lists what the app promises. CI breaks the app on purpose to test each one and writes a proof page,
   live at `/proof.html`. AGENTS.md §10.1 has the commit lines a change needs.
 - Random checks run on their own: made-up records on every change, random clicking after every merge and every night

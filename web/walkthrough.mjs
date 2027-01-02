@@ -432,6 +432,36 @@ const steps = {
     await visit(alex.id, "emergency-snapshot");
     await picture("long-words");
   },
+  "a pasted lab report saves only what stays ticked": async () => {
+    await visit(alex.id, "files");
+    const area = page.getByRole("region", { name: "Read a lab report" });
+    await area.getByLabel("Text of the report").fill("Patient: RIVERA, ALEX\nCollected: 03/14/2026 08:12 AM\nFERRITIN 15 L 38-380 ng/mL\nFOLATE, SERUM 12.4 >5.4 ng/mL\nFerritin 15 22 ng/mL 38-380");
+    await area.getByRole("button", { name: "Read the report" }).click();
+    await area.getByText("2 results found").waitFor();
+    await area.getByText("1 line with a number, not read").waitFor();
+    await fits("a lab report that was read");
+    await area.getByRole("checkbox", { name: /FOLATE/ }).uncheck();
+    await picture("lab-report");
+    await area.getByRole("button", { name: "Add 1 result" }).click();
+    await area.getByText("lab results: 1").waitFor();
+    await page.evaluate((hash) => (globalThis.location.hash = hash), `#/${alex.id}/results/FERRITIN`);
+    await page.locator("#content").getByText("Low").first().waitFor();
+    await visit(alex.id, "results");
+    check(!(await page.locator("#content").innerText()).includes("FOLATE"), "a result that was not ticked was saved");
+  },
+  "a computer without 3D graphics shows a flat body": async () => {
+    const plain = await chromium.launch({ channel: "chrome", args: ["--disable-3d-apis"] });
+    try {
+      const flat = await (await plain.newContext({ storageState: await page.context().storageState() })).newPage();
+      const said = [];
+      flat.on("console", (message) => message.type() === "error" && said.push(message.text()));
+      await flat.goto(`${origin}/#/${alex.id}/body-map`);
+      await flat.locator(".is-flat").getByRole("button").first().waitFor();
+      check(said.length === 0, `the console says ${said[0]}`);
+    } finally {
+      await plain.close();
+    }
+  },
 };
 
 let failed = 0;

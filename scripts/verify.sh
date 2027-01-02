@@ -49,17 +49,6 @@ lint() {
 
 tests() { "$PYTHON_BIN" -m pytest -q --tb=short "$@"; }
 
-postgres_tests() {
-  if [[ -z "${PHR_TEST_POSTGRES_URL:-}" ]]; then
-    docker start phr-test-pg >/dev/null 2>&1 || docker run -d --name phr-test-pg -p 127.0.0.1:55432:5432 \
-      -e POSTGRES_PASSWORD=test -e POSTGRES_INITDB_ARGS='--locale=C --encoding=UTF8' \
-      --tmpfs /var/lib/postgresql/data postgres:17-alpine -c fsync=off -c synchronous_commit=off -c full_page_writes=off -c max_locks_per_transaction=256 >/dev/null
-    for _ in {1..60}; do docker exec phr-test-pg pg_isready -q -h 127.0.0.1 && break; sleep 0.5; done
-    export PHR_TEST_POSTGRES_URL=postgresql+psycopg://postgres:test@127.0.0.1:55432/postgres
-  fi
-  tests -n 8
-}
-
 web() {
   local node; node="$(find "${NVM_DIR:-$HOME/.nvm}/versions/node" -maxdepth 1 -name 'v24.*' 2>/dev/null | sort -V | tail -1)"
   [[ -n "$node" ]] && PATH="$node/bin:$PATH"
@@ -82,11 +71,6 @@ elif (($#)); then
 else
   check tests tests -n "${PHR_VERIFY_WORKERS:-8}"
   check web web
-  if [[ -n "${PHR_TEST_POSTGRES_URL:-}" ]] || docker info >/dev/null 2>&1; then
-    check postgres postgres_tests
-  else
-    echo 'skip  postgres  Docker is not running; CI runs these'
-  fi
 fi
 
 failed=0

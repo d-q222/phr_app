@@ -23,6 +23,18 @@
 section:has(> .importer) { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr)); gap: 0.5rem 1.25rem; }
 section:has(> .importer) > :not(.importer) { grid-column: 1 / -1; margin: 0; }
 .importer .notice { justify-self: stretch; margin: 0; }
+.lab-report { display: grid; gap: 1rem; justify-items: start; }
+.lab-report > * { max-width: 52rem; margin: 0; }
+.lab-report > :is(label:not(.day), ul, details, .notice) { width: 100%; }
+.found { border-bottom: 1px solid var(--line); }
+.found li { border-top: 1px solid var(--line); }
+.found .check { align-items: start; padding: 0.75rem 0; cursor: pointer; }
+.found .check > input { margin-top: 0.25rem; }
+.found .value { margin-left: 0.75rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+.found span.quiet { display: inline-block; margin-left: 0.25rem; }
+.found q { display: block; margin-top: 0.125rem; }
+.found li:has(input:not(:checked)) :is(strong, .value) { text-decoration: line-through; }
+.unread { padding-left: 1.25rem; }
 .downloads { align-content: start; }
 .downloads li { display: flex; gap: 0.75rem; }
 .downloads a { font-weight: 650; }

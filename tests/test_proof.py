@@ -205,6 +205,15 @@ def test_a_change_to_the_app_must_name_a_promise_that_exists(project):
     assert found["problems"] == ["there is no promise called speed"]
 
 
+def test_a_new_browser_step_leaves_the_one_above_it_alone(project):
+    steps = (project / "web/walkthrough.mjs").read_text()
+    more = steps.replace("  },\n};", '  },\n  "a page closes": async () => {\n    check(true, "y");\n  },\n};')
+    found = commit(project, {"web/walkthrough.mjs": more}, "Promise: none because this is a test of the guard")
+    assert [item["where"] for item in found["weakened"]] == ["web/walkthrough.mjs"]
+    found = commit(project, {"web/walkthrough.mjs": more.replace('check(true, "x")', "")}, "Promise: none because this is a test of the guard")
+    assert "web/walkthrough.mjs::a page opens" in [item["where"] for item in found["weakened"]]
+
+
 def test_a_harmless_change_and_a_stronger_test_need_no_reason(project):
     stronger = (
         GOOD_TEST.replace("[1, 2]", "[1, 2, 3]") + "\n\nNOTES = ['autouse', 'pytest_cov', \"it's setattr(\"]\n\n\ndef test_more():\n    assert is_over(17)\n"
@@ -331,6 +340,14 @@ def test_small_breaks_keep_the_code_readable_and_leave_signs_and_words_alone():
     assert [was for was, _ in made] == ["not", "and", "not", "and", "return", "+", "1", "<", "2", "or", "=="]
     web = [mutant.was.strip() for mutant in prove.mutants_of("go.tsx", 'const a = b === "c && d" && e > 1 ? true : f;')]
     assert web == ["===", "&&", ">", "true"]
+
+
+@pytest.mark.parametrize(
+    ("line", "is_broken"), [("return", False), ("return None", False), ("return None, None", False), ("return None if a else 1", True), ("return a", True)]
+)
+def test_a_return_that_gives_nothing_is_not_broken_into_itself(line, is_broken):
+    broken = [mutant.was for mutant in prove.mutants_of("go.py", f"def go(a):\n    {line}\n")]
+    assert ("return" in broken) == is_broken
 
 
 def test_small_breaks_show_which_tests_are_asleep(project, tmp_path_factory):
