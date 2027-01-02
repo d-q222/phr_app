@@ -16,3 +16,28 @@ jobs:
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
         with: { python-version: "3.12" }
       - run: python scripts/check_demo.py "$GITHUB_SHA"
+
+  explore:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e
+        with: { python-version: "3.12", enable-cache: true, cache-dependency-glob: requirements-dev.txt }
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with: { node-version: "24", cache: npm, cache-dependency-path: web/package-lock.json }
+      - run: uv venv -q --allow-existing && uv pip install -q -r requirements-dev.txt && npm ci --prefix web && npm run build --prefix web
+      - run: .venv/bin/python -m scripts.explore --time 15m
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: failure()
+        with: { name: explore, path: proof/explore, if-no-files-found: ignore }
+
+  made-up-records:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e
+        with: { python-version: "3.12", enable-cache: true, cache-dependency-glob: requirements-dev.txt }
+      - run: uv venv -q --allow-existing && uv pip install -q -r requirements-dev.txt
+      - run: .venv/bin/python -m pytest -q -n auto tests/test_made_up_records.py --hypothesis-profile=every-night -o faulthandler_timeout=1800

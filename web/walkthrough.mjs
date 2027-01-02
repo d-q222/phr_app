@@ -15,9 +15,12 @@ const VISIT = "Walkthrough checkup";
 const QUESTION = "Is the new vitamin recorded?";
 const ADDED_ROWS = { medications: 1, appointments: 1, reminders: 3 };
 const PASSWORD = "walkthrough-only";
+const LONG_WORD = "Pneumonoultramicroscopicsilicovolcanoconiosis";
+const LONG_ADDRESS = `https://phr-app.local/${LONG_WORD}/${LONG_WORD}`;
 const PHONE = { width: 390, height: 844 };
 const PERSON_COLORS = 6;
 const WINDOW = { width: 1280, height: 900 };
+const WIDTHS = [320, 390, 833, 900, 1280];
 
 const pictures = path.resolve(process.argv[2] ?? (await mkdtemp(path.join(tmpdir(), "phr-walkthrough-"))));
 const folder = await mkdtemp(path.join(tmpdir(), "phr-records-"));
@@ -395,6 +398,39 @@ const steps = {
     await page.getByLabel("Password").fill(PASSWORD);
     await button("Unlock profile").click();
     await page.getByRole("heading", { name: "Medications" }).waitFor();
+  },
+  "long words stay on the screen": async () => {
+    const today = dayFromNow(0);
+    const hard = {
+      medications: { name: LONG_WORD, dose: LONG_WORD, status: "Active", reason: LONG_WORD, notes: LONG_ADDRESS },
+      allergies: { allergen: LONG_WORD, reaction: LONG_WORD, severity: LONG_WORD, notes: LONG_ADDRESS },
+      conditions: { condition_name: LONG_WORD, source: LONG_WORD, notes: LONG_ADDRESS },
+      lab_results: { test_name: LONG_WORD, result_value: LONG_WORD, unit: LONG_WORD, flag: "High", lab_date: today, notes: LONG_ADDRESS },
+      health_entries: { title: LONG_WORD, entry_date: today, severity: 8, note: LONG_ADDRESS },
+      appointments: { title: LONG_WORD, provider: LONG_WORD, location: LONG_WORD, appointment_date: dayFromNow(1), status: "Scheduled", notes: LONG_ADDRESS },
+      reminders: { title: LONG_WORD, due_date: today, notes: LONG_ADDRESS },
+    };
+    for (const [table, record] of Object.entries(hard)) {
+      const status = await page.evaluate(async ([where, body]) => (await fetch(where, { method: "POST", headers: { "Content-Type": "application/json" }, body })).status, [`/api/people/${alex.id}/records/${table}`, JSON.stringify(record)]);
+      check(status === 201, `the long ${table} record was answered with ${status}`);
+    }
+    const ids = await pageIds(alex.id);
+    for (const width of WIDTHS) {
+      await page.setViewportSize({ ...WINDOW, width });
+      for (const id of ids) {
+        await visit(alex.id, id);
+        await fits(`${id} with long words, ${width}px wide,`);
+      }
+      for (const id of ["results", "conditions"]) {
+        await page.evaluate((hash) => (globalThis.location.hash = hash), `#/${alex.id}/${id}/${LONG_WORD}`);
+        await page.locator("#content").getByRole("heading", { name: LONG_WORD }).first().waitFor();
+        await settled();
+        await fits(`one of ${id} with a long name, ${width}px wide,`);
+      }
+    }
+    await page.setViewportSize(PHONE);
+    await visit(alex.id, "emergency-snapshot");
+    await picture("long-words");
   },
 };
 

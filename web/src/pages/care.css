@@ -98,7 +98,7 @@ main .no-visit .primary { border-color: var(--on-person); color: var(--on-ink); 
 .tests a { display: flex; gap: 0.75rem; justify-content: space-between; padding: 0.5rem 0.75rem; border-radius: var(--control); text-decoration: none; }
 .tests a:hover { background: var(--layer); }
 .tests a[aria-current] { color: var(--on-person); background: var(--person); font-weight: 650; }
-.test-value { flex: none; color: var(--quiet); font-weight: 400; font-variant-numeric: tabular-nums; }
+.test-value { flex: none; max-width: 60%; color: var(--quiet); font-weight: 400; font-variant-numeric: tabular-nums; }
 .tests a[aria-current] .test-value { color: inherit; }
 .test > header { margin-bottom: 1.5rem; }
 .test .value { margin: 0.25rem 0; font-size: 3.25rem; line-height: 1.1; font-weight: 700; letter-spacing: -0.02em; overflow-wrap: anywhere; }
@@ -125,7 +125,7 @@ main .no-visit .primary { border-color: var(--on-person); color: var(--on-ink); 
 .moment li .quiet { margin-right: 0.375rem; }
 .moment .small { margin-top: 0.375rem; }
 
-.test .records td:is(:nth-child(2), :nth-child(4)):not(:last-child) { white-space: nowrap; }
+.test .records td:nth-child(4):not(:last-child) { white-space: nowrap; }
 
 .title-row { display: flex; flex-wrap: wrap; gap: 1rem; justify-content: space-between; align-items: center; margin-bottom: 1.5rem; }
 .medicines { display: grid; grid-template-columns: minmax(0, 1fr) 19rem; gap: 3.5rem; align-items: start; }

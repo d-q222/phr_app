@@ -46,7 +46,9 @@
 }
 
 *, *::before, *::after { box-sizing: border-box; }
-body { margin: 0; }
+body { margin: 0; overflow-wrap: anywhere; }
+table, button, .pages, .pick { overflow-wrap: break-word; }
+.suggestions button, .picks:not(.picks-even) .pick { overflow-wrap: anywhere; }
 h1, h2, h3, p, ul, ol, dl, dd, figure { margin: 0; }
 ul, ol { padding: 0; list-style: none; }
 h1 { font-size: 2.5rem; line-height: 1.1; font-weight: 700; letter-spacing: -0.015em; text-wrap: balance; }
@@ -189,7 +191,7 @@ select.is-set { border-color: var(--ink); background-color: var(--tint); font-we
 .fold + .fold { margin-top: 0; }
 .show-all { margin-top: 1rem; }
 .records :is(th, td):first-child { padding-left: 0.75rem; }
-.records td { padding: 0.75rem 0.5rem; border-bottom: 1px solid var(--line); vertical-align: top; overflow-wrap: break-word; }
+.records td { padding: 0.75rem 0.5rem; border-bottom: 1px solid var(--line); vertical-align: top; }
 .records .day { white-space: nowrap; }
 .records .number { text-align: right; }
 .records td.row-note { min-width: 7rem; font-size: 0.9375rem; white-space: pre-line; }
@@ -265,6 +267,10 @@ dialog > h2 { margin-bottom: 1rem; font-size: 1.5rem; }
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; animation-duration: 0s !important; }
 }
+@media (max-width: 22rem) {
+  .picks-even { grid-template-columns: 1fr; }
+}
+
 @media print {
   :root, :root[data-colors] { color-scheme: light; font-size: 11pt; }
   .side, .toolbar, .no-print, footer, button, .back { display: none !important; }

@@ -13,7 +13,7 @@ dependencies = [
 files = ["pandas"]
 
 [dependency-groups]
-dev = ["actionlint-py", "httpx2", "psycopg[binary]", "pytest", "pytest-cov", "pytest-xdist", "ruff", "shellcheck-py", "ty", "vulture"]
+dev = ["actionlint-py", "httpx2", "hypothesis", "psycopg[binary]", "pytest", "pytest-cov", "pytest-xdist", "ruff", "shellcheck-py", "ty", "vulture"]
 
 [tool.uv]
 package = false

@@ -108,17 +108,17 @@ def import_wearables_csv(file_obj, person_id: int, db_path: Path | str | None = 
     db_path = db.DB_PATH if db_path is None else db_path
     import pandas as pd
 
-    frame = pd.read_csv(file_obj)
+    frame = pd.read_csv(file_obj, dtype=str, keep_default_na=False)
     imported = 0
     skipped = []
     with db.write_transaction(db_path) as connection:
         for index, row in frame.fillna("").iterrows():
             data = {
-                "metric_type": row.get("metric_type", ""),
-                "value": row.get("value", ""),
-                "unit": row.get("unit", ""),
-                "timestamp": row.get("timestamp", ""),
-                "source": row.get("source", ""),
+                "metric_type": _csv_cell(row, "metric_type"),
+                "value": _csv_cell(row, "value"),
+                "unit": _csv_cell(row, "unit"),
+                "timestamp": _csv_cell(row, "timestamp"),
+                "source": _csv_cell(row, "source"),
             }
             errors = validate_wearable(data)
             if errors:

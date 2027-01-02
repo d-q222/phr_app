@@ -15,8 +15,8 @@ from pathlib import Path
 
 LEDGER = "docs/promises.toml"
 JUDGES = re.compile(
-    r"^(\.github/|scripts/(guard|prove|proof_page|check_\w+|verify|lock|deploy_demo)\.|tests/fixtures/|docs/promises\.toml$"
-    r"|web/(walkthrough\.mjs|readable\.js|tsconfig[\w.]*|vite\.config\.\w+|vitest[\w.]*|knip\.json|package\.json)$|web/src/test-[\w.]+$)"
+    r"^(\.github/|scripts/(guard|prove|proof_page|explore|check_\w+|verify|lock|deploy_demo)\.|tests/fixtures/|docs/promises\.toml$"
+    r"|web/(walkthrough\.mjs|explore\.ts|readable\.js|tsconfig[\w.]*|vite\.config\.\w+|vitest[\w.]*|knip\.json|package\.json)$|web/src/test-[\w.]+$)"
     r"|(^|/)(conftest\.py|(AGENTS|CLAUDE)\.md|pyproject\.toml|\.?pytest\.(ini|toml)|tox\.ini|setup\.cfg|\.?ruff\.toml|ty\.toml|\.coveragerc|\.gitattributes|\.gitignore|\.ignore|\.shellcheckrc|\.?oxlintrc\.json)$"
 )
 TESTS = re.compile(r"^(tests/.*\.py|web/src/.*\.test\.tsx?|web/walkthrough\.mjs)$")
