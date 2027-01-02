@@ -420,3 +420,43 @@ test("a provider summary starts with everything in it", async () => {
   await screen.findByRole("heading", { name: "Summary" });
   expect(sent.find((call) => call.path.includes("provider-summary"))?.path).toBe("/api/people/1/provider-summary?labs=true&timeline=true&wearables=true");
 });
+
+test("only real use keeps a profile open: a key or a touch counts, a window left alone does not", async () => {
+  vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
+  const sent = fakeApi({ "GET /api/people": [{ ...ALEX, has_password: true }], [`GET ${MEDICINES}`]: [pill(7, "Lisinopril")] });
+  openApp("#/1/medications");
+  await screen.findByText("Lisinopril");
+  const minute = async () => {
+    const before = sent.length;
+    await act(() => vi.advanceTimersByTimeAsync(60_000));
+    return sent.slice(before).filter((call) => call.path.startsWith("/api/people?")).map((call) => call.path.split("?")[1]);
+  };
+  expect(await minute()).toEqual(["in_use=false"]);
+  for (const use of ["pointerDown", "keyDown", "wheel"] as const) {
+    await act(() => vi.advanceTimersByTimeAsync(1000));
+    fireEvent[use](document.body);
+    expect(await minute()).toEqual(["in_use=true", "in_use=false"]);
+    expect(await minute()).toEqual(["in_use=false"]);
+  }
+});
+
+test("coming back to the keyboard after a quiet while tells the app at once", async () => {
+  vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
+  const sent = fakeApi({ "GET /api/people": [{ ...ALEX, has_password: true }], [`GET ${MEDICINES}`]: [pill(7, "Lisinopril")] });
+  openApp("#/1/medications");
+  await screen.findByText("Lisinopril");
+  await act(() => vi.advanceTimersByTimeAsync(5 * 60_000 + 1000));
+  const before = sent.length;
+  fireEvent.keyDown(document.body);
+  fireEvent.keyDown(document.body);
+  await waitFor(() => expect(sent.slice(before).map((call) => call.path)).toEqual(["/api/people?in_use=true"]));
+});
+
+test("adding a profile counts as using the app", async () => {
+  const sent = fakeApi({ "GET /api/people": [ALEX], "POST /api/people": MAYA });
+  openApp("#/family");
+  await press("Add a profile");
+  await userEvent.type(screen.getByLabelText("Name (required)"), "Maya Rivera");
+  await click("Add profile");
+  await waitFor(() => expect(sent.at(-1)?.path).toBe("/api/people?in_use=true"));
+});
