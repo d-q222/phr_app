@@ -8,6 +8,7 @@ import subprocess
 import sys
 import time
 from contextlib import closing
+from datetime import date
 from pathlib import Path
 
 import pytest
@@ -495,3 +496,44 @@ def test_health_files_are_private_to_this_user(tmp_path):
     path.chmod(0o644)
     db.init_db(path)
     assert path.stat().st_mode & 0o777 == 0o600
+
+
+WITHOUT_A_STAMP = {
+    "allergies": ({"allergen": "Penicillin", "severity": "Mild"}, {"allergen": "Latex"}, {"severity": "Severe"}),
+    "medications": ({"name": "Warfarin", "start_date": "2026-01-01", "dose": "5 mg"}, {"name": "Aspirin"}, {"dose": "3 mg"}),
+    "lab_results": ({"test_name": "LDL", "lab_date": "2026-01-01", "result_value": "90"}, {"lab_date": "2026-02-01"}, {"result_value": "91"}),
+    "wearable_records": ({"metric_type": "Steps", "timestamp": "2026-01-01T08:00:00", "value": 10.0}, {"timestamp": "2026-01-02T08:00:00"}, {"value": 11.0}),
+}
+
+
+@pytest.mark.parametrize("table", WITHOUT_A_STAMP)
+def test_a_backup_row_without_a_stamp_never_replaces_a_different_record(tmp_path, table):
+    path = tmp_path / "phr.db"
+    db.init_db(path)
+    person = db.create_person({"name": "Ana"}, db_path=path)
+    here, other, edit = WITHOUT_A_STAMP[table]
+    record = db.create_record(table, {"person_id": person, **here}, db_path=path)
+
+    def restore(change: dict) -> list[dict]:
+        db.import_all_tables({"people": [{"id": person, "name": "Ana"}], table: [{"id": record, "person_id": person, **here, **change}]}, db_path=path)
+        return db.list_records(table, person, descending=False, db_path=path)
+
+    def shows(row: dict, wanted: dict) -> bool:
+        return all(row[key] == value for key, value in wanted.items())
+
+    [edited] = restore(edit)
+    assert shows(edited, here | edit)
+    kept, added = restore(other)
+    assert shows(kept, here | edit)
+    assert shows(added, here | other)
+    assert added["created_at"][:10] == date.today().isoformat()
+
+
+def test_a_backup_person_without_a_stamp_never_replaces_a_different_person(tmp_path):
+    path = tmp_path / "phr.db"
+    db.init_db(path)
+    ana = db.create_person({"name": "Ana", "date_of_birth": "1990-05-05"}, db_path=path)
+    db.import_all_tables({"people": [{"id": ana, "name": "Ana", "date_of_birth": "1990-05-06"}]}, db_path=path)
+    assert [(row["name"], row["date_of_birth"]) for row in db.list_people(path)] == [("Ana", "1990-05-06")]
+    db.import_all_tables({"people": [{"id": ana, "name": "Ben", "date_of_birth": "1990-05-06"}]}, db_path=path)
+    assert [row["name"] for row in db.list_people(path)] == ["Ana", "Ben"]

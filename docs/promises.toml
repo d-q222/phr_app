@@ -120,6 +120,20 @@ find = "    return {table: list_records(table, order_by=\"id\", descending=False
 replace = "    return {table: list_records(table, order_by=\"id\", descending=False, db_path=db_path) if table != \"allergies\" else [] for table in TABLES}"
 
 [[promise]]
+id = "backup-never-overwrites"
+area = "Keeping records"
+says = "Adding a backup never replaces one record with a different one, even when the file was edited by hand."
+tests = [
+  "tests/test_storage.py::test_a_backup_row_without_a_stamp_never_replaces_a_different_record",
+  "tests/test_storage.py::test_a_backup_person_without_a_stamp_never_replaces_a_different_person",
+]
+[[promise.sabotage]]
+what = "a record with the same number is taken for the same record"
+file = "db.py"
+find = "            return found[\"id\"] if all(incoming.get(key) == found[key] for key in same) else None"
+replace = "            return found[\"id\"]"
+
+[[promise]]
 id = "bad-file-changes-nothing"
 area = "Bringing records in"
 says = "A broken or unsafe file changes nothing."
