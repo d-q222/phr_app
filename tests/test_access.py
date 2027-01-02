@@ -292,3 +292,16 @@ def test_a_profile_is_open_the_moment_it_is_unlocked_and_shut_at_the_limit(clien
     assert not is_locked(client, alice)
     clock.now += access.IDLE_SECONDS
     assert is_locked(client, alice)
+
+
+def test_a_busy_session_ends_exactly_at_its_limit(client, app_and_ids):
+    _, alice, _, clock = app_and_ids
+    unlock(client, alice)
+    started = clock.now
+    while clock.now + access.IDLE_SECONDS - 1 < started + access.LIFETIME_SECONDS - 1:
+        clock.now += access.IDLE_SECONDS - 1
+        assert not is_locked(client, alice)
+    clock.now = started + access.LIFETIME_SECONDS - 1
+    assert not is_locked(client, alice)
+    clock.now += 1
+    assert is_locked(client, alice)

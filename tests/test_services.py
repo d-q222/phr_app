@@ -67,3 +67,21 @@ def test_the_next_visit_comes_first_and_past_visits_are_left_out(home):
             when = (date.today() + timedelta(days=day)).isoformat()
             services.create_item("appointments", person, {"title": f"in {day}", "appointment_date": when}, db_path=path)
     assert [row["title"] for row in services.upcoming_appointments(ana, db_path=path)] == ["in 0", "in 3", "in 40"]
+
+
+def test_a_medicine_is_taken_through_its_last_day_unless_its_status_says_otherwise(home):
+    path, ana, _ = home
+    today = date.today()
+    for name, ended, status in (("Last day", 0, ""), ("Over", -1, ""), ("Kept on", -1, "Active"), ("Stopped", 5, "Stopped"), ("No end", None, "")):
+        end = (today + timedelta(days=ended)).isoformat() if ended is not None else ""
+        db.create_record("medications", {"person_id": ana, "name": name, "end_date": end, "status": status}, db_path=path)
+    assert [row["name"] for row in services.active_medications(ana, db_path=path)] == ["Kept on", "Last day", "No end"]
+
+
+def test_filtered_results_keep_the_newest_first(home):
+    path, ana, ben = home
+    for person, days in ((ana, ("2026-01-12", "2026-01-20", "2026-01-11")), (ben, ("2026-01-15",))):
+        for day in days:
+            services.create_item("lab_results", person, {"test_name": "LDL", "lab_date": day, "flag": "High"}, db_path=path)
+    found = services.filter_labs(ana, start_date="2026-01-12", test_search="ld", flag="High", db_path=path)
+    assert [row["lab_date"] for row in found] == ["2026-01-20", "2026-01-12"]
