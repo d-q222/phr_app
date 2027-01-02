@@ -200,6 +200,33 @@ find = 'if row["line"] in chosen]'
 replace = 'if chosen]'
 
 [[promise]]
+id = "lab-pdf-reads-what-is-printed"
+area = "Bringing records in"
+says = "A lab report PDF is read row by row, as it is printed. A small mark beside a number never becomes part of the number, and a page the app could not fully read is named."
+tests = [
+  "tests/test_pdf_text.py::test_a_small_raised_or_overlapping_mark_never_joins_a_number",
+  "tests/test_pdf_text.py::test_every_result_it_reads_is_a_number_the_report_prints",
+  "tests/test_pdf_text.py::test_text_inside_a_form_lands_on_the_row_where_it_is_drawn",
+  "tests/test_pdf_text.py::test_a_page_with_anything_left_out_is_named",
+]
+steps = ["a lab report PDF is read and a footnote never joins a number"]
+[[promise.sabotage]]
+what = "a footnote mark becomes the last digit of a result"
+file = "pdf_text.py"
+find = 'lowered > SAME else "^"'
+replace = 'lowered > SAME else ""'
+[[promise.sabotage]]
+what = "text inside a form is put on the wrong row"
+file = "pdf_text.py"
+find = 'place=_times(form.get("/Matrix", START), pen.place)'
+replace = "place=pen.place"
+[[promise.sabotage]]
+what = "a page it could not read is not mentioned"
+file = "pdf_text.py"
+find = "if is_partly_read]"
+replace = "if False]"
+
+[[promise]]
 id = "no-doubles"
 area = "Bringing records in"
 says = "Bringing in the same file twice adds nothing the second time."

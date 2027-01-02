@@ -47,6 +47,7 @@ Keep responsibilities separated:
 - `security.py`: profile-password hashing.
 - `imports_exports.py`: CSV and JSON backup import/export orchestration.
 - `lab_report.py`: results from the pasted text of a lab report, read only when every part of a line is understood.
+- `pdf_text.py`: the text of a PDF, row by row as it is printed. Anything uncertain is marked, never joined to a number.
 - `apple_health.py`: readings and hospital records from an Apple Health export, for one open profile.
 - `fhir.py`: local-record/FHIR conversion and validation boundaries.
 - `insights.py`: the rule-based report.

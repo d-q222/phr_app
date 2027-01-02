@@ -9,11 +9,13 @@ from hypothesis import example, given
 from hypothesis import strategies as st
 
 import lab_report
+import pdf_text
 import services
 from backend.config import Settings
 from backend.main import create_app
 from tests.test_api import LOCAL
 from tests.test_basic import _two_profiles_with_allergies
+from tests.test_pdf_text import SODIUM, _at, _pdf
 
 REPORT = """Patient: RIVERA, ALICE   DOB: 06/14/1982
 Collected: 03/14/2026 08:12 AM
@@ -135,7 +137,7 @@ def test_only_the_chosen_lines_are_saved_and_never_twice(home):
     again = client.post(f"/api/people/{alice}/import/lab-report", json=choice | {"lines": [2, 3]}).json()
     assert (again["added"], again["already_there"]) == (1, 1)
     [cholesterol] = [row for row in _labs(client, alice) if row["test_name"] == "Total Cholesterol"]
-    assert cholesterol["notes"] == "Read from a pasted lab report. The source calls it CHOLESTEROL, TOTAL. Range as written: <200."
+    assert cholesterol["notes"] == "Read from a lab report. The source calls it CHOLESTEROL, TOTAL. Range as written: <200."
     assert _labs(client, bob) == []
 
 
@@ -144,7 +146,7 @@ def test_a_sample_taken_today_is_saved_and_its_notes_say_where_it_came_from(home
     text = "GLUCOSE 115 H 65-99 mg/dL\nFERRITIN 50 ng/mL"
     answer = client.post(f"/api/people/{alice}/import/lab-report", json={"text": text, "collected": date.today().isoformat(), "lines": [0, 1]})
     assert answer.status_code == 200, answer.text
-    assert [(row["lab_date"], row["notes"]) for row in _labs(client, alice)] == [(date.today().isoformat(), "Read from a pasted lab report.")] * 2
+    assert [(row["lab_date"], row["notes"]) for row in _labs(client, alice)] == [(date.today().isoformat(), "Read from a lab report.")] * 2
 
 
 @pytest.mark.parametrize(
@@ -207,3 +209,31 @@ def test_a_day_that_is_missing_or_unclear_is_left_to_the_person(text):
 )
 def test_a_common_blood_test_shares_one_name_across_labs_and_others_keep_theirs(line, name):
     assert [row["test_name"] for row in lab_report.read(line, {"name": "Alice"})["rows"]] == [name]
+
+
+def test_a_pdf_is_read_for_an_open_profile_and_saves_nothing(home):
+    client, alice, bob = home
+    answer = client.post(f"/api/people/{alice}/read/pdf", content=_pdf(SODIUM))
+    assert answer.status_code == 200, answer.text
+    assert answer.json() == {"text": "Sodium 140 mmol/L 135-145", "pages_not_read": []}
+    assert _labs(client, alice) == _labs(client, bob) == []
+    refused = client.post(f"/api/people/{alice}/read/pdf", content=b"not a PDF")
+    assert (refused.status_code, refused.json()["detail"]) == (422, pdf_text.NOT_A_PDF)
+
+
+def test_a_locked_profile_opens_no_pdf(home):
+    client, alice, _ = home
+    assert client.put(f"/api/people/{alice}/password", json={"password": "long enough words"}).status_code < 300
+    client.post(f"/api/people/{alice}/lock")
+    answer = client.post(f"/api/people/{alice}/read/pdf", content=_pdf(SODIUM))
+    assert answer.status_code == 423
+    assert "Sodium" not in answer.text
+
+
+def test_a_pdf_with_more_text_than_a_report_holds_is_refused(home):
+    client, alice, _ = home
+    longest = "n" * 200_000
+    answer = client.post(f"/api/people/{alice}/read/pdf", content=_pdf(_at(50, 700, longest)))
+    assert (answer.status_code, answer.json()["text"]) == (200, longest)
+    refused = client.post(f"/api/people/{alice}/read/pdf", content=_pdf(_at(50, 700, longest + "n")))
+    assert (refused.status_code, refused.json()["detail"]) == (422, pdf_text.TOO_LONG)

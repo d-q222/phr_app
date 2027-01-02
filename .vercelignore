@@ -17,6 +17,7 @@
 !/hospital_records.py
 !/incoming.py
 !/lab_report.py
+!/pdf_text.py
 !/concerns.py
 !/health_library.py
 !/healthy_living.py

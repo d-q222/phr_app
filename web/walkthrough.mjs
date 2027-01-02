@@ -435,7 +435,7 @@ const steps = {
   "a pasted lab report saves only what stays ticked": async () => {
     await visit(alex.id, "files");
     const area = page.getByRole("region", { name: "Read a lab report" });
-    await area.getByLabel("Text of the report").fill("Patient: RIVERA, ALEX\nCollected: 03/14/2026 08:12 AM\nFERRITIN 15 L 38-380 ng/mL\nFOLATE, SERUM 12.4 >5.4 ng/mL\nFerritin 15 22 ng/mL 38-380");
+    await area.getByLabel("Or paste the text of the report").fill("Patient: RIVERA, ALEX\nCollected: 03/14/2026 08:12 AM\nFERRITIN 15 L 38-380 ng/mL\nFOLATE, SERUM 12.4 >5.4 ng/mL\nFerritin 15 22 ng/mL 38-380");
     await area.getByRole("button", { name: "Read the report" }).click();
     await area.getByText("2 results found").waitFor();
     await area.getByText("1 line with a number, not read").waitFor();
@@ -448,6 +448,29 @@ const steps = {
     await page.locator("#content").getByText("Low").first().waitFor();
     await visit(alex.id, "results");
     check(!(await page.locator("#content").innerText()).includes("FOLATE"), "a result that was not ticked was saved");
+  },
+  "a lab report PDF is read and a footnote never joins a number": async () => {
+    const printer = await page.context().newPage();
+    await printer.setContent(
+      `<p>Patient: RIVERA, ALEX</p><p>Collected: 02/03/2026 08:12 AM</p><table cellpadding="5">
+        <tr><td>TRANSFERRIN<sup>01</sup></td><td>241</td><td>mg/dL</td><td>200-360</td></tr>
+        <tr><td>PREALBUMIN</td><td>18<sup>1</sup></td><td>mg/dL</td><td>20-40</td></tr></table>`,
+    );
+    const buffer = await printer.pdf();
+    await printer.close();
+    await visit(alex.id, "files");
+    const area = page.getByRole("region", { name: "Read a lab report" });
+    await area.getByLabel("PDF of the report").setInputFiles({ name: "labs.pdf", mimeType: "application/pdf", buffer });
+    await area.getByText("1 result found").waitFor();
+    await area.getByText("1 line with a number, not read").waitFor();
+    await fits("a lab report PDF that was read");
+    await picture("lab-report-pdf");
+    await area.getByRole("button", { name: "Add 1 result" }).click();
+    await area.getByText("lab results: 1").waitFor();
+    await page.evaluate((hash) => (globalThis.location.hash = hash), `#/${alex.id}/results/TRANSFERRIN`);
+    await page.locator("#content").getByText("241").filter({ visible: true }).first().waitFor();
+    await visit(alex.id, "results");
+    check(!(await page.locator("#content").innerText()).includes("PREALBUMIN"), "a number with a footnote mark was saved");
   },
   "a computer without 3D graphics shows a flat body": async () => {
     const plain = await chromium.launch({ channel: "chrome", args: ["--disable-3d-apis"] });

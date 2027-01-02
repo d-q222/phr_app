@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import { api, send, type Person, type Schemas } from "../api/client";
+import { api, send, upload, type Person, type Schemas } from "../api/client";
 import { Flag } from "../flags";
 import { countOf, keyed, today } from "../format";
 import { useApp } from "../people";
@@ -22,10 +22,14 @@ function Row({ row, chosen, onChange }: { row: Schemas["LabReportRow"]; chosen: 
   );
 }
 
+const UNREADABLE = "The report could not be read.";
+
 export function LabReport({ person }: { person: Person }) {
   const { reloadPeople } = useApp();
   const [text, setText] = useState("");
   const [report, setReport] = useState<Schemas["LabReport"] | null>(null);
+  const [unreadPages, setUnreadPages] = useState<number[]>([]);
+  const [round, setRound] = useState(0);
   const [left, setLeft] = useState<number[]>([]);
   const [collected, setCollected] = useState("");
   const [busy, setBusy] = useState(false);
@@ -47,24 +51,41 @@ export function LabReport({ person }: { person: Person }) {
     setBusy(false);
   }
 
-  const read = () =>
-    attempt(
+  function start(written: string) {
+    setText(written);
+    setReport(null);
+    setUnreadPages([]);
+  }
+
+  async function look(written: string) {
+    const found = await send(api.POST("/api/people/{person_id}/read/lab-report", { params, body: { text: written } }));
+    setReport(found);
+    setLeft([]);
+    setCollected(found.collected ?? "");
+  }
+
+  const read = () => attempt(() => look(text), UNREADABLE, UNREADABLE);
+
+  const open = (file: File) => {
+    start("");
+    return attempt(
       async () => {
-        const found = await send(api.POST("/api/people/{person_id}/read/lab-report", { params, body: { text } }));
-        setReport(found);
-        setLeft([]);
-        setCollected(found.collected ?? "");
+        const pdf = await upload<Schemas["PdfText"]>(`/api/people/${person.id}/read/pdf`, file);
+        setText(pdf.text);
+        setUnreadPages(pdf.pages_not_read);
+        await look(pdf.text);
       },
-      "The report could not be read.",
-      "The report could not be read.",
+      UNREADABLE,
+      UNREADABLE,
     );
+  };
 
   const save = () =>
     attempt(
       async () => {
         setResult(await send(api.POST("/api/people/{person_id}/import/lab-report", { params, body: { text, collected, lines } })));
-        setText("");
-        setReport(null);
+        start("");
+        setRound(round + 1);
         reloadPeople();
       },
       "Nothing was added.",
@@ -74,17 +95,18 @@ export function LabReport({ person }: { person: Person }) {
   return (
     <section aria-label="Read a lab report" className="lab-report">
       <h2>Read a lab report for {person.name}</h2>
-      <p>Open the report, select all of its text, copy it and paste it here. You choose what is saved.</p>
+      <p>Choose the PDF from the lab or patient portal. You choose what is saved.</p>
       <label>
-        Text of the report
+        PDF of the report
+        <input key={round} type="file" accept=".pdf,application/pdf" disabled={busy} onChange={(event) => event.target.files?.[0] && open(event.target.files[0])} />
+      </label>
+      <label>
+        Or paste the text of the report
         <textarea
           rows={report ? 4 : 8}
           value={text}
           disabled={busy}
-          onChange={(event) => {
-            setText(event.target.value);
-            setReport(null);
-          }}
+          onChange={(event) => start(event.target.value)}
         />
       </label>
       {!report && (
@@ -97,10 +119,11 @@ export function LabReport({ person }: { person: Person }) {
       {report && (
         <>
           <Notice>{report.patient ? `The report is for ${report.patient}.` : `The report does not say whose it is. Check that it belongs to ${person.name}.`}</Notice>
+          {unreadPages.length > 0 && <Notice>{`Parts of these pages could not be read, such as a picture or a scan: ${unreadPages.join(", ")}. Check them yourself.`}</Notice>}
           {report.rows.length > 0 ? (
             <>
               <h3>{countOf(report.rows.length, "result")} found</h3>
-              <p>Compare each one with the line it came from. Untick any that is wrong.</p>
+              <p>Compare each one with the report itself. Untick any that is wrong, or whose name is cut short.</p>
               <ul className="found">
                 {report.rows.map((row) => (
                   <Row key={row.line} row={row} chosen={!left.includes(row.line)} onChange={() => setLeft(left.includes(row.line) ? left.filter((line) => line !== row.line) : [...left, row.line])} />

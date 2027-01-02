@@ -13,6 +13,7 @@ import fhir
 import hospital_records
 import imports_exports
 import lab_report
+import pdf_text
 from backend.access import DbPath, OpenPerson, open_everyone
 
 router = APIRouter(prefix="/api")
@@ -149,6 +150,19 @@ def _refusing[T](work: Callable[[], T]) -> T:
         return work()
     except ValueError as error:
         raise HTTPException(422, str(error)) from error
+
+
+class PdfText(BaseModel):
+    text: str
+    pages_not_read: list[int]
+
+
+@router.post("/people/{person_id}/read/pdf", openapi_extra=FILE_BODY)
+def read_pdf(file: UploadedFile, _: OpenPerson) -> PdfText:
+    opened = PdfText.model_validate(_refusing(lambda: pdf_text.read(file)))
+    if len(opened.text) > MOST_REPORT_LETTERS:
+        raise HTTPException(422, pdf_text.TOO_LONG)
+    return opened
 
 
 @router.post("/people/{person_id}/read/lab-report")

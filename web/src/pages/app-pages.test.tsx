@@ -438,7 +438,7 @@ const REPORT = {
 
 async function pasteReport() {
   const area = within(await screen.findByRole("region", { name: "Read a lab report" }));
-  await userEvent.type(area.getByLabelText("Text of the report"), "the whole report");
+  await userEvent.type(area.getByLabelText("Or paste the text of the report"), "the whole report");
   await userEvent.click(area.getByRole("button", { name: "Read the report" }));
   return area;
 }
@@ -463,7 +463,37 @@ test("a lab report shows each result beside its line and saves only what stays t
   expect(await area.findByText("lab results: 1")).toBeInTheDocument();
   expect(area.queryByText(/Readings from|Already here/)).toBeNull();
   expect(sent.find((call) => call.path.endsWith("import/lab-report"))?.body).toEqual({ text: "the whole report", collected: "2026-03-14", lines: [2] });
-  expect(area.getByLabelText("Text of the report")).toHaveValue("");
+  expect(area.getByLabelText("Or paste the text of the report")).toHaveValue("");
+});
+
+test("choosing a PDF fills in its text, reads it and names the pages it could not read", async () => {
+  const sent = fakeApi({
+    "POST /api/people/1/read/pdf": { text: "text from the PDF", pages_not_read: [2, 4] },
+    [READ]: REPORT,
+    [ADD]: { counts: { lab_results: 2 }, skipped: [], added: 2, already_there: 0, patient: null },
+  });
+  openApp("#/1/files");
+  const area = within(await screen.findByRole("region", { name: "Read a lab report" }));
+  await userEvent.upload(area.getByLabelText("PDF of the report"), new File(["%PDF"], "labs.pdf", { type: "application/pdf" }));
+  expect(await area.findByText("2 results found")).toBeInTheDocument();
+  expect(area.getByLabelText("Or paste the text of the report")).toHaveValue("text from the PDF");
+  expect(sent.find((call) => call.path === READ.slice(5))?.body).toEqual({ text: "text from the PDF" });
+  expect(area.getByText(/could not be read, such as a picture or a scan: 2, 4\./)).toBeInTheDocument();
+  await userEvent.click(area.getByRole("button", { name: "Add 2 results" }));
+  expect(await area.findByText("lab results: 2")).toBeInTheDocument();
+  expect(area.getByLabelText<HTMLInputElement>("PDF of the report").files).toHaveLength(0);
+  expect(area.queryByText(/could not be read/)).toBeNull();
+});
+
+test("a PDF that cannot be read says why and leaves no earlier result to save", async () => {
+  fakeApi({ [READ]: REPORT, "POST /api/people/1/read/pdf": refusal(422, "This PDF is protected.") });
+  openApp("#/1/files");
+  const area = await pasteReport();
+  expect(await area.findByText("2 results found")).toBeInTheDocument();
+  await userEvent.upload(area.getByLabelText("PDF of the report"), new File(["%PDF"], "labs.pdf", { type: "application/pdf" }));
+  expect(await area.findByText(/This PDF is protected/)).toBeInTheDocument();
+  expect(area.queryByText("2 results found")).toBeNull();
+  expect(area.getByLabelText("Or paste the text of the report")).toHaveValue("");
 });
 
 test("a report with no day or name asks for both, and changed text has to be read again", async () => {
@@ -476,7 +506,7 @@ test("a report with no day or name asks for both, and changed text has to be rea
   expect(area.getByRole("button", { name: "Add 2 results" })).toBeEnabled();
   for (const box of area.getAllByRole("checkbox")) await userEvent.click(box);
   expect(area.getByRole("button", { name: "Add 0 results" })).toBeDisabled();
-  await userEvent.type(area.getByLabelText("Text of the report"), ".");
+  await userEvent.type(area.getByLabelText("Or paste the text of the report"), ".");
   expect(area.queryByRole("checkbox")).toBeNull();
   expect(area.getByRole("button", { name: "Read the report" })).toBeEnabled();
 });
