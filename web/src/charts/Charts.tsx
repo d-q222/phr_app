@@ -217,7 +217,7 @@ export function TrendChart({ points, domain }: { points: Point[]; domain?: [numb
         { name: "value", label: "Value", kind: "number" },
         { name: "unit", label: "Unit" },
         { name: "flag", label: "Source flag" },
-        ...(bounds.length ? [{ name: "range", label: "Reference range" }] : []),
+        ...(points.some(rangeText) ? [{ name: "range", label: "Reference range" }] : []),
         ...(tables.length > 1 ? [{ name: "source", label: "Record type" }] : []),
       ]}
       rows={points.map((point) => ({

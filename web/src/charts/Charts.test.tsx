@@ -17,12 +17,28 @@ function centerOf(mark: Element): [number, number] {
   return [x + across, y + shift];
 }
 
+function expectInside(container: HTMLElement) {
+  const svg = container.querySelector("svg[role=img]")!;
+  const edges = { x: number(svg, "width"), y: number(svg, "height") };
+  const placed = [...svg.querySelectorAll("circle, line, rect, text, polyline, polygon")].flatMap((mark) => [
+    ...["x", "x1", "x2", "cx"].map((name) => ["x", mark.getAttribute(name)] as const),
+    ...["y", "y1", "y2", "cy"].map((name) => ["y", mark.getAttribute(name)] as const),
+    ...(mark.getAttribute("points") ?? "").split(/[ ,]/).map((at, index) => [index % 2 ? "y" : "x", at || null] as const),
+  ]);
+  const outside = placed.filter(([side, at]) => at !== null && !(Number(at) >= 0 && Number(at) <= edges[side]));
+  expect(placed.length).toBeGreaterThan(8);
+  expect(outside).toEqual([]);
+}
+
 function readOff(container: HTMLElement) {
   const all = (selector: string) => [...container.querySelectorAll(selector)];
   const grid = all(".axis .grid").map((line) => [number(line, "y1"), Number(line.parentElement?.querySelector("text")?.textContent)] as const);
   const dates = all(".axis > text").map((label) => [number(label, "x"), Date.parse(`${label.textContent} UTC`)] as const);
   const [low, high] = [grid[0]!, grid.at(-1)!];
   const [from, to] = [dates[0]!, dates.at(-1)!];
+  expect(grid.map(([y]) => y)).toEqual(grid.map(([y]) => y).toSorted((a, b) => b - a));
+  expect(to[0]).toBeGreaterThanOrEqual(from[0]);
+  expectInside(container);
   const valueAt = (y: number) => between(y, [low[0], high[0]], [low[1], high[1]]);
   const dayAt = (x: number) => new Date(between(x, [from[0], to[0]], [from[1], to[1]]) + 43_200_000).toISOString().slice(0, 10);
   const pairs = (shape: Element) => shape.getAttribute("points")!.split(" ").map((pair) => pair.split(",").map(Number) as [number, number]);
@@ -325,4 +341,25 @@ test("touching the chart or pressing an arrow goes to the nearest result", () =>
   onMove.mockClear();
   fireEvent.keyDown(slider, { key: "Tab" });
   expect(onMove).not.toHaveBeenCalled();
+});
+
+test("a result with no range, or only one end of it, has no shaded band and says what is known", () => {
+  const rows = [lab(1, "2026-01-01", 80, { reference_high: 130 }), lab(2, "2026-02-01", 90, { reference_low: 50 }), lab(3, "2026-03-01", 85)];
+  const { container, unmount } = render(<TrendChart points={trendPoints({ lab_results: rows })} />);
+  expect(container.querySelector(".band")).toBeNull();
+  expect(screen.queryByText(/The shaded band is/)).toBeNull();
+  const cells = screen.getAllByRole("row").slice(1).map((row) => row.textContent);
+  expect(cells.filter((text) => text.includes("up to 130"))).toHaveLength(1);
+  expect(cells.filter((text) => text.includes("from 50"))).toHaveLength(1);
+  unmount();
+  const second = resultChart([], rows, 0);
+  expect(second.container.querySelector(".band")).toBeNull();
+});
+
+test("a chart of nothing draws nothing", () => {
+  for (const chart of [<TrendChart key="t" points={[]} />, <MedicationTimeline key="m" spans={[]} />, <MonthlyCounts key="c" counts={[]} />, <SeverityChart key="s" entries={[]} />, <Sparkline key="p" title="None" points={[]} />]) {
+    const { container, unmount } = render(chart);
+    expect(container.querySelector("svg")).toBeNull();
+    unmount();
+  }
 });
