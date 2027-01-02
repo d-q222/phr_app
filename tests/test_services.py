@@ -1,11 +1,14 @@
 from __future__ import annotations
 
 from datetime import date, timedelta
+from io import StringIO
 
 import pytest
 
 import db
+import imports_exports
 import services
+import validation
 
 DAY = date(2026, 3, 4)
 
@@ -94,3 +97,47 @@ def test_the_emergency_card_says_what_an_allergy_does_and_what_is_not_known(home
     services.create_item("allergies", ben, {"allergen": "Peanuts"}, db_path=path)
     card = services.generate_emergency_snapshot(ana, db_path=path).split("## Allergies\n")[1].split("\n\n")[0]
     assert card.splitlines() == ["- Penicillin: Throat swelling (Severe)", "- Latex: reaction not recorded (severity unknown)"]
+
+
+def test_two_results_or_readings_of_one_moment_are_settled_by_the_one_added_last():
+    rows = [
+        {"id": number, "test_name": "A1c", "lab_date": "2026-01-01", "metric_type": "Weight", "value": number, "timestamp": "2026-01-01 8:00 am"}
+        for number in (1, 2, 3)
+    ]
+    undated = [{"id": number, "test_name": "TSH", "lab_date": "someday"} for number in (4, 5)]
+    for order in (1, -1):
+        assert [row["id"] for row in services.newest_of_each_test([*undated, *rows][::order])] == [3, 5, 4]
+        assert [row["id"] for row in services.in_latest_unit(rows[::order])] == [3, 2, 1]
+
+
+def test_an_average_is_shown_to_two_places():
+    rows = [{"id": number, "metric_type": "Sleep", "value": value, "timestamp": f"2026-01-0{number}"} for number, value in ((1, 7), (2, 7), (3, 8))]
+    assert [summary["average"] for summary in services.summaries_of(rows)] == [7.33]
+
+
+def test_readings_of_the_last_day_asked_for_are_included_and_later_ones_are_not(home):
+    path, ana, ben = home
+    times = ("2026-01-04T23:59:00", "2026-01-05", "2026-01-05T00:00:00", "2026-01-05T23:59:59", "2026-01-06", "2026-01-06T00:00:00")
+    for person in (ana, ben):
+        for taken in times:
+            services.create_item("wearable_records", person, {"metric_type": "Steps", "value": person, "timestamp": taken}, db_path=path)
+    chosen = services.date_filter("timestamp", "2026-01-05", "2026-01-05")
+    rows = services.list_items("wearable_records", ana, chosen, "timestamp", descending=False, db_path=path)
+    assert [(row["timestamp"], row["value"]) for row in rows] == [(taken, ana) for taken in times[1:4]]
+
+
+@pytest.mark.parametrize(
+    ("written", "kept"),
+    [("20260107", "2026-01-07"), ("2026-W02-3", "2026-01-07"), ("2026-01-07 8:00 am", "2026-01-07 8:00 am"), ("2026-01-07T08:00:00Z", "2026-01-07T08:00:00Z")],
+)
+def test_a_reading_is_in_its_own_month_however_its_day_was_written(home, written, kept):
+    path, ana, _ = home
+    data = {"metric_type": "Steps", "value": 300, "timestamp": written}
+    assert validation.validate_wearable(data) == []
+    services.create_item("wearable_records", ana, validation.clean_payload("wearable_records", data), db_path=path)
+    imports_exports.import_wearables_csv(StringIO(f"metric_type,value,timestamp\nSteps,300,{written}\n"), ana, db_path=path)
+    found = [
+        services.list_items("wearable_records", ana, services.date_filter("timestamp", *days), db_path=path)
+        for days in (("2026-01-01", "2026-01-31"), ("2026-02-01", "2026-12-31"))
+    ]
+    assert [[row["timestamp"] for row in rows] for rows in found] == [[kept, kept], []]

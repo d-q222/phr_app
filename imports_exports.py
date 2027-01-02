@@ -21,6 +21,7 @@ from validation import (
     validate_person,
     validate_reminder,
     validate_wearable,
+    with_usual_day,
 )
 
 BACKUP_VALIDATORS = {
@@ -132,6 +133,7 @@ def import_wearables_csv(file_obj, person_id: int, db_path: Path | str | None = 
                 skipped.append({"row": line, "errors": errors})
                 continue
             data["value"] = float(str(data["value"]))
+            data["timestamp"] = with_usual_day(str(data["timestamp"]))
             services.create_item("wearable_records", person_id, data, db_path=db_path, connection=connection)
             imported += 1
     return {"imported": imported, "skipped": skipped}
