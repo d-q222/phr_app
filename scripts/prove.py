@@ -28,6 +28,7 @@ WALKTHROUGH = "web/walkthrough.mjs"
 SAMPLE = 48
 MAY_MISS = 20
 MAY_MISS_ANYWHERE = 35
+GIVES_NOTHING = re.compile(r"return(?: None(?:, None)*)?\s*")
 SETTING = re.compile(r"\b(?:strict|exist_ok|missing_ok|parents|check|frozen|capture_output|text|indent)=$")
 WORKERS = 4
 LONGEST = 240
@@ -279,7 +280,7 @@ def _python_mutants(file: str, text: str) -> Iterator[Mutant]:
         if token.type == tokenize.NUMBER and word.isdigit():
             swap = str(int(word) + 1)
         is_sign = word in {"+", "-"} and ((before.type == tokenize.OP and before.string not in {")", "]", "}"}) or before.string in {"return", "in", "else"})
-        is_bare = word == "return" and after.type in {tokenize.NEWLINE, tokenize.NL}
+        is_bare = word == "return" and GIVES_NOTHING.fullmatch(token.line[token.start[1] :])
         is_setting = SETTING.search(token.line[: token.start[1]])
         if swap is not None and not is_setting and not is_sign and not is_bare and not (word == "not" and after.string == "in"):
             yield Mutant(file, token.start[0], start, end, swap, word)

@@ -342,6 +342,14 @@ def test_small_breaks_keep_the_code_readable_and_leave_signs_and_words_alone():
     assert web == ["===", "&&", ">", "true"]
 
 
+@pytest.mark.parametrize(
+    ("line", "is_broken"), [("return", False), ("return None", False), ("return None, None", False), ("return None if a else 1", True), ("return a", True)]
+)
+def test_a_return_that_gives_nothing_is_not_broken_into_itself(line, is_broken):
+    broken = [mutant.was for mutant in prove.mutants_of("go.py", f"def go(a):\n    {line}\n")]
+    assert ("return" in broken) == is_broken
+
+
 def test_small_breaks_show_which_tests_are_asleep(project, tmp_path_factory):
     def tried(test):
         write(project, {"tests/test_limit.py": test})

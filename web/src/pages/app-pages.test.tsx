@@ -431,7 +431,7 @@ const REPORT = {
   collected: "2026-03-14",
   rows: [
     { line: 2, written: "GLUCOSE 115 H 65-99 mg/dL", test_name: "GLUCOSE", result_value: "115", unit: "mg/dL", flag: "High", range: "65-99" },
-    { line: 3, written: "SODIUM 140 134-144 mmol/L", test_name: "SODIUM", result_value: "140", unit: "mmol/L", flag: "", range: "134-144" },
+    { line: 3, written: "SODIUM 140 mmol/L", test_name: "SODIUM", result_value: "140", unit: "mmol/L", flag: "", range: "" },
   ],
   unread: ["Glucose 102 95 mg/dL 70-99"],
 };
@@ -450,6 +450,8 @@ test("a lab report shows each result beside its line and saves only what stays t
   expect(await area.findByText("2 results found")).toBeInTheDocument();
   expect(area.getByText("GLUCOSE 115 H 65-99 mg/dL")).toBeInTheDocument();
   expect(area.getByText("High")).toHaveClass("flag-raised");
+  expect(area.getByText("Lab’s range: 65-99")).toBeInTheDocument();
+  expect(area.getAllByText(/Lab’s range/)).toHaveLength(1);
   expect(area.getByText("1 line with a number, not read")).toBeInTheDocument();
   expect(area.getByLabelText("Day the sample was taken")).toHaveValue("2026-03-14");
   const sodium = area.getByRole("checkbox", { name: /SODIUM/ });
@@ -459,6 +461,7 @@ test("a lab report shows each result beside its line and saves only what stays t
   }
   await userEvent.click(area.getByRole("button", { name: "Add 1 result" }));
   expect(await area.findByText("lab results: 1")).toBeInTheDocument();
+  expect(area.queryByText(/Readings from|Already here/)).toBeNull();
   expect(sent.find((call) => call.path.endsWith("import/lab-report"))?.body).toEqual({ text: "the whole report", collected: "2026-03-14", lines: [2] });
   expect(area.getByLabelText("Text of the report")).toHaveValue("");
 });

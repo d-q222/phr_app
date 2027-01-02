@@ -109,8 +109,8 @@ def test_nothing_it_reads_was_made_up_or_passed_over(words):
     if row:
         rest = line.removeprefix(row["test_name"]).removeprefix(":")
         assert row["result_value"] in rest and row["unit"] in rest and row["range"] in rest
-        before = rest.split(row["result_value"], 1)[0]
-        assert before.strip() in {"", "01"}
+        assert rest.split(row["result_value"], 1)[0].strip() in {"", "01"}
+        assert not any(word.strip("<>").replace(",", "").replace(".", "", 1).isdigit() for word in row["test_name"].split())
 
 
 def test_reading_saves_nothing_and_names_what_it_could_not_read(home):
@@ -137,6 +137,14 @@ def test_only_the_chosen_lines_are_saved_and_never_twice(home):
     [cholesterol] = [row for row in _labs(client, alice) if row["test_name"] == "Total Cholesterol"]
     assert cholesterol["notes"] == "Read from a pasted lab report. The source calls it CHOLESTEROL, TOTAL. Range as written: <200."
     assert _labs(client, bob) == []
+
+
+def test_a_sample_taken_today_is_saved_and_its_notes_say_where_it_came_from(home):
+    client, alice, _ = home
+    text = "GLUCOSE 115 H 65-99 mg/dL\nFERRITIN 50 ng/mL"
+    answer = client.post(f"/api/people/{alice}/import/lab-report", json={"text": text, "collected": date.today().isoformat(), "lines": [0, 1]})
+    assert answer.status_code == 200, answer.text
+    assert [(row["lab_date"], row["notes"]) for row in _labs(client, alice)] == [(date.today().isoformat(), "Read from a pasted lab report.")] * 2
 
 
 @pytest.mark.parametrize(
