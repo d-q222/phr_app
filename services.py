@@ -263,49 +263,12 @@ def date_filter(field: str, start_date: str | None, end_date: str | None) -> dic
     return filters
 
 
-def filter_health_entries(
-    person_id: int,
-    start_date: str | None = None,
-    end_date: str | None = None,
-    body_system: str | None = None,
-    body_part: str | None = None,
-    search: str | None = None,
-    db_path: Path | str | None = None,
-) -> list[dict]:
-    db_path = db.DB_PATH if db_path is None else db_path
-    filters = date_filter("entry_date", start_date, end_date)
-    if body_system:
-        filters["body_system"] = body_system
-    if body_part:
-        filters["body_part__like"] = body_part
-    if search:
-        title_matches = list_items("health_entries", person_id, {**filters, "title__like": search}, "entry_date", True, db_path=db_path)
-        note_matches = list_items("health_entries", person_id, {**filters, "note__like": search}, "entry_date", True, db_path=db_path)
-        seen = set()
-        merged = []
-        for item in title_matches + note_matches:
-            if item["id"] not in seen:
-                merged.append(item)
-                seen.add(item["id"])
-        return sorted(merged, key=lambda item: item["entry_date"], reverse=True)
-    return list_items("health_entries", person_id, filters, "entry_date", True, db_path=db_path)
+def filter_health_entries(person_id: int, start_date: str | None = None, end_date: str | None = None, db_path: Path | str | None = None) -> list[dict]:
+    return list_items("health_entries", person_id, date_filter("entry_date", start_date, end_date), "entry_date", db_path=db_path)
 
 
-def filter_labs(
-    person_id: int,
-    start_date: str | None = None,
-    end_date: str | None = None,
-    test_search: str | None = None,
-    flag: str | None = None,
-    db_path: Path | str | None = None,
-) -> list[dict]:
-    db_path = db.DB_PATH if db_path is None else db_path
-    filters = date_filter("lab_date", start_date, end_date)
-    if test_search:
-        filters["test_name__like"] = test_search
-    if flag:
-        filters["flag"] = flag
-    return list_items("lab_results", person_id, filters, "lab_date", True, db_path=db_path)
+def filter_labs(person_id: int, start_date: str | None = None, end_date: str | None = None, db_path: Path | str | None = None) -> list[dict]:
+    return list_items("lab_results", person_id, date_filter("lab_date", start_date, end_date), "lab_date", db_path=db_path)
 
 
 def condition_lines(person_id: int, db_path: Path | str | None = None) -> list[str]:

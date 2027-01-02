@@ -333,3 +333,9 @@ def test_a_number_no_record_can_have_is_explained(home, number, status):
     client, alice, *_ = home
     assert client.get(f"/api/people/{number}").status_code == status
     assert client.patch(f"/api/people/{alice}/records/allergies/{number}", json={"notes": "x"}).status_code == status
+
+
+def test_a_malformed_request_names_the_field_that_is_wrong(home):
+    client, *_ = home
+    problems = client.post("/api/people", json={"name": ["Ana"]}).json()["detail"]
+    assert {problem["field"] for problem in problems} == {"name"}

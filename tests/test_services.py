@@ -78,10 +78,19 @@ def test_a_medicine_is_taken_through_its_last_day_unless_its_status_says_otherwi
     assert [row["name"] for row in services.active_medications(ana, db_path=path)] == ["Kept on", "Last day", "No end"]
 
 
-def test_filtered_results_keep_the_newest_first(home):
+def test_results_since_a_day_keep_the_newest_first(home):
     path, ana, ben = home
     for person, days in ((ana, ("2026-01-12", "2026-01-20", "2026-01-11")), (ben, ("2026-01-15",))):
         for day in days:
             services.create_item("lab_results", person, {"test_name": "LDL", "lab_date": day, "flag": "High"}, db_path=path)
-    found = services.filter_labs(ana, start_date="2026-01-12", test_search="ld", flag="High", db_path=path)
+    found = services.filter_labs(ana, start_date="2026-01-12", db_path=path)
     assert [row["lab_date"] for row in found] == ["2026-01-20", "2026-01-12"]
+
+
+def test_the_emergency_card_says_what_an_allergy_does_and_what_is_not_known(home):
+    path, ana, ben = home
+    services.create_item("allergies", ana, {"allergen": "Penicillin", "reaction": "Throat swelling", "severity": "Severe"}, db_path=path)
+    services.create_item("allergies", ana, {"allergen": "Latex"}, db_path=path)
+    services.create_item("allergies", ben, {"allergen": "Peanuts"}, db_path=path)
+    card = services.generate_emergency_snapshot(ana, db_path=path).split("## Allergies\n")[1].split("\n\n")[0]
+    assert card.splitlines() == ["- Penicillin: Throat swelling (Severe)", "- Latex: reaction not recorded (severity unknown)"]
