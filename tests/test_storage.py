@@ -617,3 +617,13 @@ def test_a_list_with_blank_and_odd_days_still_opens_in_order(tmp_path):
     db.init_db(path)
     shown = [db.list_records("lab_results", 2, order_by="lab_date", descending=newest_first, db_path=path) for newest_first in (True, False)]
     assert [[row["id"] for row in rows] for rows in shown] == [[3, 2, 4, 1], [1, 4, 2, 3]]
+
+
+def test_adding_a_file_deletes_nothing_unless_it_is_asked_to(tmp_path):
+    path = tmp_path / "phr.db"
+    db.init_db(path)
+    db.create_record("people", {"name": "Ana"}, db_path=path)
+    bundle = {"resourceType": "Bundle", "type": "collection", "entry": [{"resource": {"resourceType": "Patient", "id": "p", "name": [{"text": "Ben"}]}}]}
+    imports_exports.import_fhir_bundle(json.dumps(bundle), db_path=path)
+    db.import_all_tables({"people": [{"id": 1, "name": "Cleo", "created_at": "2025-01-01T00:00:00"}]}, db_path=path)
+    assert [person["name"] for person in db.list_people(db_path=path)] == ["Ana", "Ben", "Cleo"]

@@ -409,6 +409,16 @@ def test_a_moved_visit_leaves_other_errands_and_answered_questions_on_their_day(
     assert dates == {"Pick up glasses": day(5), "Answered": day(5), QUESTION: day(9)}
 
 
+def test_a_moved_visit_leaves_what_someone_wrote_to_prepare_on_its_day(home):
+    client, alice, _, db_path = home
+    visit = book(client, alice, 5)
+    add(client, alice, "reminders", reminder_type=visit_services.PREPARED, title="Eat nothing from 8 pm", due_date=day(4), status="Upcoming")
+    add(client, alice, "reminders", reminder_type=visit_services.PREPARED, title="Bring the insurance card", due_date=day(5), status="Upcoming")
+    move(client, alice, visit, appointment_date=day(9))
+    dates = {row["title"]: row["due_date"] for row in services.list_items("reminders", alice, db_path=db_path)}
+    assert dates == {"Eat nothing from 8 pm": day(4), "Bring the insurance card": day(5)}
+
+
 def test_the_folder_holds_readings_from_its_first_day_on_and_shows_their_dates(home):
     client, alice, *_ = home
     for offset, steps in ((-183, 1000), (-182, 2000), (-1, 3000)):

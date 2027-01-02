@@ -5,6 +5,7 @@ import type { RecordType } from "../api/client";
 import { keepChangesHere } from "../api/tryout";
 import { today } from "../format";
 import { AI, ALEX, ANSWER, fakeApi, LOCKED, MEDICATIONS, openApp, refusal, type Sent } from "../test-app";
+import { readyCount } from "./VisitFolder";
 
 afterEach(() => {
   vi.useRealTimers();
@@ -480,4 +481,9 @@ test("while everything is being replaced no old page shows, even when an older a
   await act(async () => waiting[1]!([{ ...ALEX, name: "Alex Restored" }]));
   expect(await screen.findByRole("link", { name: "Alex Restored" })).toBeInTheDocument();
   other.close();
+});
+
+test("what is ready in a folder is each sheet marked ready, and the questions once there is one", () => {
+  const folder = (packed: boolean[], questions: number) => ({ sheets: packed.map((isPacked) => ({ packed: isPacked })), questions: Array.from({ length: questions }) }) as never;
+  expect([folder([], 0), folder([true, false], 0), folder([true, false], 1), folder([true, true], 3)].map(readyCount)).toEqual([0, 1, 2, 3]);
 });
