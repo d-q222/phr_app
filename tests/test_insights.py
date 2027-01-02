@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from datetime import date, timedelta
+
 import pytest
 
 import ai_config
@@ -125,3 +127,104 @@ def test_an_ai_report_on_several_choices_sees_only_their_records(filled, monkeyp
     made(client, alice, ["Weight", "Medicines"], use_ai=True)
     assert "Alpha pill" in sent[0] and "Alpha nut" in sent[0]
     assert "Alpha ache" not in sent[0] and "Alpha test" not in sent[0] and "Bravo" not in sent[0]
+
+
+def test_the_counts_at_a_glance_match_the_records(home):
+    client, alice, bob, _ = home
+    for name, flag in (("LDL", "High"), ("TSH", "Normal"), ("Sodium", "Normal")):
+        lab(client, alice, name, "5", -3, flag)
+    for title, offset in (("Refill", -2), ("Book eye exam", 10), ("Send form", 20)):
+        add(client, alice, "reminders", reminder_type="Other", title=title, due_date=day(offset), status="Upcoming")
+    counts = {line["name"]: (line["detail"], line["note"]) for line in groups_of(client, alice, "Everything")["At a glance"]}
+    assert (counts["Lab results"], counts["To do"]) == (("3 tests", "1 flagged by the lab"), ("3 open", "1 overdue"))
+    assert [(line["name"], line["detail"]) for line in groups_of(client, alice, "To do")["Overdue"]] == [("Refill", "Other")]
+    nothing = {line["name"]: (line["detail"], line["note"]) for line in groups_of(client, bob, "Everything")["At a glance"]}
+    assert (nothing["Lab results"], nothing["To do"]) == (("0 tests", "None flagged by the lab"), ("Nothing open", None))
+
+
+def test_a_result_that_did_not_move_is_said_to_be_the_same(home):
+    client, alice, *_ = home
+    for offset in (-40, -3):
+        lab(client, alice, "TSH", "2.1", offset)
+    [line] = groups_of(client, alice, "Lab results")["Newest result of each test"]
+    first = date.today() - timedelta(days=40)
+    assert line["note"] == f"The same as the first, on {first:%B} {first.day}, {first.year}."
+
+
+def test_the_highest_severity_belongs_to_the_body_system_it_was_written_for(home):
+    client, alice, *_ = home
+    for title, severity, system in (("Cough", 3, "Respiratory"), ("Wheeze", 5, "Respiratory"), ("Itch", 8, "Skin"), ("Tired", None, None)):
+        add(client, alice, "health_entries", title=title, entry_date=day(-5), severity=severity, body_system=system)
+    notes = {line["name"]: (line["detail"], line["note"]) for line in groups_of(client, alice, "Symptoms")["By body system"]}
+    assert notes == {
+        "Respiratory": ("2 notes", "Highest severity recorded: 5 of 10"),
+        "Skin": ("1 note", "Highest severity recorded: 8 of 10"),
+        "No body system": ("1 note", None),
+    }
+
+
+def test_a_test_with_one_end_of_a_range_is_not_said_to_have_none(home):
+    client, alice, *_ = home
+    for name, limits in (("LDL", {"reference_high": 100}), ("HDL", {"reference_low": 40}), ("TSH", {})):
+        add(client, alice, "lab_results", test_name=name, result_value="50", lab_date=day(-3), **limits)
+    assert [(line["name"], line["detail"]) for line in groups_of(client, alice, "Lab results")[insights.GAPS]] == [("No range from the lab", "TSH")]
+
+
+def test_an_ai_report_sees_the_first_and_last_day_chosen_and_nothing_outside_them(home, monkeypatch):
+    client, alice, *_ = home
+    for offset, title in ((-11, "Too early"), (-10, "First day"), (-3, "Last day"), (-2, "Too late")):
+        add(client, alice, "health_entries", title=title, entry_date=day(offset), severity=2)
+    sent = []
+    monkeypatch.setattr(ai_config, "complete", lambda messages, *_, **__: sent.append(str(messages)) or "")
+    made(client, alice, "Symptoms", use_ai=True, start=day(-10), end=day(-3))
+    assert [title in sent[0] for title in ("Too early", "First day", "Last day", "Too late")] == [False, True, True, False]
+
+
+def test_a_small_rise_is_not_called_a_fall(home):
+    client, alice, *_ = home
+    for offset, value in ((-40, "2.1"), (-3, "2.6")):
+        lab(client, alice, "TSH", value, offset)
+    [line] = groups_of(client, alice, "Lab results")["Newest result of each test"]
+    assert line["note"].startswith("0.5 mg/dL higher than the first, on ")
+
+
+def test_what_is_due_on_the_day_of_the_visit_is_to_be_done_before_it(home):
+    client, alice, *_ = home
+    book(client, alice, 6)
+    for offset in (5, 6, 7):
+        add(client, alice, "reminders", reminder_type="Other", title=f"Due in {offset}", due_date=day(offset), status="Upcoming")
+    assert names(groups_of(client, alice, "Next visit")["To do before it"]) == ["Due in 5", "Due in 6"]
+
+
+def test_only_a_medicine_taken_now_without_a_dose_is_said_to_lack_one(home):
+    client, alice, *_ = home
+    for name, dose, status in (("Lisinopril", "10 mg", "Active"), ("Zinc", None, "Active"), ("Codeine", None, "Stopped")):
+        add(client, alice, "medications", name=name, dose=dose, status=status)
+    gaps = {line["name"]: line["detail"] for line in groups_of(client, alice, "Medicines")[insights.GAPS]}
+    assert gaps["No dose"] == "Zinc"
+
+
+def test_the_weight_report_compares_the_newest_weight_with_the_first(home):
+    client, alice, *_ = home
+    for offset, value in ((-40, 160), (-20, 170), (-3, 150)):
+        add(client, alice, "wearable_records", metric_type="Weight", value=value, unit="lb", timestamp=day(offset))
+    found = groups_of(client, alice, "Weight")
+    [newest] = found["Newest weight"]
+    first = date.today() - timedelta(days=40)
+    assert (newest["detail"], newest["date"]) == ("150 lb", day(-3))
+    assert newest["note"].endswith(f"From 150 to 170. 10 lb lower than the first, on {first:%B} {first.day}, {first.year}.")
+    assert [line["detail"] for line in found["Each reading, newest first"]] == ["150 lb", "170 lb", "160 lb"]
+
+
+def test_the_whole_report_says_which_kinds_are_empty_and_since_when_something_changed(home):
+    client, alice, *_ = home
+    for offset, value in ((-40, "146"), (-3, "106")):
+        lab(client, alice, "LDL", value, offset)
+    add(client, alice, "medications", name="Lisinopril", dose="10 mg", status="Active")
+    found = groups_of(client, alice, "Everything")
+    gaps = {line["name"]: line["detail"] for line in found[insights.GAPS]}
+    assert gaps["Nothing recorded"] == "symptoms or notes, home readings, visits ahead"
+    first = date.today() - timedelta(days=40)
+    assert [(line["name"], line["detail"], line["note"]) for line in found["What has changed"]] == [
+        ("LDL", "146 to 106 mg/dL", f"Over 2 records since {first:%B} {first.day}, {first.year}")
+    ]

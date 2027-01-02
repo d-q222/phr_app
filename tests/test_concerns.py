@@ -107,7 +107,7 @@ def test_a_result_without_a_range_or_flag_is_never_judged(home):
     assert (item["place"], item["said"]) == (None, "The lab gave no range to compare this with.")
 
 
-@pytest.mark.parametrize(("offset", "urgency"), [(-3, "soon"), (-30, "visit")])
+@pytest.mark.parametrize(("offset", "urgency"), [(-3, "soon"), (-14, "soon"), (-15, "visit"), (-30, "visit")])
 def test_a_critical_result_is_urgent_only_while_it_is_fresh(home, offset, urgency):
     client, alice, *_ = home
     lab(client, alice, 6.2, offset, "Critical", "Potassium", low=3.5, high=5.1)
@@ -117,7 +117,13 @@ def test_a_critical_result_is_urgent_only_while_it_is_fresh(home, offset, urgenc
 
 @pytest.mark.parametrize(
     ("value", "flag", "urgency", "says"),
-    [(4.7, "Normal", "visit", "inside the lab's range"), (6.9, "", "soon", "above the lab's range"), ("", "", "soon", "no result")],
+    [
+        (4.7, "Normal", "visit", "inside the lab's range"),
+        (4.7, "", "visit", "inside the lab's range"),
+        (5.3, "Normal", "visit", "above the lab's range"),
+        (6.9, "", "soon", "above the lab's range"),
+        ("", "", "soon", "no result"),
+    ],
 )
 def test_an_earlier_critical_result_is_still_raised_and_never_called_settled(home, value, flag, urgency, says):
     client, alice, *_ = home
@@ -143,7 +149,26 @@ def test_an_old_flag_says_nothing_newer_is_recorded(home):
     assert "No newer LDL Cholesterol result is recorded." in found(client, alice)[0]["seen"]
 
 
-@pytest.mark.parametrize(("values", "raised"), [((80, 88, 95), True), ((80, 70, 95), False), ((60, 65, 70), False), ((30, 20, 15), True)])
+@pytest.mark.parametrize(
+    ("values", "raised"),
+    [
+        ((80, 88, 95), True),
+        ((80, 70, 95), False),
+        ((60, 65, 70), False),
+        ((30, 20, 15), True),
+        ((88, 88, 95), False),
+        ((80, 95, 95), False),
+        ((20, 20, 15), False),
+        ((30, 15, 15), False),
+        ((12, 15, 20), False),
+        ((70, 80, 86.5), False),
+        ((70, 80, 86.6), True),
+        ((40, 30, 23.5), False),
+        ((40, 30, 23.4), True),
+        ((80, 70, 88, 95), True),
+        ((70, 80, 95, 88), False),
+    ],
+)
 def test_a_result_sliding_toward_the_edge_of_its_range_is_raised(home, values, raised):
     client, alice, *_ = home
     for place, value in enumerate(values):
@@ -208,7 +233,19 @@ def test_a_very_high_pressure_is_raised_however_it_is_written_and_for_anyone(hom
 
 @pytest.mark.parametrize(
     ("side", "value", "offset", "urgency"),
-    [("Diastolic", 125, -1, "now"), ("Systolic", 190, -10, "soon"), ("Systolic", 190, -40, None), ("Systolic", 190, 400, None), ("Diastolic", 90, -1, None)],
+    [
+        ("Diastolic", 125, -1, "now"),
+        ("Systolic", 190, -2, "now"),
+        ("Systolic", 190, -3, "soon"),
+        ("Systolic", 190, -10, "soon"),
+        ("Systolic", 190, -30, "soon"),
+        ("Systolic", 190, -31, None),
+        ("Systolic", 190, -40, None),
+        ("Systolic", 190, 400, None),
+        ("Systolic", 190, 1, "now"),
+        ("Systolic", 190, 2, None),
+        ("Diastolic", 90, -1, None),
+    ],
 )
 def test_one_half_of_a_pressure_reading_is_enough_and_only_while_recent(home, side, value, offset, urgency):
     client, alice, *_ = home
@@ -288,7 +325,8 @@ def test_a_day_that_is_not_over_does_not_look_like_fewer_steps(home):
 
 
 @pytest.mark.parametrize(
-    ("metric", "first", "last", "says"), [("Temperature", 98.6, 101.5, "Higher than 98.6"), ("Oxygen Saturation", 98, 95.1, "Lower than 98")]
+    ("metric", "first", "last", "says"),
+    [("Temperature", 98.6, 101.5, "Higher than 98.6"), ("Oxygen Saturation", 98, 95.1, "Lower than 98"), ("Oxygen Saturation", 98, 96.5, "Lower than 98")],
 )
 def test_a_small_change_that_matters_is_not_called_the_same(home, metric, first, last, says):
     client, alice, *_ = home
@@ -325,7 +363,11 @@ def test_losing_more_than_a_twentieth_of_body_weight_is_raised_for_an_adult(home
     ("title", "severity", "offset", "expected"),
     [
         ("Chest pain on the stairs", 3, 0, ("urgent", "now")),
+        ("Chest pain on the stairs", 3, -1, ("urgent", "now")),
+        ("Chest pain on the stairs", 3, -2, ("urgent", "soon")),
         ("Chest pain on the stairs", 3, -10, ("urgent", "soon")),
+        ("Chest pain on the stairs", 3, -30, ("urgent", "soon")),
+        ("Chest pain on the stairs", 3, -31, None),
         ("Walked far, no chest pain", 1, -1, None),
         ("Back ache", 7, -10, ("severe", "visit")),
         ("Back ache", 6, -10, None),
@@ -451,3 +493,260 @@ def test_everything_placed_on_the_body_is_explained():
     assert unexplained == set()
     assert all(topic.learn.startswith(MEDLINE) for topic in (*TOPICS.values(), *PARTS.values()))
     assert {name for name in TOPICS if not get_default_record_mapping(name)} == set()
+
+
+@pytest.mark.parametrize(
+    ("usual", "recent", "raised"),
+    [
+        ([98] * 8, 95, True),
+        ([98] * 8, 95.5, False),
+        ([98, 98, 98, 94, 98, 98, 94, 98], 94, False),
+    ],
+)
+def test_oxygen_three_points_under_this_persons_usual_is_raised_unless_it_has_been_that_low_before(home, usual, recent, raised):
+    client, alice, bob, _ = home
+    for week, value in enumerate(usual):
+        reading(client, alice, "Oxygen Saturation", value, -60 + week * 5, "%")
+    for offset in (-3, -2, -1):
+        reading(client, alice, "Oxygen Saturation", recent, offset, "%")
+    assert kinds(client, alice) == (["unusual"] if raised else [])
+    assert found(client, bob) == []
+
+
+def test_a_pulse_this_person_has_had_before_is_not_called_unusual(home):
+    client, alice, *_ = home
+    for week, value in enumerate([62, 62, 90, 62, 62, 90, 62, 62]):
+        reading(client, alice, "Resting Heart Rate", value, -60 + week * 5, "bpm")
+    for offset in (-3, -2, -1):
+        reading(client, alice, "Resting Heart Rate", 90, offset, "bpm")
+    assert found(client, alice) == []
+
+
+def test_a_lab_test_named_like_a_home_reading_is_kept_apart_from_it(home):
+    client, alice, *_ = home
+    lab(client, alice, 90, name="Glucose")
+    assert found(client, alice) == []
+    lab(client, alice, 106, -4, name="Glucose")
+    [item] = found(client, alice)
+    assert item["id"].startswith("outside:lab_results:")
+    assert item["ask"].startswith("My Glucose was 106 mg/dL on ") and item["ask"].endswith(", above the lab's range. What does that mean for me?")
+
+
+def test_a_critical_result_is_gone_over_again_for_ninety_days_after_a_better_one(home):
+    client, alice, bob, _ = home
+    for person, offset in ((alice, -90), (bob, -91)):
+        lab(client, person, 6.2, offset, "Critical", "Potassium", low=3.5, high=5.1)
+        lab(client, person, 4.7, -19, "Normal", "Potassium", low=3.5, high=5.1)
+    assert (kinds(client, alice), kinds(client, bob)) == (["critical"], [])
+
+
+def test_an_undated_flag_asks_about_this_persons_own_result(home):
+    client, alice, _, db_path = home
+    services.create_item("lab_results", alice, {"test_name": "Potassium", "result_value": "6.2", "flag": "High", "lab_date": "last spring"}, db_path=db_path)
+    assert found(client, alice)[0]["ask"] == "My Potassium was 6.2, and the lab flagged it High. Does that still matter?"
+
+
+@pytest.mark.parametrize(
+    ("low", "high", "says"),
+    [
+        (None, 100, "Inside the lab's range, up to 100."),
+        (30, None, "Inside the lab's range, 30 or more."),
+        (0, None, "Inside the lab's range, 0 or more."),
+        (30, 100, "Inside the lab's range, 30 to 100."),
+    ],
+)
+def test_the_labs_range_is_said_the_way_the_lab_gave_it(home, low, high, says):
+    client, alice, *_ = home
+    lab(client, alice, 60, low=low, high=high)
+    assert found(client, alice, "measures")[0]["said"] == says
+
+
+@pytest.mark.parametrize(("last", "says"), [(140.5, "About the same as 140 on "), (143, "Higher than 140 on "), (137, "Lower than 140 on ")])
+def test_a_change_is_measured_against_how_narrow_the_labs_range_is(home, last, says):
+    client, alice, *_ = home
+    for offset, value in ((-30, 140), (-2, last)):
+        add(client, alice, "lab_results", test_name="Sodium", numeric_value=value, unit="mmol/L", lab_date=day(offset), reference_low=135, reference_high=145)
+    [item] = found(client, alice, "measures")
+    assert says in item["said"]
+    assert [point["text"] for point in item["points"]] == ["140", str(last)]
+
+
+def test_readings_from_one_day_are_not_called_a_change(home):
+    client, alice, *_ = home
+    reading(client, alice, "Temperature", 98.6, -1, clock="08:00")
+    reading(client, alice, "Temperature", 101.5, -1, clock="20:00")
+    [item] = found(client, alice, "measures")
+    assert (item["direction"], item["said"]) == (None, "All the readings are from one day.")
+
+
+def test_blood_pressure_is_called_higher_only_when_both_numbers_went_up(home):
+    client, alice, bob, _ = home
+    start = date.today() - timedelta(days=9)
+    for person, newest in ((alice, (140, 90)), (bob, (140, 62))):
+        pressure(client, person, 118, 74, -9)
+        pressure(client, person, *newest, -1)
+    [up], [mixed] = (found(client, person, "measures") for person in (alice, bob))
+    assert (up["direction"], up["said"]) == ("up", f"Higher than 118/74 on {start:%B} {start.day}, {start.year}.")
+    assert (mixed["direction"], mixed["said"]) == (None, f"It was 118/74 on {start:%B} {start.day}, {start.year}.")
+
+
+def test_the_newest_of_several_pressures_on_one_day_is_the_last_one_taken(home):
+    client, alice, *_ = home
+    pressure(client, alice, 118, 74, -5)
+    highest = reading(client, alice, "Blood Pressure Systolic", 190, -1, "mmHg", "08:00")
+    reading(client, alice, "Steps", 4000, -1, "steps", "08:00")
+    for side, value in (("Systolic", 140), ("Diastolic", 85)):
+        reading(client, alice, f"Blood Pressure {side}", value, -1, "mmHg", "18:00")
+    reading(client, alice, "Steps", 6000, 0)
+    [item] = found(client, alice)
+    assert "Blood Pressure Systolic 190 mmHg" in item["seen"] and "The newest reading is 140/85 mmHg." in item["seen"]
+    assert item["records"] == [{"table": "wearable_records", "id": highest}]
+
+
+@pytest.mark.parametrize(
+    ("unit", "near", "low", "lost"),
+    [("kg", 90.5, 82, "8.7"), ("kgs", 90.5, 82, "8.7"), ("kilograms", 90.5, 82, "8.7"), ("lbs", 195, 180, "20"), ("pounds", 195, 180, "20")],
+)
+def test_the_newest_weight_is_the_last_one_taken_in_any_unit_and_is_the_record_shown(home, born, unit, near, low, lost):
+    client, alice, *_ = home
+    born(alice, ADULT)
+    reading(client, alice, "Weight", 200, -100, "lb")
+    reading(client, alice, "Weight", low, -1, unit, "08:00")
+    reading(client, alice, "Weight", 199, -1, "lb", "18:00")
+    assert found(client, alice) == []
+    reading(client, alice, "Weight", near, 0, unit, "08:00")
+    assert found(client, alice) == []
+    newest = reading(client, alice, "Weight", low, 0, unit, "09:00")
+    reading(client, alice, "Steps", 4000, 0, "steps", "09:00")
+    [item] = found(client, alice)
+    assert item["records"] == [{"table": "wearable_records", "id": newest}]
+    start = date.today() - timedelta(days=100)
+    assert item["ask"].startswith(f"My weight has gone down by {lost} {unit} since {start:%B} {start.day}, {start.year}.")
+
+
+@pytest.mark.parametrize(("is_birthday_over", "expected"), [(True, {"pressure", "weight"}), (False, set())])
+def test_the_rules_for_adults_start_on_the_eighteenth_birthday(home, born, is_birthday_over, expected):
+    client, alice, *_ = home
+    first = date.today().replace(day=1)
+    birthday = first if is_birthday_over else (first + timedelta(days=32)).replace(day=1)
+    born(alice, birthday.replace(year=birthday.year - 18).isoformat())
+    for offset in (-3, -2, -1):
+        pressure(client, alice, 140, 85, offset)
+    reading(client, alice, "Weight", 200, -100, "lb")
+    reading(client, alice, "Weight", 180, -2, "lb")
+    assert set(kinds(client, alice)) == expected
+
+
+@pytest.mark.parametrize(("oldest", "raised"), [(-90, True), (-91, False)])
+def test_a_symptom_counts_as_coming_back_for_ninety_days(home, oldest, raised):
+    client, alice, *_ = home
+    for offset in (oldest, -20, -1):
+        add(client, alice, "health_entries", title="Headache", entry_date=day(offset), severity=3)
+    assert kinds(client, alice) == (["repeated"] if raised else [])
+
+
+def test_a_severe_note_already_asked_about_in_the_folder_is_shown_as_asked(home):
+    client, alice, *_ = home
+    add(client, alice, "health_entries", title="Back ache", entry_date=day(-1), severity=7)
+    visit = book(client, alice, 10)
+    [suggested] = client.get(f"/api/people/{alice}/home").json()["folder"]["suggestions"]
+    assert "severity 7 of 10" in suggested
+    ask(client, alice, visit, suggested)
+    assert [item["asked"] for item in found(client, alice)] == [True]
+
+
+def test_a_question_about_an_allergy_names_who_takes_the_medicine(home):
+    client, alice, _, db_path = home
+    add(client, alice, "medications", name="Amoxicillin", status="Active")
+    assert found(client, alice)[0]["ask"].endswith("Is this medicine safe for me?")
+    services.update_person(alice, {"relationship": "Child"}, db_path=db_path)
+    assert found(client, alice)[0]["ask"].endswith("Is this medicine safe for Alice?")
+
+
+def test_an_unusual_reading_is_asked_about_in_plain_words_while_it_is_recent(home):
+    client, alice, bob, _ = home
+    newest = {}
+    for person, shift in ((alice, 0), (bob, -100)):
+        for week in range(8):
+            reading(client, person, "Resting Heart Rate", 60, -60 + shift + week * 5, "bpm")
+        for offset in (-3, -2, -1):
+            newest[person] = reading(client, person, "Resting Heart Rate", 80, shift + offset, "bpm")
+            reading(client, person, "Steps", 4000, shift + offset, "steps")
+    [item] = found(client, alice)
+    assert item["records"] == [{"table": "wearable_records", "id": newest[alice]}]
+    assert item["ask"] == "My resting heart rate has averaged 80 bpm lately, and 60 bpm was typical before. Could something be behind that?"
+    topic = topic_for("Resting Heart Rate")
+    assert topic and item["why"] == f"{topic.about} This compares the readings only with earlier ones of the same kind."
+    assert found(client, bob) == []
+
+
+def test_a_measure_keeps_the_flag_of_each_result_and_lists_flagged_tests_first(home):
+    client, alice, *_ = home
+    lab(client, alice, 80, -2, "Normal", "Albumin")
+    lab(client, alice, 120, -60, "High")
+    lab(client, alice, 90, -30, "")
+    lab(client, alice, 130, -2, "High")
+    first, second = found(client, alice, "measures")
+    assert (first["name"], first["flag"], [point["flag"] for point in first["points"]]) == ("LDL Cholesterol", "High", ["High", None, "High"])
+    assert (second["name"], second["flag"]) == ("Albumin", "Normal")
+
+
+def test_high_pressure_is_told_with_both_averages_and_points_to_the_newest_reading(home, born):
+    client, alice, *_ = home
+    born(alice, ADULT)
+    for offset, upper, lower in ((-3, 138, 84), (-2, 140, 85), (-1, 142, 86)):
+        pressure(client, alice, upper, lower, offset)
+    [item] = found(client, alice)
+    assert "The last 3 readings average 140/85 mmHg." in item["seen"]
+    assert item["ask"] == "My last 3 home blood pressure readings average 140/85 mmHg. Is that where it should be?"
+    [shown] = item["records"]
+    [record] = [row for row in services.list_items("wearable_records", alice, db_path=home[3]) if row["id"] == shown["id"]]
+    assert str(record["timestamp"]).startswith(day(-1))
+
+
+def test_an_urgent_note_without_a_severity_makes_a_question_that_gives_none(home):
+    client, alice, *_ = home
+    written = date.today() - timedelta(days=1)
+    add(client, alice, "health_entries", title="Chest pain", entry_date=written.isoformat())
+    [item] = found(client, alice)
+    assert item["seen"] == f"Written down on {written:%B} {written.day}, {written.year}."
+    assert item["ask"] == f'I wrote down "Chest pain" on {written:%B} {written.day}, {written.year}. Is there anything to follow up?'
+
+
+def test_rising_away_from_the_only_limit_is_not_raised(home):
+    client, alice, *_ = home
+    for place, value in enumerate((50, 60, 70)):
+        lab(client, alice, value, -90 + 30 * place, name="HDL Cholesterol", low=40, high=None)
+    assert found(client, alice) == []
+
+
+def test_only_a_weight_in_a_known_unit_is_compared_as_a_weight(home, born):
+    client, alice, *_ = home
+    born(alice, ADULT)
+    for metric, unit in (("Weight", "stone"), ("Other", "lb")):
+        reading(client, alice, metric, 200, -100, unit)
+        reading(client, alice, metric, 150, -2, unit)
+    assert found(client, alice) == []
+
+
+def test_a_measure_says_where_most_earlier_readings_were(home):
+    client, alice, *_ = home
+    for week, value in enumerate([60, 70, 65, 60, 65, 70, 65, 65]):
+        reading(client, alice, "Resting Heart Rate", value, -60 + week * 5, "bpm")
+    reading(client, alice, "Resting Heart Rate", 66, -1, "bpm")
+    [item] = found(client, alice, "measures")
+    assert item["said"].endswith(" Most of the earlier ones were between 60 and 70.")
+
+
+def test_a_result_that_stays_at_zero_is_about_the_same(home):
+    client, alice, *_ = home
+    for offset in (-30, -2):
+        lab(client, alice, 0, offset, name="Eosinophils", low=0, high=5)
+    [item] = found(client, alice, "measures")
+    assert (item["direction"], "About the same as 0 on " in item["said"]) == ("steady", True)
+
+
+def test_a_written_result_still_tells_the_one_limit_the_lab_gave(home):
+    client, alice, *_ = home
+    lab(client, alice, "Trace", name="Troponin", low=None, high=5)
+    assert found(client, alice, "measures")[0]["said"] == "The lab's range is up to 5."

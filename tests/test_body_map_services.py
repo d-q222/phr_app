@@ -176,3 +176,48 @@ def test_a_whole_number_range_reads_as_the_lab_wrote_it():
     cases = ((0.0, 100.0), (3.5, None), (None, None))
     ranges = [body_map_services._reference_range({"reference_low": low, "reference_high": high}) for low, high in cases]
     assert ranges == ["0\u2013100", "3.5\u2013", None]
+
+
+def test_a_result_kept_only_as_a_number_still_shows_its_value(db_path):
+    person_id = _person(db_path)
+    _add("lab_results", person_id, {"test_name": "LDL", "lab_date": "2026-01-01", "numeric_value": 106}, db_path)
+    _add("lab_results", person_id, {"test_name": "LDL", "lab_date": "2026-01-02", "result_value": "<100", "numeric_value": 100}, db_path)
+
+    assert [record.value for record in get_records_for_body_part(person_id, "heart", db_path)] == ["<100", 106]
+
+
+def test_a_body_area_tells_a_flag_that_stands_from_one_that_has_passed(home):
+    client, alice, bob, db_path = home
+    for name, day, flag in (("HDL", "2026-01-02", "Low"), ("LDL", "2026-01-01", "Normal"), ("LDL", "2025-01-01", "High")):
+        _add("lab_results", alice, {"test_name": name, "lab_date": day, "numeric_value": 50, "flag": flag}, db_path)
+    _add("health_entries", alice, {"title": "Short walk", "entry_date": "2025-06-01", "body_part": "Heart"}, db_path)
+    area, other = (client.get(f"/api/people/{person}/body-map/heart").json() for person in (alice, bob))
+
+    assert [(record["name"], record["date"], record["flagged"]) for record in area["records"]] == [
+        ("HDL", "2026-01-02", "current"),
+        ("LDL", "2026-01-01", None),
+        ("Short walk", "2025-06-01", None),
+        ("LDL", "2025-01-01", "historical"),
+    ]
+    assert other["records"] == []
+
+
+def test_a_body_area_gives_each_record_the_number_it_was_written_with(home):
+    client, alice, _, db_path = home
+    _add("lab_results", alice, {"test_name": "LDL", "lab_date": "2026-01-01", "result_value": "<100", "numeric_value": 100}, db_path)
+    _add("wearable_records", alice, {"metric_type": "Heart Rate", "timestamp": "2026-01-02", "value": 70, "unit": "bpm"}, db_path)
+    records = client.get(f"/api/people/{alice}/body-map/heart").json()["records"]
+
+    assert [(record["name"], record["value"], record["numeric_value"]) for record in records] == [("Heart Rate", 70, 70), ("LDL", "<100", 100)]
+
+
+def test_a_flag_without_a_readable_date_still_marks_its_part_of_the_body(home):
+    client, alice, bob, db_path = home
+    _add("lab_results", alice, {"test_name": "LDL", "lab_date": "last spring", "numeric_value": 190, "flag": "High"}, db_path)
+    for lab_date, flag in (("2025-01-01", "High"), ("2026-01-01", "Normal")):
+        _add("lab_results", alice, {"test_name": "ALT", "lab_date": lab_date, "numeric_value": 50, "flag": flag}, db_path)
+    flagged, other = (
+        {part["id"]: part["flagged"] for part in client.get(f"/api/people/{person}/body-map").json()["parts"] if part["flagged"]} for person in (alice, bob)
+    )
+
+    assert (flagged["heart"], flagged["liver"], other) == ("now", "earlier", {})

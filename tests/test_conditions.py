@@ -530,3 +530,18 @@ def test_no_imported_record_is_ever_named_after_a_bare_terminology_code(db_path)
     assert [row["allergen"] for row in services.list_items("allergies", person_id, db_path=db_path)] == ["Unknown allergen"]
     assert [row["name"] for row in services.list_items("medications", person_id, db_path=db_path)] == ["Unknown medication"]
     assert "227493005" not in services.generate_emergency_snapshot(person_id, db_path=db_path)
+
+
+def test_a_condition_kept_twice_is_one_entry_that_still_says_who_named_it(home):
+    client, alice, bob, db_path = home
+    for source in (None, "Cardiologist", "Pediatrician"):
+        _add("conditions", alice, {"condition_name": "Hypertension", "source": source}, db_path)
+    _add("conditions", alice, {"condition_name": "Hay fever", "source": None}, db_path)
+    found = client.get(f"/api/people/{alice}/condition-records").json()
+
+    assert {item["name"]: (item["source"] in {"Cardiologist", "Pediatrician"}, item["mapped"]) for item in found} == {
+        "Hypertension": (True, True),
+        "Hay fever": (False, False),
+    }
+    assert len(found) == 2
+    assert client.get(f"/api/people/{bob}/condition-records").json() == []

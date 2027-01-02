@@ -123,3 +123,32 @@ def test_readings_come_only_from_the_open_profile_and_are_not_judged(home):
 
 def test_age_in_months_waits_for_the_day():
     assert [months_old(date(2026, 1, 31), when) for when in (date(2026, 2, 28), date(2026, 3, 30), date(2026, 3, 31))] == [0, 1, 2]
+
+
+@pytest.mark.parametrize(
+    ("born", "links", "ideas"),
+    [
+        ("2005-06-16", ["Underage drinking", "Smoking and youth"], 0),
+        ("2005-06-15", ["Dietary Guidelines for Americans, 2025 to 2030", "Alcohol", "Talk to someone about quitting smoking"], 1),
+    ],
+)
+def test_pages_about_drinking_and_smoking_change_at_twenty_one(home, born, links, ideas):
+    alcohol = advice_at(home[3], born)["alcohol"]
+    assert ([link["title"] for link in alcohol["links"]], len(alcohol["ideas"])) == (links, ideas)
+
+
+@pytest.mark.parametrize(
+    ("born", "has_movement", "has_stress"),
+    [("2023-06-16", False, False), ("2023-06-15", True, False), ("2020-06-16", True, False), ("2020-06-15", True, True)],
+)
+def test_movement_starts_at_three_and_stress_at_six(home, born, has_movement, has_stress):
+    found = advice_at(home[3], born)
+    assert ("movement" in found, "stress" in found) == (has_movement, has_stress)
+    if has_movement:
+        assert {"Go for a 10 minute walk after a meal", "Plan one active outing for the weekend"} <= set(found["movement"]["ideas"])
+
+
+def test_a_baby_born_today_gets_feeding_advice_and_its_page(home):
+    food = advice_at(home[3], TODAY.isoformat())["food"]
+    assert (food["amount"], food["ages"]) == ("Breast milk or formula", "ages 0 to 11 months")
+    assert "Infant and newborn nutrition" in [link["title"] for link in food["links"]]

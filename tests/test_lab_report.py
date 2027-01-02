@@ -157,6 +157,7 @@ def test_a_sample_taken_today_is_saved_and_its_notes_say_where_it_came_from(home
         ({"collected": (date.today() + timedelta(days=1)).isoformat()}, "cannot be in the future"),
         ({"text": REPORT.replace("1982", "1950")}, "someone born on 1950-06-14"),
         ({"text": REPORT + "\nDOB: 01/01/1950"}, "more than one patient"),
+        ({"text": REPORT.replace("06/14/1982", "1950-06-14")}, "someone born on 1950-06-14"),
     ],
 )
 def test_a_wrong_line_day_or_person_saves_nothing(home, change, says):
@@ -237,3 +238,10 @@ def test_a_pdf_with_more_text_than_a_report_holds_is_refused(home):
     assert (answer.status_code, answer.json()["text"]) == (200, longest)
     refused = client.post(f"/api/people/{alice}/read/pdf", content=_pdf(_at(50, 700, longest + "n")))
     assert (refused.status_code, refused.json()["detail"]) == (422, pdf_text.TOO_LONG)
+
+
+@pytest.mark.parametrize("written", ["%m/%d/%Y", "%Y-%m-%d"])
+def test_a_sample_collected_today_fills_in_the_day(written):
+    today = date.today()
+    report = lab_report.read(f"Collected: {today.strftime(written)}\nFERRITIN 50 ng/mL", {"name": "Alice"})
+    assert report["collected"] == today.isoformat()

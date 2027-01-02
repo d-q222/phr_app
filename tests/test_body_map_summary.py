@@ -165,3 +165,29 @@ def test_summary_language_is_non_diagnostic():
 
     assert "flagged critical by the lab" in reason
     assert not {"healthy", "unhealthy", "diagnosis", "treatment"} & set(reason.split())
+
+
+def test_the_reason_counts_what_is_flagged_now_earlier_and_loosely_linked():
+    records = [
+        _record(1, name="LDL", date="2026-01-01", flag="high"),
+        _record(2, name="HDL", date="2026-01-01", flag="low"),
+        _record(3, name="LDL", date="2025-01-01", flag="high"),
+    ]
+    one_each = summarize_body_part_health([*records, _record(5, name="CRP", confidence="low")])
+    two_each = summarize_body_part_health(
+        [*records, _record(4, name="LDL", date="2024-01-01", flag="high"), _record(5, name="CRP", confidence="low"), _record(6, name="ESR", confidence="low")]
+    )
+
+    assert one_each.status_reason == (
+        "2 newest results are flagged by the lab. 1 earlier result was flagged. 1 record is only loosely linked to this part of the body."
+    )
+    assert two_each.status_reason == (
+        "2 newest results are flagged by the lab. 2 earlier results were flagged. 2 records are only loosely linked to this part of the body."
+    )
+
+
+def test_an_undated_result_without_a_flag_is_not_called_flagged():
+    summary = summarize_body_part_health([_record(date=None)])
+
+    assert summary.status_label == "Data available"
+    assert "no readable date" not in summary.status_reason
