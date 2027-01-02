@@ -1976,6 +1976,6 @@ def test_a_restored_file_keeps_ones_own_words_and_drops_what_a_hospital_denies(o
 
 def test_what_a_restore_leaves_out_is_told_in_words(home):
     client, *_ = home
-    sent = json.dumps({"resourceType": "Bundle", "entry": [{"resource": {"resourceType": "CarePlan", "id": "c1"}}]})
-    answer = client.post("/api/import/fhir", content=sent)
-    assert answer.json()["skipped"] == ["CarePlan c1: No matching Patient resource."]
+    plans = [{"resource": {"resourceType": "CarePlan", "id": number}} for number in ("c1", [None], None)]
+    answer = client.post("/api/import/fhir", content=json.dumps({"resourceType": "Bundle", "entry": plans}))
+    assert answer.json()["skipped"] == ["CarePlan c1: No matching Patient resource.", *["CarePlan: No matching Patient resource."] * 2]

@@ -75,7 +75,8 @@ def _describe(skipped: object) -> str:
     if isinstance(skipped, dict) and "row" in skipped:
         return f"Row {skipped['row']}: {' '.join(skipped['errors'])}"
     if isinstance(skipped, dict):
-        return f"{' '.join(filter(None, (skipped['resourceType'], skipped.get('id'))))}: {skipped['reason']}"
+        name = skipped["id"] if isinstance(skipped.get("id"), str) else ""
+        return f"{skipped['resourceType']} {name}".strip() + f": {skipped['reason']}"
     return str(skipped)
 
 
