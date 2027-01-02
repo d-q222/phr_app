@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import subprocess
 import sys
+import time
 from http.client import HTTPConnection
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -131,8 +132,10 @@ def test_what_was_clicked_is_named_by_its_words_then_its_tag():
     assert len(explore._said(_clicked("x" * 200))) == 90
 
 
-def test_an_app_that_does_not_start_in_time_stops_the_run(monkeypatch, tmp_path):
-    monkeypatch.setattr(explore, "START_SECONDS", -1)
+@pytest.mark.parametrize(("seconds", "stuck_for"), [(0, 0.5), (20, 0)])
+def test_an_app_that_hangs_or_dies_while_starting_stops_the_run(monkeypatch, tmp_path, seconds, stuck_for):
+    monkeypatch.setattr(explore, "START_SECONDS", seconds)
+    monkeypatch.setattr(explore.uvicorn.Server, "run", lambda _: time.sleep(stuck_for))
     with pytest.raises(SystemExit, match="did not start"), explore.running_app(tmp_path / "phr.db", tmp_path, has_faults=False):
         pass
 
