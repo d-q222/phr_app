@@ -586,3 +586,23 @@ def test_a_test_that_fails_before_anything_is_broken_says_why(tmp_path, capsys):
     with pytest.raises(SystemExit, match="::test_busy"):
         prove.who_runs(tmp_path, set())
     assert "The app did not start." in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    ("caught", "missed", "holds"), [(1, 1, True), (0, 2, False), (2, 1, True), (1, 2, False), (3, 1, True), (2, 2, False), (4, 1, True), (3, 2, False)]
+)
+def test_a_handful_of_small_breaks_is_judged_as_strictly_as_it_can_be(caught, missed, holds):
+    tried = [{"state": "caught"}] * caught + [{"state": "missed"}] * missed
+    assert (prove.mutant_problem(tried, 20) is None) == holds
+
+
+def test_a_break_deep_in_a_long_statement_runs_the_tests_of_the_whole_statement():
+    text = "SIZE = 1\ndef go(a):\n    b = a\n    return max(\n        b,\n        SIZE,\n        20,\n    )\n"
+    by_line = {1: {"import"}, 3: {"first"}, 4: {"start"}, 6: {"middle"}, 8: {"end"}}
+    tests = {line: prove.tests_for(prove.Mutant("go.py", line, 0, 1, "", ""), text, by_line) for line in (3, 4, 7)}
+    assert tests == {3: ["first"], 4: ["start"], 7: ["middle", "start"]}
+
+
+def test_page_code_is_broken_on_the_line_it_says():
+    text = "const a = 1;\nconst b = a\n  === 2;\nconst c = true;"
+    assert [(mutant.line, mutant.was.strip()) for mutant in prove.mutants_of("go.tsx", text)] == [(3, "==="), (4, "true")]
