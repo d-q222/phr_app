@@ -750,3 +750,50 @@ def test_a_written_result_still_tells_the_one_limit_the_lab_gave(home):
     client, alice, *_ = home
     lab(client, alice, "Trace", name="Troponin", low=None, high=5)
     assert found(client, alice, "measures")[0]["said"] == "The lab's range is up to 5."
+
+
+@pytest.mark.parametrize("earlier", ["150", "450"])
+def test_a_result_that_is_not_a_number_is_not_judged_by_another_from_the_same_day(home, earlier):
+    client, alice, *_ = home
+    for written in (earlier, "<9"):
+        add(client, alice, "lab_results", test_name="Platelets", result_value=written, unit="K/uL", lab_date=day(-2), reference_low=30, reference_high=400)
+    assert found(client, alice) == []
+    [item] = found(client, alice, "measures")
+    assert (item["latest"], item["place"], item["said"]) == ("<9 K/uL", None, "The lab's range is 30 to 400.")
+
+
+@pytest.mark.parametrize(("usual", "recent", "raised"), [(8.0, 7.2, True), (8.0, 7.21, False), (400, 360, True), (400, 361, False)])
+def test_exactly_a_tenth_from_usual_is_raised(home, usual, recent, raised):
+    client, alice, *_ = home
+    for week in range(8):
+        reading(client, alice, "Sleep", usual, -60 + week * 5, "hours")
+    for offset in (-3, -2, -1):
+        reading(client, alice, "Sleep", recent, offset, "hours")
+    assert kinds(client, alice) == (["unusual"] if raised else [])
+
+
+@pytest.mark.parametrize(
+    ("readings", "raised"),
+    [
+        (((129, 70), (130, 70), (130, 70)), False),
+        (((130, 70), (130, 70), (130, 70)), True),
+        (((120, 79), (120, 80), (120, 80)), False),
+        (((120, 80),) * 3, True),
+    ],
+)
+def test_an_average_is_compared_with_the_limit_before_it_is_rounded(home, born, readings, raised):
+    client, alice, *_ = home
+    born(alice, ADULT)
+    for offset, (upper, lower) in zip((-3, -2, -1), readings, strict=True):
+        pressure(client, alice, upper, lower, offset)
+    assert kinds(client, alice) == (["pressure"] if raised else [])
+
+
+@pytest.mark.parametrize(("values", "raised"), [((60, 50, 41), True), ((60, 50, 45.9), True), ((60, 50, 46.1), False), ((60, 62, 41), False)])
+def test_falling_toward_the_only_limit_is_raised_like_rising_toward_one(home, values, raised):
+    client, alice, *_ = home
+    for place, value in enumerate(values):
+        lab(client, alice, value, -90 + 30 * place, name="HDL Cholesterol", low=40, high=None)
+    assert kinds(client, alice) == (["edge"] if raised else [])
+    if raised:
+        assert "its last three results came closer and closer to the bottom of it" in found(client, alice)[0]["ask"]

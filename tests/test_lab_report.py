@@ -245,3 +245,43 @@ def test_a_sample_collected_today_fills_in_the_day(written):
     today = date.today()
     report = lab_report.read(f"Collected: {today.strftime(written)}\nFERRITIN 50 ng/mL", {"name": "Alice"})
     assert report["collected"] == today.isoformat()
+
+
+@pytest.mark.parametrize(
+    ("line", "name", "written"),
+    [
+        ("EGFR > OR = 60 mL/min/1.73m2", "EGFR", "> OR = 60"),
+        ("TSH ≤ 0.01 mIU/L", "TSH", "≤ 0.01"),
+        ("TSH ≥0.01 mIU/L", "TSH", "≥0.01"),
+        ("Troponin less than 0.01 ng/mL", "Troponin", "less than 0.01"),
+        ("Troponin Greater Than 50 H ng/mL", "Troponin", "Greater Than 50"),
+        ("TSH <0.01 mIU/L", "TSH", "<0.01"),
+    ],
+)
+def test_a_limit_keeps_its_sign_and_is_never_an_exact_number(line, name, written):
+    [row] = lab_report.read(line, {"name": "Alex"})["rows"]
+    assert (row["test_name"], row["result_value"], row["numeric_value"]) == (name, written, None)
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "Base Excess - 2.0 mmol/L",
+        "Base Excess -2.0 mmol/L",
+        "Troponin about 0.01 ng/mL",
+        "Troponin up to 3 ng/mL",
+        "HPV 16 Negative",
+        "HPV 16 Positive",
+        "Hepatitis B Surface Antigen Reactive",
+        "Culture: None seen",
+    ],
+)
+def test_a_line_that_can_be_read_two_ways_is_listed_and_not_saved(line):
+    report = lab_report.read(line, {"name": "Alex"})
+    assert (report["rows"], report["unread"]) == ([], [line])
+
+
+def test_a_result_printed_beside_its_date_keeps_only_its_own_name():
+    report = lab_report.read("Collected: 03/14/2026 Glucose 115 H 65-99 mg/dL", {"name": "Alex"})
+    assert [(row["test_name"], row["result_value"], row["flag"]) for row in report["rows"]] == [("Glucose", "115", "High")]
+    assert report["collected"] == "2026-03-14"
