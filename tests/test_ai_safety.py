@@ -1134,10 +1134,11 @@ def test_only_a_visit_that_took_place_is_told_as_one(status):
 
     for day, is_possible in ((_day(-9), status in {"Completed", "Scheduled"}), (_day(9), False)):
         assert bool(_texts(visit(day), f"You had Colonoscopy on {day}.")[0]) == is_possible
-    is_told = status in {"Completed", "Scheduled"}
+    is_told = status != "Canceled"
     assert bool(_texts(visit(_day(-9)), f"Colonoscopy was {status.lower()} on {_day(-9)}.")[0]) == is_told
     assert bool(_texts(visit(_day(-9)), f"On {_day(-9)}, Colonoscopy was {status.lower()}.")[0]) == is_told
     assert len(_texts(visit(_day(9)), f"Colonoscopy is on {_day(9)}.")[0]) == 1
+    assert len(_texts(visit(_day(-9)), f"The appointment Colonoscopy on {_day(-9)} was {status.lower()}.")[0]) == 1
 
 
 def test_a_reminder_is_told_as_done_only_when_it_is_and_never_with_its_due_date():

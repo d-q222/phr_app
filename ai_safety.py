@@ -634,8 +634,11 @@ class _Sentence:
         is_possible = status == "completed" or (self.kind == "appointment" and status not in CALLED_OFF)
         if clause.is_over and not (is_possible and record.day <= date.today().isoformat()):
             raise _Refused("tells of something as if it had happened")
-        is_dated = {"S", "D"} <= set(seen) and not re.search(r"\b(?:due|scheduled|for)\b", self.text[seen["S"].end : seen["D"].start])
-        if is_dated and (self.kind == "reminder" or status in CALLED_OFF):
+        if not {"S", "D"} <= set(seen) or status == "missed":
+            return
+        is_its_own_day = clause.name.end < seen["D"].start < seen["S"].start
+        is_planned_day = re.search(r"\b(?:due|scheduled|for)\b", self.text[seen["S"].end : seen["D"].start])
+        if not (is_its_own_day or is_planned_day) and (self.kind == "reminder" or status in CALLED_OFF):
             raise _Refused("dates a status by the day something was planned for")
 
     def _records_behind(self, clause: _Clause, records: list[Record], seen: dict[str, Slot], index: int) -> list[Record]:
