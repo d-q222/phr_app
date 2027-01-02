@@ -256,3 +256,114 @@ test("the visit shown at the top is not listed a second time", async () => {
   expect(within(coming).getByText("Eye exam")).toBeInTheDocument();
   expect(within(coming).queryByText("Cardiology consult")).toBeNull();
 });
+
+test("a home reading with the same name as a lab test has a page of its own", async () => {
+  const glucose = { ...lab(1, "2026-05-01", 104, "Normal"), test_name: "Glucose" };
+  const taken = (id: number, timestamp: string, value: number) => ({ id, metric_type: "Glucose", timestamp, value, unit: "mg/dL", source: "Meter" });
+  const both = records({ lab_results: [glucose], wearable_records: [taken(1, "2026-06-01T08:00:00", 251), taken(2, "2026-06-02T08:00:00", 198)] });
+  fakeApi({ [HOME]: EMPTY, ...both });
+  const page = openApp("#/1/results/Glucose");
+  expect(await screen.findByText("104")).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("link", { name: /^Glucose, at home/ }));
+  expect(await screen.findByRole("heading", { level: 1 })).toHaveTextContent("Glucose, at home");
+  expect(screen.getAllByText(/198/).length).toBeGreaterThan(1);
+  expect(screen.getByRole("heading", { name: "2 readings" })).toBeInTheDocument();
+  expect(screen.queryByText(/No flag from the lab/)).toBeNull();
+  page.unmount();
+  fakeApi({ [HOME]: EMPTY, ...both, "GET /api/people/1/records/lab_results": [] });
+  openApp("#/1/results/Glucose%2C%20at%20home");
+  expect(await screen.findByRole("heading", { level: 1 })).toHaveTextContent(/^Glucose$/);
+});
+
+test("the results page starts with what the lab flagged, the most serious first and then the newest", async () => {
+  const named = (id: number, test_name: string, day: string, flag: string | null, more = {}) => ({ ...lab(id, day, 5, flag ?? ""), test_name, flag, ...more });
+  const labs = [
+    named(1, "Albumin", "2026-06-01", "Normal"),
+    named(2, "Calcium", "2026-01-01", "High"),
+    named(3, "Iron", "2026-05-01", "Low"),
+    named(4, "Potassium", "2025-01-01", "Critical"),
+    named(5, "Zinc", "2026-06-01", null, { result_value: "", numeric_value: null }),
+  ];
+  fakeApi({ [HOME]: EMPTY, ...records({ lab_results: labs }) });
+  const page = openApp("#/1/results");
+  const list = await screen.findByRole("navigation", { name: "Tests" });
+  expect(within(list).getAllByRole("heading").map((title) => title.textContent)).toEqual(["Flagged by the lab", "Other lab results"]);
+  expect(within(list).getAllByRole("link").map((link) => link.firstChild?.textContent)).toEqual(["Potassium", "Iron", "Calcium", "Albumin", "Zinc"]);
+  expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Potassium");
+  expect(screen.queryByText(/No flag from the lab/)).toBeNull();
+  page.unmount();
+  openApp("#/1/results/Zinc");
+  expect(await screen.findByText("No result written")).toBeInTheDocument();
+  expect(screen.getByText(/No flag from the lab/)).toBeInTheDocument();
+});
+
+test("a moment on the results page shows its note, its range and what else happened", async () => {
+  const labs = [{ ...lab(1, "2026-01-01", 146), notes: "Not fasting." }, { ...lab(2, "2026-05-01", 118), reference_low: 0, reference_high: 100 }, { ...lab(3, "2026-06-01", 2), unit: "mmol/L" }, { ...lab(4, "2026-07-01", 117) }];
+  fakeApi({ [HOME]: EMPTY, ...records({ lab_results: labs, health_entries: [{ id: 1, title: "Dizzy spell", entry_date: "2026-05-10" }] }) });
+  openApp("#/1/results/LDL");
+  expect(await screen.findByText("1 is not on the chart, because the date, number or unit does not fit it.")).toBeInTheDocument();
+  expect(screen.getByText("Nothing else was recorded within two weeks.")).toBeInTheDocument();
+  expect(screen.queryByText(/Note:/)).toBeNull();
+  await userEvent.click(screen.getByRole("button", { name: /^May 1/ }));
+  expect(screen.getByText("The lab's range, shaded on the chart, was 0 to 100.")).toBeInTheDocument();
+  expect(screen.getByText("Dizzy spell")).toBeInTheDocument();
+  expect(screen.getByText(/not because one caused the other/)).toBeInTheDocument();
+  expect(screen.queryByText("Nothing else was recorded within two weeks.")).toBeNull();
+  await userEvent.click(screen.getByRole("button", { name: /^January 1/ }));
+  expect(screen.getByText("Note: Not fasting.")).toBeInTheDocument();
+  expect(screen.queryByText(/shaded on the chart/)).toBeNull();
+});
+
+test("allergies are listed with what is known, and none recorded is said only when there are none", async () => {
+  const allergies = [{ id: 1, allergen: "Penicillin", reaction: "Rash", severity: "Unknown" }, { id: 2, allergen: "Latex", reaction: null, severity: null }];
+  const medicines = [
+    { id: 1, name: "Metformin", status: "Active", dose: "500 mg", frequency: "twice a day", start_date: "2025-01-02", reason: "Diabetes", notes: "With food." },
+    { id: 2, name: "Zinc", status: "", dose: null, end_date: "2999-01-01" },
+    { id: 3, name: "Iron", status: "", end_date: "2020-01-01" },
+    { id: 4, name: "Warfarin", status: "Paused", dose: "5 mg", start_date: "2020-01-01", end_date: "2020-02-01" },
+  ];
+  fakeApi({ ...records({ medications: medicines }), "GET /api/people/1/records/allergies": allergies });
+  const page = openApp("#/1/medicines");
+  const section = await screen.findByRole("region", { name: "Allergies" });
+  expect(within(section).getAllByRole("listitem").map((item) => item.textContent)).toEqual(["PenicillinRashEdit", "LatexReaction not recordedEdit"]);
+  expect(within(section).queryByText("None recorded.")).toBeNull();
+  expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("You take 2 medicines");
+  expect(screen.getByText("500 mg, twice a day")).toBeInTheDocument();
+  expect(screen.getByText("Diabetes. Since January 2, 2025")).toBeInTheDocument();
+  expect(screen.getByText("Dose not recorded")).toBeInTheDocument();
+  expect(screen.getByText("Until January 1, 2999")).toBeInTheDocument();
+  const ended = screen.getByRole("heading", { name: "Paused or stopped" }).parentElement!;
+  expect(within(ended).getAllByRole("listitem").map((item) => item.textContent)).toEqual(["IronUntil January 1, 2020Edit", "WarfarinPaused, 5 mg, January 1, 2020 to February 1, 2020Edit"]);
+  page.unmount();
+  fakeApi({ ...records({}), "GET /api/people/1/records/allergies": [] });
+  openApp("#/1/medicines");
+  expect(await screen.findByText("None recorded.")).toBeInTheDocument();
+  expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("No current medicines recorded");
+});
+
+test("the counts on Home count only what is flagged now and what is overdue", async () => {
+  const flag = (id: number, name: string, current: boolean, flagged: string) => ({ test: name, current, flagged: { id, lab_date: "2026-01-01", flag: flagged }, latest: { id, lab_date: "2026-06-01", flag: current ? flagged : null, result_value: null, numeric_value: 0, unit: "mg/dL" } });
+  const task = (id: number, when: string) => ({ id, title: `Task ${id}`, due_date: "2026-01-01", when, days_away: 1 });
+  const change = (id: number, difference: number | null, more = {}) => ({ name: `Test ${id}`, first: "1200", first_date: "2025-01-01", latest: "7", latest_date: "2026-01-01", unit: "mg/dL", difference, flag: null, count: 3, ...more });
+  const home = {
+    ...EMPTY,
+    flags: [flag(1, "LDL", true, "High"), flag(2, "Iron", false, "Low"), flag(3, "Zinc", false, "Low")],
+    to_do: [task(1, "overdue"), task(2, "later")],
+    changes: [change(1, -2.5), change(2, 1200), change(3, 0), change(4, null, { flag: "High" }), change(5, 1), change(6, 1)],
+  };
+  fakeApi({ [HOME]: home });
+  const page = openApp("#/1/dashboard");
+  const glance = await screen.findByRole("region", { name: "At a glance" });
+  expect(within(glance).getAllByRole("listitem").map((item) => item.textContent)).toEqual(["0 Medicines taken now", "0 Allergies", "1 Tests the lab flags now", "1 Overdue"]);
+  const before = screen.getByRole("region", { name: "Flagged by the lab before" });
+  expect(within(before).getAllByRole("link").map((link) => link.textContent)).toEqual(["Iron", "Zinc"]);
+  expect(before).toHaveTextContent("Newest: 0 mg/dL, June 1, 2026, no flag.");
+  const rows = screen.getAllByRole("link", { name: /^Test \d/ }).map((link) => link.querySelector(".by")!.textContent);
+  expect(rows).toEqual(["2.5 lower3 results", "1,200 higher3 results", "No change3 results", "High", "1 higher3 results", "1 higher3 results"]);
+  expect(screen.queryByRole("link", { name: "All results" })).toBeNull();
+  page.unmount();
+  fakeApi({ [HOME]: { ...home, changes: [...home.changes, change(7, 1)] } });
+  openApp("#/1/dashboard");
+  expect(await screen.findByRole("link", { name: "All results" })).toBeInTheDocument();
+  expect(screen.queryByRole("link", { name: /^Test 7/ })).toBeNull();
+});
