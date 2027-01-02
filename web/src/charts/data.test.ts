@@ -1,10 +1,12 @@
 import { expect, test } from "vitest";
 import {
   bySeries,
+  changeWords,
   countWords,
   firstLatest,
   flagHistory,
   flagWords,
+  happeningsNear,
   headlinePoints,
   latestDay,
   medicationSpans,
@@ -158,4 +160,31 @@ test("one test written in two ways keeps one name, the newest, in every chart", 
   expect(new Set(trendPoints({ lab_results: rows }).map((point) => point.record))).toEqual(new Set(["LDL"]));
   expect(new Set(flagHistory({ lab_results: rows }).map((mark) => mark.record))).toEqual(new Set(["LDL"]));
   expect(firstLatest(trendPoints({ lab_results: rows }))).toMatchObject([{ change: -10, results: 3 }]);
+});
+
+test("a result is compared with the one before it and with the first, and each only once", () => {
+  const readings = testsOf([lab(1, "2026-01-01", 120), lab(2, "2026-02-01", 110), lab(3, "2026-03-01", 115)], [])[0]!.readings;
+  expect(readings.map((_, index) => changeWords(readings, index))).toEqual(["The first result in the record.", "10 lower than on January 1, 2026.", "5 higher than on February 1, 2026. 5 lower than on January 1, 2026."]);
+  expect(changeWords(readings.slice(0, 1), 0)).toBe("The only result in the record.");
+});
+
+test("a result exactly at an end of its range is inside it", () => {
+  const said = (value: number) => trendWords(trendPoints({ lab_results: [lab(1, "2026-01-01", value, { reference_low: 50, reference_high: 100 })] }));
+  for (const [value, place] of [[49, "Below"], [50, "Inside"], [100, "Inside"], [101, "Above"]] as const) expect(said(value)).toContain(`${place} the range recorded with it, 50 to 100.`);
+});
+
+test("what happened near a result is told oldest first, from two weeks before to two weeks after", () => {
+  const medicines = [{ name: "Zinc", start_date: "2026-01-15", end_date: "2026-01-29" }, { name: "Iron", start_date: "2025-12-31", end_date: "2026-01-30" }];
+  const notes = [{ title: "Dizzy", entry_date: "2026-01-15" }, { title: "Cough", entry_date: "2026-01-01" }];
+  expect(happeningsNear(medicines, notes, Date.UTC(2026, 0, 15)).map((item) => item.text)).toEqual(["Cough", "Dizzy", "Started Zinc", "Last day of Zinc"]);
+});
+
+test("the widest spread is the one named, and the highest severity only when it is higher", () => {
+  const month = (start: string, minimum: number, maximum: number) => ({ start: Date.parse(start), minimum, maximum, average: minimum });
+  expect(spreadWords([month("2026-01-01", 100, 110), month("2026-02-01", 20, 60), month("2026-03-01", 90, 120)], "month")).toBe("The widest spread in one month was from 20 to 60, in Feb 2026.");
+  const note = (id: number, severity: number) => ({ id, title: "Cough", entry_date: `2026-01-0${id}`, severity });
+  const said = (...levels: number[]) => severityWords(severityPoints(levels.map((level, index) => note(index + 1, level))));
+  expect(said(4, 8, 5)).toContain("The highest was 8, on January 2, 2026.");
+  expect(said(3, 5, 5)).toContain("None was rated higher.");
+  expect(said(5)).toBe("Newest: Cough, 5 of 10, on January 1, 2026.");
 });

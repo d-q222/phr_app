@@ -76,3 +76,16 @@ test("equal results are drawn level and inside the picture", () => {
   expect(dots[0]![1]).toBeGreaterThan(0);
   expect(dots[0]![1]).toBeLessThan(72);
 });
+
+test("a range close to the results fits in the picture, and one far away does not flatten them", () => {
+  const near = draw(YEAR, 100, 300);
+  expect(near.range?.[0]).toBe(9);
+  expect(near.dots[1]![1]).toBeCloseTo(36);
+  const nearBelow = draw(YEAR, 0, 200);
+  expect(nearBelow.range?.[1]).toBe(63);
+  const far = draw(YEAR, 100, 900);
+  expect(far.dots.map(([, y]) => y)).toEqual([63, 9, 36]);
+  const level: [string, number][] = [["2025-01-01", 100], ["2025-03-02", 100]];
+  expect(draw(level, 0, 200).dots[0]![1]).toBeCloseTo(36);
+  expect(draw(level, 0, 2000).dots[0]![1]).toBeCloseTo(9);
+});
