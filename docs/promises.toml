@@ -600,7 +600,7 @@ says = "Files from real hospitals, real lab reports and a real iPhone. The reade
 says = "Medical wording. Facts were checked against official pages, but no doctor or nurse has reviewed the app."
 
 [[unproven]]
-says = "Every possible AI sentence. Known attacks are blocked, but free text can always be reworded."
+says = "Every possible AI sentence. On January 2, 2027, three searches found about 31 kinds of misleading sentence that the check let through. Each is now blocked, but every search found some, so more may be left."
 
 [[unproven]]
 says = "A deliberate attack on the server by a security expert."
@@ -609,7 +609,7 @@ says = "A deliberate attack on the server by a security expert."
 says = "Safari, Firefox, and how the app sounds in a real screen reader. The walkthrough uses Chrome and checks only that names are there."
 
 [[unproven]]
-says = "Older code is less closely watched than new code. On January 1, 2027, 50 of 143 random breaks across the whole app went unnoticed."
+says = "Older code is less closely watched than new code. On January 2, 2027, about 12 in 100 random breaks in the server and 18 in 100 in the web pages went unnoticed. No test notices a break in the 3D drawing of the body."
 
 [[unproven]]
 says = "A change to the checking steps on GitHub themselves. The separate guard that would catch one is written, but GitHub will not start it until the owner allows it."

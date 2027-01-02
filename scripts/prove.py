@@ -27,7 +27,7 @@ LEDGER = "docs/promises.toml"
 WALKTHROUGH = "web/walkthrough.mjs"
 SAMPLE = 48
 MAY_MISS = 20
-MAY_MISS_ANYWHERE = 35
+MAY_MISS_ANYWHERE = 25
 GIVES_NOTHING = re.compile(r"return(?: None(?:, None)*)?\s*")
 SETTING = re.compile(r"\b(?:strict|exist_ok|missing_ok|parents|check|frozen|capture_output|text|indent)=$")
 WORKERS = 4
