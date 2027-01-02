@@ -21,7 +21,7 @@ Checked against the last Streamlit version (tag `streamlit-final`) on 2027-01-01
 | API key form and key test | Gone on purpose. A local model needs no key |
 | CSV, FHIR and backup, samples, clear before restore | Import and export, plus hospital files and Apple Health |
 | Profiles, passwords, hints, lock | Manage profiles |
-| Demo mode switch | The public demo |
+| Demo mode switch | The public demo. Changes a visitor makes stay in their tab, as they stayed in the session before |
 
 ## Deferred decisions and their triggers
 

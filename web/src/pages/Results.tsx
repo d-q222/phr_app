@@ -47,14 +47,12 @@ export function Results({ person }: { person: Person }) {
               <header className="no-visit">
                 <h1>No results yet</h1>
                 <p>Lab results and home readings show here, one at a time, with how each has changed.</p>
-                {editor.open && (
-                  <div className="actions-row">
-                    <button className="primary" onClick={() => editor.open?.("lab_results")}>
-                      Add a lab result
-                    </button>
-                    <button onClick={() => editor.open?.("wearable_records")}>Add a reading</button>
-                  </div>
-                )}
+                <div className="actions-row">
+                  <button className="primary" onClick={() => editor.open("lab_results")}>
+                    Add a lab result
+                  </button>
+                  <button onClick={() => editor.open("wearable_records")}>Add a reading</button>
+                </div>
               </header>
             );
           return (
@@ -196,7 +194,7 @@ function TestDetail({ person, test, data, editor }: { person: Person; test: Test
         {others > 0 && readings.length > 0 && <p className="quiet">{countOf(others, "is", "are")} not on the chart, because the date, number or unit does not fit it.</p>}
         <Table columns={(COLUMNS[test.table]).filter(({ name }) => rows.some((row) => (row as HealthRecord)[name]))} rows={rows} />
         <div className="actions-row more">
-          {editor.open && <button onClick={() => editor.open?.(test.table)}>{test.table === "lab_results" ? "Add a lab result" : "Add a reading"}</button>}
+          <button onClick={() => editor.open(test.table)}>{test.table === "lab_results" ? "Add a lab result" : "Add a reading"}</button>
           <a href={hrefFor(person.id, test.table)}>{test.table === "lab_results" ? "Search and edit all lab results" : "Search and edit all readings"}</a>
         </div>
       </section>

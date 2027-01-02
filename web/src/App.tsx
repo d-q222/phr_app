@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { api, send, whenLocked, type Person } from "./api/client";
+import { keepChangesHere } from "./api/tryout";
 import { EmergencyCard } from "./EmergencyCard";
 import { Icon } from "./icons";
 import { MAIN_PAGES, PAGES } from "./pages";
@@ -87,7 +88,10 @@ export function App() {
 
   useEffect(() => {
     Promise.all([send(api.GET("/api/people")), send(api.GET("/api/record-types")), send(api.GET("/api/ai")), send(api.GET("/api/health"))]).then(
-      ([people, recordTypes, ai, health]) => setData({ people, recordTypes, ai, demo: Boolean(health.demo) }),
+      ([people, recordTypes, ai, health]) => {
+        keepChangesHere(Boolean(health.demo));
+        setData({ people, recordTypes, ai, demo: Boolean(health.demo) });
+      },
       (failure: unknown) => setError(messageOf(failure)),
     );
     whenLocked(reloadPeople);
@@ -184,7 +188,7 @@ function Shell({ announcement }: { announcement: Announcement | null }) {
       <header className="side">
         <div>
           <p className="app-name">Family Health Record</p>
-          {demo && <p className="demo">A demo with a fictional family. Nothing can be saved.</p>}
+          {demo && <p className="demo">A fictional family. Try changing a record. Only you see it, until you reload.</p>}
         </div>
         <nav className="people" aria-label="Family members">
           {people.map((item) => (

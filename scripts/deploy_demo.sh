@@ -18,8 +18,12 @@ VERCEL_ORG_ID="$(read_link orgId)" VERCEL_PROJECT_ID="$(read_link projectId)"
 export VERCEL_ORG_ID VERCEL_PROJECT_ID
 
 VERSION="$(git rev-parse origin/main)"
-RUN="$(gh run list --workflow verify.yml --event push --commit "$VERSION" --json databaseId --jq '.[0].databaseId // empty')"
-[[ -n "$RUN" ]] || stop 'GitHub has not started checking this version yet. Try again in a minute.'
+for _ in {1..12}; do
+  RUN="$(gh run list --workflow verify.yml --event push --commit "$VERSION" --json databaseId --jq '.[0].databaseId // empty')"
+  [[ -z "$RUN" ]] || break
+  sleep 10
+done
+[[ -n "$RUN" ]] || stop 'GitHub did not start checking this version within two minutes.'
 gh run watch "$RUN" --exit-status >/dev/null || stop 'GitHub did not pass this version, so it is not deployed.'
 rm -rf web/public/proof web/public/proof.html
 gh run download "$RUN" --name proof-page --dir web/public

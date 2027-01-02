@@ -13,6 +13,8 @@ HELD_UP = b"Every promise held up on this version"
 FAMILY = ["Alex Rivera", "Maya Rivera"]
 NEEDED_HEADERS = {"content-security-policy", "x-content-type-options", "referrer-policy", "strict-transport-security", "x-frame-options"}
 
+TRIED = "Checking the demo"
+
 
 def call(path: str, body: dict | None = None) -> tuple[int, bytes, set[str]]:
     data = json.dumps(body).encode() if body is not None else None
@@ -32,6 +34,18 @@ def is_streamlit_up() -> bool:
             return reply.read().strip() == b"ok"
     except urllib.error.URLError:
         return False
+
+
+def tried(person: int) -> list[str]:
+    found = []
+    allergies = f"/api/people/{person}/records/allergies"
+    step = {"method": "POST", "path": allergies, "body": {"allergen": TRIED}}
+    status, added, _ = call("/api/try", {"changes": [], "then": step})
+    if status != 201 or json.loads(added).get("allergen") != TRIED:
+        found.append(f"a visitor cannot try a change: {status}")
+    if TRIED.encode() in call(allergies)[1]:
+        found.append("a change one visitor tried is shown to everyone")
+    return found
 
 
 def problems(version: str) -> list[str]:
@@ -61,6 +75,7 @@ def problems(version: str) -> list[str]:
     if status < 400:
         found.append(f"it let a visitor add a person: {status}")
     person = json.loads(people)[0]["id"]
+    found += tried(person)
     status, answer, _ = call(f"/api/people/{person}/chat", {"question": "What medications am I currently taking?", "history": []})
     if status != 200 or "Lisinopril" not in json.loads(answer).get("text", ""):
         found.append(f"a question is not answered from the records: {status}")

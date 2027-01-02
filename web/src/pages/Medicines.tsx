@@ -33,12 +33,11 @@ export function Medicines({ person }: { person: Person }) {
   const loaded = useLoad(load);
   const editor = useEditor(person, loaded.reload);
   const { You, take } = voiceOf(person);
-  const edit = (table: string, row: HealthRecord, name: unknown) =>
-    editor.open && (
-      <button className="link quiet" aria-label={`Edit ${name}`} onClick={() => editor.open?.(table, row)}>
-        Edit
-      </button>
-    );
+  const edit = (table: string, row: HealthRecord, name: unknown) => (
+    <button className="link quiet" aria-label={`Edit ${name}`} onClick={() => editor.open(table, row)}>
+      Edit
+    </button>
+  );
   return (
     <>
       {editor.saved}
@@ -50,12 +49,10 @@ export function Medicines({ person }: { person: Person }) {
             <>
               <header className="title-row">
                 <h1>{now.length ? `${You} ${take} ${countOf(now.length, "medicine")}` : "No current medicines recorded"}</h1>
-                {editor.open && (
-                  <button className="primary" onClick={() => editor.open?.("medications")}>
-                    <Icon name="plus" />
-                    Add a medicine
-                  </button>
-                )}
+                <button className="primary" onClick={() => editor.open("medications")}>
+                  <Icon name="plus" />
+                  Add a medicine
+                </button>
               </header>
               <div className="medicines">
                 <div>
@@ -92,7 +89,7 @@ export function Medicines({ person }: { person: Person }) {
                       </li>
                     ))}
                   </ul>
-                  {editor.open && <button onClick={() => editor.open?.("allergies")}>Add an allergy</button>}
+                  <button onClick={() => editor.open("allergies")}>Add an allergy</button>
                 </section>
               </div>
             </>

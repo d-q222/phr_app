@@ -39,6 +39,7 @@ Keep responsibilities separated:
 - `backend/reports.py`, `backend/transfer.py`: reports and AI; files in and out.
 - `backend/models.py`, `backend/upgrade.py`, `backend/migrations/`: the schema and safe upgrades.
 - `backend/demo.py`: the public demo's data.
+- `backend/tryout.py`, `web/src/api/tryout.ts`: a visitor's own changes to the demo, kept only in their tab.
 - `db.py`: connections, allowlisted CRUD, transactions, and the storage-level profile lock.
 - `services.py`: profile-scoped business queries, summaries, filtering, and application services.
 - `validation.py`: input normalization and validation before persistence.
@@ -259,7 +260,8 @@ change touched; at most 20 in 100 may go unnoticed.
 - After merging, deploy: the daily check fails while the live demo is behind main.
 - New behavior a person relies on is a new promise, with a break its test notices. Something nobody has checked goes
   under `unproven`, and leaves only when it has been checked.
-- Before pushing: `.venv/bin/python scripts/prove.py`, then `.venv/bin/python scripts/guard.py origin/main HEAD`.
+- Before pushing: `.venv/bin/python scripts/prove.py`, then the guard as it is on main, which is the one
+  that judges a pull request: `git show origin/main:scripts/guard.py | .venv/bin/python - origin/main HEAD`.
 
 Requirements:
 

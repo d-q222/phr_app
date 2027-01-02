@@ -14,7 +14,7 @@ It runs three ways:
 |---|---|---|
 | On your computer | `start.command`: one local server, opened in the browser | A real file |
 | Development | `uvicorn backend.asgi:app` plus the Vite dev server | A real file |
-| Hosted demo (Vercel) | Static web client plus the API | Fictional records, read-only |
+| Hosted demo (Vercel) | Static web client plus the API | Fictional records. Changes stay in the visitor's tab |
 
 ## 2. Layers and owners
 
@@ -167,11 +167,15 @@ Every other program and browser gets 403.
 
 `PHR_DEMO=1`, or any Vercel host, turns it on (`backend/config.py`). The sample family from
 `sample_test_data.json` is written to a temporary file and opened read-only. No real database path is
-resolved. Every write answers 403 except insights and chat, which store nothing. Chat takes only the
+resolved. Every write answers 403 except insights, chat and `POST /api/try`, which store nothing. Chat takes only the
 example questions. Its answers are recorded in `demo_data/recorded_ai.json`, one set per person, and no
 provider is called. `backend/demo.py` moves every date in both files to today when the server starts,
 so the next appointment is always days away. The raw replies are
 stored, and the check runs again each time one is shown.
+
+A visitor can change records. Their tab keeps the changes (`web/src/api/tryout.ts`) and sends them with every request to
+`/api/try` (`backend/tryout.py`). That copies the demo into memory, repeats the changes there, answers, and drops the copy.
+Only records can be changed, at most 30 times. No storage is shared between visitors, so Vercel's separate servers do not matter.
 
 `vercel.json` defines the two services. `.vercelignore` is an allowlist of what may be uploaded. A
 test fails when the API imports a module that is not on it.

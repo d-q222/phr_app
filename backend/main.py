@@ -14,7 +14,7 @@ import db
 import security
 import services
 import validation
-from backend import records, reports, transfer, visits
+from backend import records, reports, transfer, tryout, visits
 from backend.access import (
     COOKIE,
     DbPath,
@@ -130,6 +130,12 @@ async def _refuse_malformed(_request: Request, error: RequestValidationError) ->
     return JSONResponse({"detail": problems}, status_code=422)
 
 
+def _may_send_to_demo(path: str, settings: Settings) -> bool:
+    if path.endswith(DEMO_REPORTS):
+        return True
+    return bool(tryout.A_RECORD.fullmatch(path)) if settings.is_own_copy else path == tryout.PATH
+
+
 def _is_from_another_site(request: Request) -> bool:
     origin = request.headers.get("origin")
     return origin is not None and urlsplit(origin).netloc != request.headers.get("host")
@@ -173,7 +179,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         refusal = None
         if settings.launch_token and request.url.path != OPEN_PATH and not opened.holds(request):
             refusal = "Open this from the Family Health Record app"
-        elif is_write and settings.demo and not request.url.path.endswith(DEMO_REPORTS):
+        elif is_write and settings.demo and not _may_send_to_demo(request.url.path, settings):
             refusal = DEMO_READ_ONLY
         elif is_write and _is_from_another_site(request):
             refusal = "Requests from other sites are refused"
@@ -192,6 +198,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.add_exception_handler(error, _answer(422, "This text or number cannot be stored. Nothing was changed."))
     for part in (router, records.router, reports.router, transfer.router, visits.router):
         app.include_router(part)
+    if settings.demo and not settings.is_own_copy:
+        app.include_router(tryout.router)
     if settings.web_dir:
         app.mount("/", StaticFiles(directory=settings.web_dir, html=True))
     return app
