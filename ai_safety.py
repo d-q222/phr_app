@@ -80,7 +80,7 @@ LINKS = {
     "E": "",
     "X": "reaction causes caused causing recorded listed",
     "Y": "severity rated",
-    "P": "with by provider",
+    "P": "with provider",
     "L": "at in location",
     "T": "type",
     "O": "source by from recorded reported listed",
@@ -443,6 +443,8 @@ class _Sentence:
         clauses = [self._clause()]
         while joined := self._take(self.grammar.join):
             lead, letter = self.last
+            if letter == "D" and "and" not in joined[0][0] and re.match(r"(?:,| and\b).* on \(?D", lead):
+                raise _Refused("does not say which record the date belongs to")
             clauses.append(self._clause())
             if "and" not in joined[0][0] and re.match(r" and\b|,.*\b(?:for|with|by|at)\b", lead) and not clauses[-1].has(letter):
                 raise _Refused("could be read as giving one record's fact to another")
@@ -450,9 +452,11 @@ class _Sentence:
             self._take(self.grammar.ask_ending)
         if self.shape[self.at :] not in {".", "?"} or (self.shape[self.at :] == "?") != (form == "ask" and shown.endswith("?")):
             raise _Refused(f"has a shape that cannot be checked, from: {self.shape[self.at :][:40]}")
+        is_led = [any(mark == "latest" and at == 0 for mark, _, at in clause.marks) for clause in clauses]
         _spread(clauses)
         groups = [self._settle(clause, form) for clause in clauses]
         self._share(clauses, groups)
+        self._refuse_led_by_latest(is_led, groups)
         if opening and form != "ask" and any(NOTHING.search(clause.name_in(self.text)) for clause in clauses):
             raise _Refused("lists a record that says there is nothing")
         if form == "counted":
@@ -509,6 +513,10 @@ class _Sentence:
     def _add_detail(self, clause: _Clause) -> bool:
         if found := next((taken for detail in self.grammar.details if (taken := self._take(detail))), None):
             slot, lead, after_mark = found[1][-1], found[0][0], self.last[1] == "M"
+            if slot.letter == "V" and self.last[1] == "D" and clause.has("V") and "V" not in clause.seen[-1] and re.match(r",? and\b", lead):
+                raise _Refused("gives one value two dates")
+            if slot.letter == "W" and self.last[1] in {"S", "E"}:
+                raise _Refused("sounds like the reason a medicine was stopped")
             self.last = (lead, slot.letter)
             if slot.mark:
                 clause.marks.append((slot.mark, clause.seen == [{}] and bool(VERB.search(lead)), len(clause.seen) - 1))
@@ -534,6 +542,10 @@ class _Sentence:
             self.kind not in SERIES or any("V" not in seen or ("D" not in seen and not way) for seen, way in zip(clause.seen[1:], clause.ways[1:], strict=True))
         ):
             raise _Refused("gives one record two different facts")
+        if len(clause.seen) > 1 and "D" in clause.seen[0] and "V" not in clause.seen[0]:
+            raise _Refused("gives one value two dates")
+        if any(next(iter(seen), "") == "F" for seen in clause.seen[1:]):
+            raise _Refused("does not say which result a flag belongs to")
         if any(clause.ways) and "" in clause.ways[1:]:
             raise _Refused("leaves one value out of the comparison")
         if clause.is_plural and self.kind in SERIES and named > 1 and not clause.has("D"):
@@ -570,15 +582,14 @@ class _Sentence:
         found = []
         if self.kind == "medication" and not any("active" in record.marks for group in groups for record in group):
             found += [f"{record.name}: another record of it is active" for record in others if "active" in record.marks]
-        if self.kind == "medication" and clause.has("A"):
-            found += [
-                f"{record.name}: another active record of it says {dose}" for record in others if "active" in record.marks and (dose := record.value_of("dose"))
-            ]
+        if self.kind == "medication" and clause.has("A", "R"):
+            doses = [(record.name, " ".join(filter(None, map(record.value_of, ("dose", "frequency"))))) for record in others if "active" in record.marks]
+            found += [f"{name}: another active record of it says {dose}" for name, dose in doses if dose]
         if self.kind == "allergy" and clause.has("X", "Y"):
             told = [(record.name, ", ".join(value.lower() for kind, value in record.facts if kind in {"reaction", "severity"})) for record in others]
             found += [f"{name}: another record of it says {how}" for name, how in told if how]
-        if self.kind == "entry" and others and not clause.has("D") and not clause.marks:
-            raise _Refused("does not say which of two entries is meant")
+        if self.kind in HAPPENED and others and not clause.has("D") and not clause.marks:
+            raise _Refused("does not say which of two records is meant")
         if self.kind in SERIES:
             days = sorted(record.day for group in groups for record in group if record.day)
             for record in others:
@@ -595,11 +606,17 @@ class _Sentence:
             raise _Refused("dates a status from the day the medicine was started")
         if {"S", "E"} <= set(seen) and self.text[seen["E"].start :].startswith("until"):
             raise _Refused("sounds as if a medicine was started again")
-        if self.kind == "medication" and "active" in record.marks and clause.is_past and not clause.is_over and not (clause.has("B") or clause.is_done):
+        if (
+            self.kind == "medication"
+            and "active" in record.marks
+            and clause.is_past
+            and not clause.is_over
+            and not (clause.has("B") or (clause.is_done and not re.search(r"\btaken\b", self.shape)))
+        ):
             raise _Refused("tells of an active medicine as if it were over")
         if self.kind in {"appointment", "reminder"}:
             self._refuse_wrong_past(clause, record, seen)
-        if self.kind == "medication" and clause.is_over and "active" in record.marks:
+        if self.kind == "medication" and clause.is_over and ("active" in record.marks or record.warning.startswith("its start date")):
             raise _Refused("tells of an active medicine as if it were over")
         if self.kind in HAPPENED and clause.is_past and record.marks & {"upcoming", "undated"}:
             raise _Refused("tells of something to come as if it had happened")
@@ -653,6 +670,11 @@ class _Sentence:
         if not all(record.day for record in dated):
             raise _Refused("says which record is newest when a date cannot be read")
         return max((record.day for record in dated), default="")
+
+    def _refuse_led_by_latest(self, is_led: Sequence[bool], groups: Sequence[tuple[frozenset[str], list[str]]]) -> None:
+        for index, (ids, _) in enumerate(groups):
+            if self.kind in SERIES and any(is_led[:index]) and not any("latest" in self.gate.by_id[i].marks for i in ids):
+                raise _Refused("sounds as if an older result were the latest")
 
     def _share(self, clauses: Sequence[_Clause], groups: Sequence[tuple[frozenset[str], list[str]]]) -> None:
         for index, (clause, (ids, _)) in enumerate(zip(clauses, groups, strict=True)):

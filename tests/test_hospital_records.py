@@ -1242,3 +1242,17 @@ def test_a_measurement_on_a_day_that_does_not_exist_is_refused(take):
     answer, kept = take(bundle(_vital("8867-4", effectiveDateTime="2026-02-30", valueQuantity={"value": 70, "unit": "bpm"})))
     assert kept("wearable_records") == []
     assert "Timestamp must be a valid YYYY-MM-DD date." in answer["skipped"][0]
+
+
+@pytest.mark.parametrize("side", ["low", "high"])
+def test_a_range_with_one_end_keeps_that_end(take, side):
+    _, kept = take(bundle(fhir_lab(referenceRange=[{side: {"value": 7}}])))
+    [row] = kept("lab_results")
+    assert (row["reference_low"], row["reference_high"]) == ((7, None) if side == "low" else (None, 7))
+    assert "range" not in (row["notes"] or "")
+
+
+def test_a_measurement_the_source_says_was_not_taken_is_not_a_reading(take):
+    pulse = observation(loinc("8867-4", "Heart rate"), number("70", "/min")).replace("<observation ", '<observation negationInd="true" ')
+    answer, kept = take(summary(section("8716-3", "Vital signs", f"<organizer>{pulse}</organizer>")))
+    assert (kept("wearable_records"), answer["skipped"]) == ([], ["1 measurement(s) the source did not finish."])

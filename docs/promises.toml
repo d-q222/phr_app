@@ -221,6 +221,7 @@ tests = [
   "tests/test_lab_report.py::test_reading_saves_nothing_and_names_what_it_could_not_read",
   "tests/test_lab_report.py::test_only_the_chosen_lines_are_saved_and_never_twice",
   "tests/test_lab_report.py::test_a_limit_keeps_its_sign_and_is_never_an_exact_number",
+  "tests/test_lab_report.py::test_a_line_that_can_be_read_two_ways_is_listed_and_not_saved",
 ]
 steps = ["a pasted lab report saves only what stays ticked"]
 [[promise.sabotage]]
@@ -229,7 +230,12 @@ file = "lab_report.py"
 find = 'LOOSE_NUMBER.search(found["test_name"]) or '
 replace = ""
 [[promise.sabotage]]
-what = "a result of under 0.01 is saved as exactly 0.01"
+what = "a result of more than 60 is saved as exactly 60"
+file = "lab_report.py"
+find = "(?P<result_value>(?:(?:{SAID_LIMIT}) ?)?"
+replace = "(?P<result_value>(?:(?:[<>]=?) ?)?"
+[[promise.sabotage]]
+what = "a result of about 0.01 is saved as exactly 0.01"
 file = "lab_report.py"
 find = 'UNSURE_NAME.search(found["test_name"]) or '
 replace = ""

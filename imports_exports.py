@@ -126,12 +126,12 @@ def import_wearables_csv(file_obj, person_id: int, db_path: Path | str | None = 
     skipped = []
     with db.write_transaction(db_path) as connection:
         for line, row in rows:
-            data = {column: _csv_cell(row, column) for column in ("metric_type", "value", "unit", "timestamp", "source")}
+            data: dict[str, object] = {column: _csv_cell(row, column) for column in ("metric_type", "value", "unit", "timestamp", "source")}
             errors = validate_wearable(data)
             if errors:
                 skipped.append({"row": line, "errors": errors})
                 continue
-            data["value"] = float(data["value"])
+            data["value"] = float(str(data["value"]))
             services.create_item("wearable_records", person_id, data, db_path=db_path, connection=connection)
             imported += 1
     return {"imported": imported, "skipped": skipped}

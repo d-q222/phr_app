@@ -1227,3 +1227,65 @@ def test_no_order_of_three_results_gets_a_false_change_past_the_check():
                 assert bool(_texts(records, told)[0]) == is_right, told
             [loose] = _texts(records, f"Potassium was {first[1]}, rose to {second[1]} and {third[1]}.")
             assert loose == []
+
+
+def test_a_closed_visit_or_reminder_does_not_stand_for_an_open_one_of_the_same_name():
+    visits = [
+        {"id": i, "title": "Physical therapy", "appointment_date": day, "status": how}
+        for i, (day, how) in enumerate(((_day(-90), "Canceled"), (_day(6), "Scheduled")))
+    ]
+    records = list(ai_chat._dated_records("appointment", visits, "appointment_date"))
+    assert _texts(records, "Physical therapy is canceled.", "Physical therapy is scheduled.", "You have Physical therapy.") == [[]] * 3
+    assert _texts(records, f"Physical therapy is on {_day(6)}.") == [[f'"Physical therapy" is on {_day(6)}.']]
+    again = _reminders(("Refill warfarin", _day(-40), "Completed"), ("Refill warfarin", _day(-2), "Upcoming"))
+    assert _texts(again, "The reminder Refill warfarin is completed.") == [[]]
+    assert len(_texts(again[:1], "The reminder Refill warfarin is completed.")[0]) == 1
+
+
+def test_a_date_between_two_results_belongs_to_neither():
+    records = _labs(
+        ("Ferritin", "9", "ng/mL", "Low", "2026-09-01"),
+        ("Ferritin", "30", "ng/mL", "Normal", "2026-06-01"),
+        ("LDL", "162", "mg/dL", "High", "2026-06-01"),
+    )
+    wrong = [
+        "Ferritin was 30 ng/mL, and on 2026-06-01, LDL was 162 mg/dL.",
+        "Ferritin, measured on 2026-09-01 and reported on 2026-06-01, was 30 ng/mL.",
+        "Ferritin was 9 ng/mL on 2026-09-01 and on 2026-06-01, and 30 ng/mL.",
+        "Your latest results for LDL were 162 mg/dL and Ferritin was 30 ng/mL on 2026-06-01.",
+    ]
+    assert _texts(records, *wrong) == [[]] * 4
+    right = ["Ferritin was 9 ng/mL on 2026-09-01 and 30 ng/mL on 2026-06-01.", "Your latest results for LDL were 162 mg/dL and Ferritin was 9 ng/mL."]
+    assert [len(kept) for kept in _texts(records, *right)] == [1, 1]
+
+
+def test_another_active_record_is_told_with_how_often_it_is_taken():
+    records = _medicines({"name": "Warfarin", "dose": "5 mg", "frequency": "once daily"}, {"name": "Warfarin", "dose": "5 mg", "frequency": "twice daily"})
+    assert _texts(records, "You are taking Warfarin once daily.") == [
+        ["You are taking Warfarin once daily. (Warfarin: another active record of it says 5 mg twice daily)"]
+    ]
+
+
+def test_a_reason_a_provider_or_a_past_word_never_changes_what_happened():
+    records = _medicines(
+        {"name": "Lisinopril", "status": "Stopped", "reason": "cough"},
+        {"name": "Sertraline", "status": "Paused", "reason": "anxiety"},
+        {"name": "Metformin", "dose": "500 mg", "frequency": "twice daily"},
+    )
+    assert _texts(records, "Lisinopril was stopped for cough.", "Sertraline is paused for anxiety.", "Metformin was taken twice daily.") == [[]] * 3
+    assert [len(kept) for kept in _texts(records, "Lisinopril for cough was stopped.", "Metformin is taken twice daily.")] == [1, 1]
+    canceled = [{"id": 1, "title": "MRI", "appointment_date": _day(4), "status": "Canceled", "provider": "Dr. Lee"}]
+    assert _texts(list(ai_chat._dated_records("appointment", canceled, "appointment_date")), "MRI was canceled by Dr. Lee.") == [[]]
+    begins = [{"id": 1, "name": "Prednisone", "dose": "10 mg", "status": "Active", "start_date": _day(20)}]
+    assert _texts(list(ai_chat._medication_records(begins)), "You had Prednisone 10 mg.") == [[]]
+
+
+def test_a_second_flag_before_its_value_is_not_read_as_the_first_values():
+    records = _labs(("Ferritin", "9", "ng/mL", "Low", "2026-09-01"), ("Ferritin", "30", "ng/mL", "Normal", "2026-06-01"))
+    wrong = [
+        "Ferritin (Low) was 9 ng/mL, flagged Normal and 30 ng/mL on 2026-06-01.",
+        "Ferritin was 9 ng/mL (Low), and flagged Normal, 30 ng/mL on 2026-06-01.",
+        "Ferritin was flagged Low, 9 ng/mL on 2026-09-01, flagged Normal, 30 ng/mL on 2026-06-01.",
+    ]
+    assert _texts(records, *wrong) == [[]] * 3
+    assert len(_texts(records, "Ferritin was 9 ng/mL (Low) on 2026-09-01 and 30 ng/mL (Normal) on 2026-06-01.")[0]) == 1
