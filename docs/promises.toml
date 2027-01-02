@@ -448,6 +448,18 @@ find = "setNear(nearestMark(event.currentTarget, event, width));"
 replace = "setNear(event ? null : nearestMark(event.currentTarget, event, width));"
 
 [[promise]]
+id = "controls-have-names"
+area = "Using it"
+says = "Every button, link and box has a name that a screen reader can say, and headings come in order."
+tests = ["web/src/pages/body-and-conditions.test.tsx::everything that can be pressed or filled in has a name a screen reader can say"]
+steps = ["a screen reader finds a name for every control and headings in order"]
+[[promise.sabotage]]
+what = "the date slider has no name"
+file = "web/src/charts/ResultChart.tsx"
+find = "          aria-label=\"Date\"\n"
+replace = ""
+
+[[promise]]
 id = "readings-in-words"
 area = "Using it"
 says = "Every kind of reading from a device or at home shows its newest value and says how it changed."
@@ -594,7 +606,7 @@ says = "Every possible AI sentence. Known attacks are blocked, but free text can
 says = "A deliberate attack on the server by a security expert."
 
 [[unproven]]
-says = "Safari, Firefox and screen readers. The walkthrough uses Chrome."
+says = "Safari, Firefox, and how the app sounds in a real screen reader. The walkthrough uses Chrome and checks only that names are there."
 
 [[unproven]]
 says = "Older code is less closely watched than new code. On January 1, 2027, 50 of 143 random breaks across the whole app went unnoticed."

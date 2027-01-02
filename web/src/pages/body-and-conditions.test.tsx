@@ -339,3 +339,16 @@ test("one test written two ways is one line of change, and opens first when it i
   await screen.findByRole("heading", { name: "First and latest" });
   expect(charted()).toEqual(["ldl"]);
 });
+
+test("everything that can be pressed or filled in has a name a screen reader can say", async () => {
+  const labs = [1, 2, 3, 4].map((day) => lab(day, "LDL", `2026-01-0${day}`, 100 + day, "mg/dL", { flag: "High" }));
+  fakeApi({ [HOME]: EMPTY, ...tables({ lab_results: labs }) });
+  const controls = ["button", "link", "textbox", "searchbox", "combobox", "checkbox", "slider", "img", "dialog"] as const;
+  const page = openApp("#/1/results/LDL");
+  await screen.findByRole("slider");
+  for (const control of controls) for (const element of screen.queryAllByRole(control)) expect(element).toHaveAccessibleName();
+  page.unmount();
+  openApp("#/family");
+  await userEvent.click(await screen.findByRole("button", { name: "Add a profile" }));
+  for (const control of controls) for (const element of screen.queryAllByRole(control)) expect(element).toHaveAccessibleName();
+});
