@@ -33,6 +33,7 @@ export function useBody(person: Person) {
 
 const LAYERS: Partial<Record<System["id"], Layer[]>> = { cardiovascular: ["vessels"], hematologic: ["vessels"], musculoskeletal: ["bones", "muscles"] };
 const OWN_LAYER: Partial<Record<PartId, Layer>> = { bones: "bones", muscles: "muscles" };
+const ORGANS: Record<string, View["reproductive"]> = { f: "reproductive_female", female: "reproductive_female", m: "reproductive_male", male: "reproductive_male" };
 const WHOLE = "general_preventive";
 
 function partsOf(system: System["id"], parts: Part[]): { own: Part[]; linked: Part[] } {
@@ -58,7 +59,7 @@ export function Explorer({ person, data, folder, selected, onSelect, children }:
       recorded: new Set(parts.filter((item) => item.records).map((item) => item.id)),
       raised: new Set(data.concerns.flatMap((concern) => concern.parts.slice(0, 1))),
       layers: new Set([...((system && LAYERS[system]) ?? []), ...(own ? [own] : [])]),
-      reproductive: person.sex === "Female" ? "reproductive_female" : person.sex === "Male" ? "reproductive_male" : "reproductive_organs",
+      reproductive: ORGANS[(person.sex ?? "").trim().toLowerCase()] ?? "reproductive_organs",
     };
   }, [selected, lit, parts, data.concerns, system, person.sex]);
   const pickSystem = (id: System["id"] | null) => (setSystem(id), onSelect(null));

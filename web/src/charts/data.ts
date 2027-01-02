@@ -48,6 +48,11 @@ const text = (value: Value | undefined) => String(value ?? "").trim();
 
 const inOrder = (a: Point, b: Point) => a.time - b.time || a.table.localeCompare(b.table) || a.id - b.id;
 
+function underOneName<T extends { record: string }>(oldestFirst: T[]): T[] {
+  const newest = new Map(oldestFirst.map((item) => [item.record.toLowerCase(), item.record]));
+  return oldestFirst.map((item) => ({ ...item, record: newest.get(item.record.toLowerCase()) ?? item.record }));
+}
+
 export function trendPoints(records: Records): Point[] {
   const points: Point[] = [];
   for (const [table, rows] of Object.entries(records)) {
@@ -74,7 +79,7 @@ export function trendPoints(records: Records): Point[] {
       });
     }
   }
-  return points.toSorted(inOrder);
+  return underOneName(points.toSorted(inOrder));
 }
 
 export function missingNumbers(table: string, rows: HealthRecord[]): number {
@@ -122,7 +127,7 @@ export function flagHistory(records: Records): Mark[] {
       marks.push({ record: text(row[nameField]), date: String(date), time, flag: table === "lab_results" ? text(row.flag) : "" });
     }
   }
-  return marks.toSorted((a, b) => a.time - b.time || a.record.localeCompare(b.record));
+  return underOneName(marks.toSorted((a, b) => a.time - b.time || a.record.localeCompare(b.record)));
 }
 
 export type MonthCount = { month: string; type: string; count: number };
@@ -257,7 +262,7 @@ export function uncharted(rows: HealthRecord[]): number {
   return rows.filter((row) => text(row.severity)).length - severityPoints(rows).length;
 }
 
-const normalName = (value: Value | undefined) =>
+export const normalName = (value: Value | undefined) =>
   text(value)
     .toLowerCase()
     .replace(/[^\p{L}\p{N}]+/gu, " ")

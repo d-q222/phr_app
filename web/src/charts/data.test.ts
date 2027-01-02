@@ -152,3 +152,10 @@ test("each chart says in words what it shows, and never that a result is fine", 
   expect(severityWords(severityPoints([note("2020-01-01", 3), note("2020-02-01", 3)]))).toContain("None was rated higher.");
   expect(spanWords(medicationSpans([{ name: "A", start_date: "2020-01-01" }, { name: "B", start_date: "2020-01-01", end_date: "2020-02-01" }], "2020-03-01"))).toBe("2 medicines recorded. 1 has no end date.");
 });
+
+test("one test written in two ways keeps one name, the newest, in every chart", () => {
+  const rows = [lab(1, "2026-01-01", 120, { test_name: "ldl", flag: "High" }), lab(2, "2026-02-01", 110), lab(3, "2026-01-15", 115, { test_name: "Ldl" })];
+  expect(new Set(trendPoints({ lab_results: rows }).map((point) => point.record))).toEqual(new Set(["LDL"]));
+  expect(new Set(flagHistory({ lab_results: rows }).map((mark) => mark.record))).toEqual(new Set(["LDL"]));
+  expect(firstLatest(trendPoints({ lab_results: rows }))).toMatchObject([{ change: -10, results: 3 }]);
+});
