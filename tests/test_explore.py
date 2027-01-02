@@ -3,7 +3,10 @@ from __future__ import annotations
 import json
 import subprocess
 import sys
+import threading
 import time
+import warnings
+from contextlib import closing, nullcontext
 from http.client import HTTPConnection
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -62,6 +65,7 @@ def test_a_run_that_reaches_too_few_pages_fails():
     assert "proves too little" in problem
 
 
+two_copies_share_their_warning_settings = pytest.mark.filterwarnings("ignore::pydantic.warnings.UnsupportedFieldAttributeWarning")
 PLACES = [f"/1/page{number}" for number in range(explore.FEWEST_PLACES)]
 
 
@@ -99,6 +103,7 @@ def _clicker(monkeypatch, tmp_path, *, notices: bool = True, breaks: bool = Fals
 
 
 @pytest.mark.sqlite_only
+@two_copies_share_their_warning_settings
 def test_a_clean_run_passes_only_beside_a_copy_with_planted_faults(monkeypatch, tmp_path, capsys):
     seen = _clicker(monkeypatch, tmp_path)
     assert explore.main() == 0
@@ -109,6 +114,7 @@ def test_a_clean_run_passes_only_beside_a_copy_with_planted_faults(monkeypatch, 
 
 
 @pytest.mark.sqlite_only
+@two_copies_share_their_warning_settings
 @pytest.mark.parametrize(
     ("how", "says"),
     [
@@ -121,6 +127,40 @@ def test_a_blind_clicker_a_broken_rule_or_a_crash_fails_the_run(monkeypatch, tmp
     _clicker(monkeypatch, tmp_path, **how)
     assert explore.main() == 1
     assert says in capsys.readouterr().out
+
+
+@pytest.mark.sqlite_only
+@two_copies_share_their_warning_settings
+def test_a_copy_still_answers_when_the_other_one_turns_its_warnings_back_on(monkeypatch, tmp_path):
+    _clicker(monkeypatch, tmp_path)
+    monkeypatch.setattr(warnings, "catch_warnings", nullcontext)
+    monkeypatch.setattr(warnings, "simplefilter", lambda *_, **__: None)
+    assert explore.main() == 0
+
+
+@pytest.mark.sqlite_only
+def test_a_run_that_stops_shows_what_the_server_said(monkeypatch, tmp_path):
+    _clicker(monkeypatch, tmp_path)
+    path = explore.create_demo_database(tmp_path)
+    with (
+        pytest.raises(json.JSONDecodeError) as stopped,
+        explore.running_app(path, explore.PAGES, has_faults=True) as (address, _),
+        closing(HTTPConnection(urlsplit(address).netloc)) as served,
+    ):
+        served.request("GET", "/api/planted")
+        json.loads(served.getresponse().read())
+    assert explore.PLANTED in "".join(stopped.value.__notes__)
+
+
+@pytest.mark.sqlite_only
+def test_the_copy_being_clicked_saves_changes_like_the_real_app(monkeypatch, tmp_path):
+    _clicker(monkeypatch, tmp_path)
+    path = explore.create_demo_database(tmp_path)
+    with explore.running_app(path, explore.PAGES, has_faults=False) as (address, _), closing(HTTPConnection(urlsplit(address).netloc)) as served:
+        served.request("POST", "/api/people/1/records/medications", json.dumps({"name": "Saved here"}), {"Content-Type": "application/json"})
+        answer = served.getresponse()
+        assert (answer.status, answer.read() != b"") == (201, True)
+    assert "Saved here" in {row["name"] for row in explore.services.list_items("medications", 1, db_path=path)}
 
 
 def test_nothing_runs_before_the_pages_are_built(monkeypatch, tmp_path):
@@ -156,3 +196,21 @@ def test_the_clicker_is_called_in_the_web_folder_and_heard(monkeypatch, tmp_path
     ran = explore._bombadil("trace", "here")
     assert ran.stdout.splitlines() == [f"{explore.ROOT / 'web'} --no-install bombadil trace here", "trouble"]
     assert ran.returncode == 3
+
+
+def test_an_app_that_hangs_does_not_keep_the_run_open(monkeypatch, tmp_path):
+    monkeypatch.setattr(explore, "START_SECONDS", 0)
+    monkeypatch.setattr(explore.uvicorn.Server, "run", lambda _: time.sleep(0.5))
+    before = set(threading.enumerate())
+    with pytest.raises(SystemExit, match="did not start"), explore.running_app(tmp_path / "phr.db", tmp_path, has_faults=False):
+        pass
+    assert [thread.daemon for thread in set(threading.enumerate()) - before] == [True]
+
+
+def test_every_copy_gets_an_address_of_its_own(monkeypatch, tmp_path):
+    _clicker(monkeypatch, tmp_path)
+    with (
+        explore.running_app(tmp_path / "one.db", explore.PAGES, has_faults=False) as (one, _),
+        explore.running_app(tmp_path / "two.db", explore.PAGES, has_faults=False) as (two, _),
+    ):
+        assert one != two
