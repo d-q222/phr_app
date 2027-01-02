@@ -232,6 +232,8 @@ def test_a_locked_profile_opens_no_pdf(home):
 
 def test_a_pdf_with_more_text_than_a_report_holds_is_refused(home):
     client, alice, _ = home
-    page = "".join(_at(50, 700 - number, "Sodium " * 60) for number in range(0, 600, 12))
-    answer = client.post(f"/api/people/{alice}/read/pdf", content=_pdf(*[page] * 12, packed=True))
-    assert (answer.status_code, answer.json()["detail"]) == (422, pdf_text.TOO_LONG)
+    longest = "n" * 200_000
+    answer = client.post(f"/api/people/{alice}/read/pdf", content=_pdf(_at(50, 700, longest)))
+    assert (answer.status_code, answer.json()["text"]) == (200, longest)
+    refused = client.post(f"/api/people/{alice}/read/pdf", content=_pdf(_at(50, 700, longest + "n")))
+    assert (refused.status_code, refused.json()["detail"]) == (422, pdf_text.TOO_LONG)

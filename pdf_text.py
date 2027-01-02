@@ -41,13 +41,13 @@ class Pen:
     line: Matrix = START
     at: Matrix = START
     font: Any = None
-    size: float = 0
+    size: float = math.nan
     between: float = 0
     word: float = 0
     stretch: float = 100
     leading: float = 0
     rise: float = 0
-    mode: float = 0
+    mode: float | None = None
 
 
 @dataclass(frozen=True)

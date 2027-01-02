@@ -123,6 +123,12 @@ def test_a_page_turned_on_its_side_is_read_the_way_it_is_shown(turn):
     assert pdf_text.read(_pdf(drawn, page_entries=turn)) == {"text": "Sodium 140 mmol/L", "pages_not_read": []}
 
 
+@pytest.mark.parametrize(("stretch", "width"), [("", 333.6), ("50 Tz", 166.8)])
+def test_a_long_line_ends_where_the_next_piece_begins(stretch, width):
+    drawn = f"BT /F 1 Tf {stretch} 1 0 0 1 50 700 Tm ({'1' * 600}) Tj 1 0 0 1 {50 + width} 700 Tm (2) Tj ET"
+    assert pdf_text.read(_pdf(drawn)) == {"text": "1" * 600 + "2", "pages_not_read": []}
+
+
 def test_raised_and_lowered_marks_are_told_apart_on_a_turned_page():
     drawn = "BT /F 10 Tf 0 1 -1 0 300 50 Tm (Vitamin B) Tj -3 Ts (12) Tj 0 Ts ( 450 pg/mL) Tj 3 Ts (1) Tj ET"
     assert pdf_text.read(_pdf(drawn, page_entries="/Rotate 90"))["text"] == "Vitamin B12 450 pg/mL^1"
