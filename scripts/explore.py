@@ -178,9 +178,9 @@ def explore(out: Path, limit: str, *, has_faults: bool) -> tuple[dict[str, str],
     told = _bombadil("trace", str(trace), "--json").stdout
     found, steps, places = read_trace(told.splitlines())
     if failures:
-        found[SERVER_RULE] = failures[0][-600:]
+        found[SERVER_RULE] = failures[0]
     if ran.returncode and not found:
-        found[FINISHES] = ran.stdout[-600:]
+        found[FINISHES] = ran.stdout
     return found, steps, places
 
 

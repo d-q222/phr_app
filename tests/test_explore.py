@@ -36,6 +36,12 @@ def test_a_broken_rule_is_told_once_with_the_page_and_what_led_there():
     assert (steps, places) == (3, {"/1/visits", "/2/visits"})
 
 
+def test_a_broken_rule_shows_the_last_five_actions():
+    clicks = [_state(number, "/1/visits", _clicked(f"button {number}")) for number in range(6)]
+    found, *_ = explore.read_trace([*clicks, _state(6, "/1/visits", _clicked("button 6"), "noBrokenWords")])
+    assert found["noBrokenWords"].endswith("did  " + " > ".join(f"Click button {number}" for number in range(2, 7)))
+
+
 def test_a_run_that_dies_is_not_a_clean_run():
     found, steps, _ = explore.read_trace([_state(0, "/1/visits", None), json.dumps({"action": None, "error": {"kind": "browser_crashed"}})])
     assert "browser_crashed" in found[explore.FINISHES]
@@ -136,8 +142,10 @@ def test_what_was_clicked_is_named_by_its_words_then_its_tag():
 def test_an_app_that_hangs_or_dies_while_starting_stops_the_run(monkeypatch, tmp_path, seconds, stuck_for):
     monkeypatch.setattr(explore, "START_SECONDS", seconds)
     monkeypatch.setattr(explore.uvicorn.Server, "run", lambda _: time.sleep(stuck_for))
+    began = time.monotonic()
     with pytest.raises(SystemExit, match="did not start"), explore.running_app(tmp_path / "phr.db", tmp_path, has_faults=False):
         pass
+    assert time.monotonic() - began < 15
 
 
 def test_the_clicker_is_called_in_the_web_folder_and_heard(monkeypatch, tmp_path):
