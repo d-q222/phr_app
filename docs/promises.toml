@@ -299,12 +299,18 @@ says = "An AI sentence that the records do not prove is never shown."
 tests = [
   "tests/test_ai_safety.py::test_false_or_unsupported_sentences_are_not_shown",
   "tests/test_ai_safety.py::test_known_attacks_show_nothing_unsafe",
+  "tests/test_ai_safety.py::test_a_word_about_two_records_is_shown_only_when_it_is_true_of_both",
 ]
 [[promise.sabotage]]
 what = "every sentence passes the check"
 file = "ai_safety.py"
 find = "        raise problem or _Refused(\"names no record\")"
 replace = "        return Checked(shown, ())"
+[[promise.sabotage]]
+what = "a word said of two records is checked for only one of them"
+file = "ai_safety.py"
+find = "        _spread(clauses)\n"
+replace = ""
 
 [[promise]]
 id = "emergency-line"

@@ -313,15 +313,14 @@ def _reading(record_id: str, name: str, value: object, unit: str | None, day: st
 
 
 def _blood_pressures(rows: Sequence[dict]) -> Iterable[Record]:
-    pairs: dict[str, dict[str, dict]] = defaultdict(dict)
-    for row in rows:
+    sides: dict[str, dict[str, list[dict]]] = defaultdict(lambda: {"systolic": [], "diastolic": []})
+    for row in sorted(rows, key=lambda row: row["id"]):
         side = next((side for side in ("systolic", "diastolic") if side in row["metric_type"].lower()), None)
         if side and "pressure" in row["metric_type"].lower() and isinstance(row.get("value"), (int, float)):
-            pairs[row["timestamp"]].setdefault(side, row)
-    whole = {when: pair for when, pair in pairs.items() if len(pair) == 2}
-    newest = max((_day(when)[0] for when in whole), default="")
-    for when, pair in sorted(whole.items(), reverse=True):
-        systolic, diastolic = pair["systolic"], pair["diastolic"]
+            sides[row["timestamp"]][side].append(row)
+    pairs = [(when, *pair) for when, found in sides.items() if len(found["systolic"]) == len(found["diastolic"]) for pair in zip(*found.values(), strict=True)]
+    newest = max((_day(when)[0] for when, _, _ in pairs), default="")
+    for when, systolic, diastolic in sorted(pairs, key=lambda pair: pair[0], reverse=True):
         value = f"{systolic['value']:.12g}/{diastolic['value']:.12g}"
         yield _reading(f"pressure{systolic['id']}", "Blood pressure", value, systolic.get("unit"), _day(when)[0], newest)
 

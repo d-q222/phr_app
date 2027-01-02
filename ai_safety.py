@@ -113,10 +113,12 @@ COMPARISONS = {
     "to": "to",
 }
 BACKWARD = {"above", "below", "beside"}
+VERB = re.compile(r"\b(?:is|was|are|were|has|have|had)\b")
 _NUMBER_WORDS = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"]
 _MONTHS = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"]
 _INVISIBLE = re.compile("[\x00-\x08\x0e-\x1f\u00ad\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]")
 _SENTENCE_END = re.compile(r"(?<!\bdr\.)(?<!\bmr\.)(?<!\bms\.)(?<!\bmrs\.)(?<=[.!?])\s+|(?<=[.!?][\"')])\s+|;\s+", re.IGNORECASE)
+_SHORT_MONTH = re.compile(rf"\b(?:{'|'.join(month[:3] for month in _MONTHS)}|sept)\.(?= \d)", re.IGNORECASE)
 _FLAG = "|".join(FLAGS)
 
 
@@ -184,6 +186,7 @@ def split_sentences(text: str, whole: Iterable[str] = ()) -> list[str]:
     found = []
     for line in map(normalize, text.splitlines()):
         hidden = re.sub(r'"[^"]*"', lambda match: f'"{"x" * (len(match[0]) - 2)}"', line)
+        hidden = _SHORT_MONTH.sub(_masked, hidden)
         for phrase in whole:
             if phrase in line.lower():
                 hidden = re.sub(re.escape(phrase), _masked, hidden, flags=re.IGNORECASE)
@@ -228,9 +231,10 @@ def _aliases(kind: str, name: str) -> set[str]:
 
 
 def _forms(record: Record) -> Iterable[tuple[str, str]]:
+    status = record.value_of("status")
     leads = {
         "started": ("started on", "started", "since", "start date"),
-        "ended": ("ended on", "ended", "end date", "until", f"{record.value_of('status') or 'ended'} on"),
+        "ended": ("ended on", "ended", "end date", "until", f"{status if status in {'stopped', 'completed'} else 'ended'} on"),
     }
     for kind, value in record.facts:
         if kind == "status" and value.lower() in MARKS:
@@ -362,6 +366,11 @@ class _Clause:
     is_past: bool = False
     is_done: bool = False
     is_over: bool = False
+    has_verb: bool = False
+    is_for_all: bool = False
+
+    def has(self, *letters: str) -> bool:
+        return any(letter in seen for seen in self.seen for letter in letters)
 
 
 class _Sentence:
@@ -416,12 +425,16 @@ class _Sentence:
         opening = self._take(self.grammar.opening)
         form = str(opening[0].lastgroup) if opening else "plain"
         clauses = [self._clause()]
-        while self._take(self.grammar.join):
+        while joined := self._take(self.grammar.join):
+            lead, letter = self.last
             clauses.append(self._clause())
+            if "and" not in joined[0][0] and re.match(r" and\b|,.*\b(?:for|with|by|at)\b", lead) and not clauses[-1].has(letter):
+                raise _Refused("could be read as giving one record's fact to another")
         if form == "ask":
             self._take(self.grammar.ask_ending)
         if self.shape[self.at :] not in {".", "?"} or (self.shape[self.at :] == "?") != (form == "ask" and shown.endswith("?")):
             raise _Refused(f"has a shape that cannot be checked, from: {self.shape[self.at :][:40]}")
+        _spread(clauses)
         groups = [self._settle(clause, form) for clause in clauses]
         self._share(clauses, groups)
         if opening and form in {"list", "one", "partly", "counted"}:
@@ -444,32 +457,43 @@ class _Sentence:
         clause.marks = [(slot.mark, is_of_kind and slot is next(s for s in slots if s.mark), 0) for slot in slots if slot.mark]
         clause.seen[0] |= {slot.letter: slot for slot in slots if slot.kind == "date"}
         clause.is_said = bool(match["had"]) or bool(clause.marks and match["noun"])
-        start, pending = self.at, ""
+        start, pending, self.last = self.at, "", ("", "")
         while True:
+            lead, letter = self.last
             if compared := self._take(self.grammar.comparison):
+                if letter == "D" and COMPARISONS[compared[0]["way"]] not in BACKWARD and (re.match(r",| and\b", lead) or compared[0][0].startswith(" it ")):
+                    raise _Refused("does not say which result the date belongs to")
+                self.last = ("", "")
                 pending = _add_comparison(clause, str(compared[0]["way"]), compared[1][-1], pending)
             elif not self._add_detail(clause):
                 break
         if pending:
             raise _Refused("compares with something it does not name")
-        has_note = any("Q" in seen for seen in clause.seen)
+        if match[0].startswith(("on ", "as of ")) and slots[0].kind == "date" and set(clause.ways) - BACKWARD - {""}:
+            raise _Refused("does not say which result the date belongs to")
+        has_note = clause.has("Q")
         if bool(match["note"]) != has_note and not (has_note and re.search(r"\bnote\b", self.shape)):
             raise _Refused("quotes a note without saying it is one")
         said = self.shape[start : self.at]
         clause.is_due = bool(re.search(r"\b(?:due|scheduled|taken)\b", said))
         clause.is_over = bool(match["had"] and not re.search(r"\b(?:have|has)\b", match["had"]))
+        clause.has_verb = bool(VERB.search(said)) or len(clause.seen) > 1
+        clause.is_for_all = bool(re.search(r"\b(?:are|were|have)\b", said))
         clause.is_past = clause.is_over or bool(re.search(r"\b(?:was|were|had)\b", said))
         clause.is_done = bool(re.search(r"\b(?:had|taken|logged|entered|measured|reported|noted|recorded)\b", f"{match['had'] or ''} {said}"))
         return clause
 
     def _add_detail(self, clause: _Clause) -> bool:
         if found := next((taken for detail in self.grammar.details if (taken := self._take(detail))), None):
-            slot = found[1][-1]
+            slot, lead, after_mark = found[1][-1], found[0][0], self.last[1] == "M"
+            self.last = (lead, slot.letter)
             if slot.mark:
-                clause.marks.append((slot.mark, False, len(clause.seen) - 1))
+                clause.marks.append((slot.mark, clause.seen == [{}] and bool(VERB.search(lead)), len(clause.seen) - 1))
             elif slot.letter in clause.seen[-1]:
                 clause.seen.append({slot.letter: slot})
                 clause.ways.append("")
+                if after_mark and not re.match(r"[,:]| and\b", lead):
+                    clause.marks[-1] = (*clause.marks[-1][:2], len(clause.seen) - 1)
             else:
                 clause.seen[-1][slot.letter] = slot
             return True
@@ -512,6 +536,12 @@ class _Sentence:
         found = []
         if self.kind == "medication" and not any("active" in record.marks for group in groups for record in group):
             found += [f"{record.name}: another record of it is active" for record in others if "active" in record.marks]
+        if self.kind == "medication" and clause.has("A"):
+            found += [
+                f"{record.name}: another active record of it says {dose}" for record in others if "active" in record.marks and (dose := record.value_of("dose"))
+            ]
+        if self.kind == "allergy" and clause.has("Y"):
+            found += [f"{record.name}: another record of it says {how}" for record in others if (how := record.value_of("severity"))]
         if self.kind in SERIES:
             days = sorted(record.day for group in groups for record in group if record.day)
             for record in others:
@@ -524,6 +554,8 @@ class _Sentence:
     def _warnings(self, clause: _Clause, record: Record, seen: dict[str, Slot]) -> Iterable[str]:
         said = {self.text[seen[letter].start : seen[letter].end] for letter in {"F", "S"} & set(seen)}
         is_dated = "D" in seen
+        if {"S", "B"} <= set(seen) and "active" not in record.marks and self.text[seen["B"].start :].startswith("since"):
+            raise _Refused("dates a status from the day the medicine was started")
         if self.kind == "medication" and clause.is_over and "active" in record.marks:
             raise _Refused("tells of an active medicine as if it were over")
         if self.kind in HAPPENED and clause.is_past and record.marks & {"upcoming", "undated"}:
@@ -544,7 +576,7 @@ class _Sentence:
             if at != index:
                 continue
             if mark == "latest":
-                newest = max(record.day for record in (self.gate.of(self.kind) if is_of_kind or self.kind not in SERIES else records))
+                newest = self._newest_day() if is_of_kind or self.kind not in SERIES else max(record.day for record in records)
                 group = [record for record in group if record.day == newest and newest]
                 relies_on_newest = True
             else:
@@ -564,6 +596,12 @@ class _Sentence:
             raise _Refused("gives a fact that does not belong to this record")
         return group
 
+    def _newest_day(self) -> str:
+        dated = [record for record in self.gate.of(self.kind) if not record.id.startswith("average")]
+        if not all(record.day for record in dated):
+            raise _Refused("says which record is newest when a date cannot be read")
+        return max((record.day for record in dated), default="")
+
     def _share(self, clauses: Sequence[_Clause], groups: Sequence[tuple[frozenset[str], list[str]]]) -> None:
         for index, (clause, (ids, _)) in enumerate(zip(clauses, groups, strict=True)):
             own = {letter for seen in clause.seen for letter in seen}
@@ -578,7 +616,7 @@ class _Sentence:
             raise _Refused("lists by date when a date cannot be read")
         choices = [{record.id for record in records if all(mark in record.marks for mark in marks)}]
         if marks == ["latest"]:
-            newest = max(record.day for record in records)
+            newest = self._newest_day()
             choices.append({record.id for record in records if record.day == newest})
         named = set(ids)
         if not any(named == choice or (named <= choice and not is_whole) for choice in choices):
@@ -643,6 +681,21 @@ def _grammar_of(kind: str) -> _Grammar:
         rf"[,:]?(?: (?:was|is|are|were|also))* (?:recorded|listed|on file|noted|logged|reported)(?: as (?:an? )?{noun})?(?: in (?:your|the) records)?"
     )
     return _Grammar(opening, subject, comparison, tuple(details), unflagged, recorded, join, ask_ending)
+
+
+def _spread(clauses: Sequence[_Clause]) -> None:
+    told = [(list(clause.marks), clause.is_unflagged, clause.is_over, clause.is_past, clause.is_done, clause.is_due) for clause in clauses]
+    for index, clause in enumerate(clauses):
+        for place, (marks, is_unflagged, is_over, is_past, is_done, is_due) in enumerate(told):
+            if place == index or (clause.has_verb and not clauses[max(place, index)].is_for_all):
+                continue
+            if not clause.has("S", "E"):
+                clause.marks += [(mark, is_of_kind, len(clause.seen) - 1) for mark, is_of_kind, _ in marks]
+            clause.is_unflagged |= is_unflagged and not clause.has("F")
+            clause.is_over |= is_over
+            clause.is_past |= is_past
+            clause.is_done |= is_done
+            clause.is_due |= is_due
 
 
 def _number(said: str) -> int:
