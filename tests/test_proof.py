@@ -205,6 +205,15 @@ def test_a_change_to_the_app_must_name_a_promise_that_exists(project):
     assert found["problems"] == ["there is no promise called speed"]
 
 
+def test_a_new_browser_step_leaves_the_one_above_it_alone(project):
+    steps = (project / "web/walkthrough.mjs").read_text()
+    more = steps.replace("  },\n};", '  },\n  "a page closes": async () => {\n    check(true, "y");\n  },\n};')
+    found = commit(project, {"web/walkthrough.mjs": more}, "Promise: none because this is a test of the guard")
+    assert [item["where"] for item in found["weakened"]] == ["web/walkthrough.mjs"]
+    found = commit(project, {"web/walkthrough.mjs": more.replace('check(true, "x")', "")}, "Promise: none because this is a test of the guard")
+    assert "web/walkthrough.mjs::a page opens" in [item["where"] for item in found["weakened"]]
+
+
 def test_a_harmless_change_and_a_stronger_test_need_no_reason(project):
     stronger = (
         GOOD_TEST.replace("[1, 2]", "[1, 2, 3]") + "\n\nNOTES = ['autouse', 'pytest_cov', \"it's setattr(\"]\n\n\ndef test_more():\n    assert is_over(17)\n"

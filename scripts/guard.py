@@ -135,8 +135,9 @@ def web_parts(text: str) -> dict[str, list[Part]]:
     between = [text[: starts[0].start() if starts else len(text)]]
     for start, end in _up_to_next(starts, text):
         whole = text[start.start() : end]
-        close = whole.find("\n});\n")
-        stop = close + 5 if close >= 0 else len(whole)
+        last = "\n  },\n" if start[2] else "\n});\n"
+        close = whole.find(last)
+        stop = close + len(last) if close >= 0 else len(whole)
         found[start[1] or start[2]].append(Part(" ".join(whole[:stop].split())))
         between.append(whole[stop:])
     _share(found, "".join(between))
