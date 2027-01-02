@@ -74,6 +74,8 @@ def _result(importer: Callable[[], dict | None]) -> dict:
 def _describe(skipped: object) -> str:
     if isinstance(skipped, dict) and "row" in skipped:
         return f"Row {skipped['row']}: {' '.join(skipped['errors'])}"
+    if isinstance(skipped, dict):
+        return f"{' '.join(filter(None, (skipped['resourceType'], skipped.get('id'))))}: {skipped['reason']}"
     return str(skipped)
 
 

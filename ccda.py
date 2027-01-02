@@ -8,9 +8,9 @@ from datetime import date
 from xml.etree.ElementTree import Element, TreeBuilder
 from xml.parsers import expat
 
-from clinical_codes import VACCINES, VITALS, lab_flag, named_test, vital, worst_severity
+from clinical_codes import VACCINES, VITALS, lab_flag, named_test, vital, worst_flag, worst_severity
 from fhir import NO_RESULT, has_no_result, problems_of
-from incoming import SAME_RECORD, Record, with_whole_dates
+from incoming import SAME_RECORD, Record, says_none, with_whole_dates
 from validation import parse_plain_decimal
 
 MOST_NAME = 120
@@ -166,10 +166,11 @@ def _codes(code: Element | None) -> list[str]:
     return [item.get("code") or "" for item in (code, *code.findall("translation"))] if code is not None else []
 
 
-def _observations(entry: Element) -> Iterator[tuple[Element, str | None]]:
+def _observations(entry: Element) -> Iterator[tuple[Element, str | None, str]]:
     for organizer in (entry, *entry.iter("organizer")):
         for found in (*organizer.findall("observation"), *organizer.findall("component/observation")):
-            yield found, _when(found) or _when(organizer)
+            own, around = (_attribute(item, "statusCode", "code") or "" for item in (found, organizer))
+            yield found, _when(found) or _when(organizer), around if around == "nullified" else own
 
 
 def _flag(section: _Section, mark: Element) -> str | None:
@@ -178,13 +179,20 @@ def _flag(section: _Section, mark: Element) -> str | None:
     return lab_flag([code], said)
 
 
+def _result(section: _Section, values: list[Element]) -> tuple[str | None, float | None, str | None]:
+    if len(values) < 2:
+        return _value(section, next(iter(values), None))
+    read = [_value(section, value) for value in values]
+    return "; ".join(" ".join(filter(None, (written, unit))) for written, _, unit in read if written) or None, None, None
+
+
 def _results(section: _Section, entry: Element) -> Iterator[Record | str]:
-    for observation, when in _observations(entry):
-        code, status = observation.find("code"), _attribute(observation, "statusCode", "code") or ""
-        if status in NOT_KEPT or _is_planned(observation):
-            yield f"lab result(s) {NOT_KEPT.get(status, 'only planned')}."
+    for observation, when, status in _observations(entry):
+        code = observation.find("code")
+        if status in NOT_KEPT or _is_planned(observation) or _is_negated(observation):
+            yield f"lab result(s) {NOT_KEPT.get(status, 'only planned' if _is_planned(observation) else 'the source says were not done')}."
             continue
-        written, number, unit = _value(section, observation.find("value"))
+        written, number, unit = _result(section, observation.findall("value"))
         name, called = named_test(_codes(code), section.name(code, own_words=True))
         low, high, words = _range(section, observation)
         yield (
@@ -196,7 +204,7 @@ def _results(section: _Section, entry: Element) -> Iterator[Record | str]:
                 "unit": unit,
                 "reference_low": low,
                 "reference_high": high,
-                "flag": next(filter(None, (_flag(section, found) for found in observation.findall("interpretationCode"))), None),
+                "flag": worst_flag(_flag(section, found) for found in observation.findall("interpretationCode")),
                 "lab_date": _day(when),
                 "notes": " ".join(filter(None, (called, f"The lab's range: {words}." if words else None))) or None,
             },
@@ -204,12 +212,12 @@ def _results(section: _Section, entry: Element) -> Iterator[Record | str]:
 
 
 def _vitals(section: _Section, entry: Element) -> Iterator[Record | str]:
-    for observation, when in _observations(entry):
+    for observation, when, status in _observations(entry):
         _, number, unit = _value(section, observation.find("value"))
         metric = next((VITALS[code] for code in _codes(observation.find("code")) if code in VITALS), None) or section.name(observation.find("code"))
         if number is None or not metric:
             yield "measurement(s) with no number."
-        elif _attribute(observation, "statusCode", "code") in NOT_KEPT:
+        elif status in NOT_KEPT or _is_negated(observation):
             yield "measurement(s) the source did not finish."
         else:
             yield "wearable_records", vital(metric, number, unit, moment(when))
@@ -227,16 +235,18 @@ def _medicines(section: _Section, entry: Element) -> Iterator[Record | str]:
         dose = given.find("doseQuantity")
         told = [section.told(found.find("text")) for found in (given, *given.findall("entryRelationship/substanceAdministration"))]
         name = section.name(material.find("code")) if material is not None else None
+        told = [words for words in told if words and words != name]
+        short, long = (next((words for words in told if (len(words) <= MOST_NAME) == is_short), None) for is_short in (True, False))
+        measured = " ".join(filter(None, (dose.get("value"), dose.get("unit")))) if dose is not None and not long else None
         yield (
             "medications",
             {
                 "name": name or (_words(material.find("name")) if material is not None else None),
-                "dose": next((words for words in told if words and words != name and len(words) <= MOST_NAME), None)
-                or (" ".join(filter(None, (dose.get("value"), dose.get("unit")))) if dose is not None else None)
-                or None,
+                "dose": short or measured or None,
                 "start_date": start,
                 "end_date": end,
                 "status": _medicine_status(status, end),
+                "notes": f"The source writes: {long}" if long and not short else None,
             },
         )
 
@@ -251,16 +261,30 @@ def _medicine_status(status: str, end: str | None) -> str:
     return "Active" if status == "active" else "Unknown"
 
 
-def _concerns(entry: Element) -> Iterator[Element]:
-    yield from entry.findall("observation")
-    for link in entry.findall("act/entryRelationship"):
-        if link.get("typeCode") != "REFR":
-            yield from link.findall("observation")
+def _is_withdrawn(element: Element) -> bool:
+    return _is_negated(element) or _attribute(element, "statusCode", "code") == "nullified"
+
+
+def _concerns(entry: Element) -> Iterator[tuple[Element, bool]]:
+    for observation in entry.findall("observation"):
+        yield observation, _is_withdrawn(observation)
+    for act in entry.findall("act"):
+        for link in act.findall("entryRelationship"):
+            for observation in link.findall("observation") if link.get("typeCode") != "REFR" else ():
+                yield observation, _is_withdrawn(act) or _is_withdrawn(observation)
+
+
+def _no_longer(section: _Section, observation: Element) -> str | None:
+    for item in observation.iterfind("entryRelationship/observation"):
+        said = (section.name(item.find("value")) or "").casefold()
+        if _attribute(item, "code", "code") == "33999-4" and said in {"inactive", "resolved", "remission"}:
+            return f"The source lists this as {'in remission' if said == 'remission' else said}."
+    return None
 
 
 def _allergies(section: _Section, entry: Element) -> Iterator[Record | str]:
-    for observation in _concerns(entry):
-        if _is_negated(observation) or _attribute(observation, "statusCode", "code") == "nullified":
+    for observation, is_withdrawn in _concerns(entry):
+        if is_withdrawn:
             yield "allergy entries that say there is no allergy."
             continue
         entity = observation.find("participant/participantRole/playingEntity")
@@ -274,14 +298,14 @@ def _allergies(section: _Section, entry: Element) -> Iterator[Record | str]:
                 "allergen": name or (_words(entity.find("name")) if entity is not None else None),
                 "reaction": ", ".join(filter(None, (section.name(found.find("observation/value"), own_words=True) for found in reactions))) or None,
                 "severity": worst_severity(section.name(found) for found in severities),
-                "notes": f"The source says this ended on {ended}." if ended else None,
+                "notes": f"The source says this ended on {ended}." if ended else _no_longer(section, observation),
             },
         )
 
 
 def _problems(section: _Section, entry: Element) -> Iterator[Record | str]:
-    for observation in _concerns(entry):
-        if _is_negated(observation) or _attribute(observation, "statusCode", "code") == "nullified":
+    for observation, is_withdrawn in _concerns(entry):
+        if is_withdrawn:
             yield "problem(s) the source says are not there."
             continue
         ended = _day(_attribute(observation, "effectiveTime/high"))
@@ -290,7 +314,7 @@ def _problems(section: _Section, entry: Element) -> Iterator[Record | str]:
             {
                 "condition_name": section.name(observation.find("value")),
                 "noted_date": _day(_attribute(observation, "effectiveTime") or _attribute(observation, "effectiveTime/low")),
-                "notes": f"The source gives an end date of {ended}." if ended else None,
+                "notes": f"The source gives an end date of {ended}." if ended else _no_longer(section, observation),
             },
         )
 
@@ -365,7 +389,7 @@ def read(root: Element) -> Summary:
         section = _Section(element)
         code = _attribute(element, "code", "code") or ""
         if code not in READERS:
-            if element.find("entry") is not None:
+            if element.find("entry") is not None or _words(element.find("text")):
                 summary.skipped[f"section this app does not keep: {section.title or 'untitled'}."] += 1
             continue
         kind, reader = READERS[code]
@@ -381,7 +405,7 @@ def read(root: Element) -> Summary:
                     summary.skipped[found] += 1
                     continue
                 table, data = found[0], with_whole_dates(*found)
-                if problem := NO_RESULT if has_no_result(table, data) else problems_of(table, data):
+                if problem := NO_RESULT if has_no_result(table, data) else says_none(table, data) or problems_of(table, data):
                     name = data.get(SAME_RECORD[table][0]) or "no name"
                     summary.skipped[f"{kind} not saved ({name}): {problem}"] += 1
                 else:

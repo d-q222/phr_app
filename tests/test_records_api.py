@@ -303,7 +303,7 @@ def test_a_list_opens_with_the_newest_day_first_or_in_order_of_name(home, table)
     client, alice, *_ = home
     for row in client.get(url(alice, table)).json():
         client.delete(url(alice, table, row["id"]))
-    field = next(name for name in VALID[table] if name.endswith(("_date", "timestamp")) and table in BY_DAY or name in {"name", "allergen", "condition_name"})
+    field = next(name for name in VALID[table] if (name.endswith(("_date", "timestamp")) and table in BY_DAY) or name in {"name", "allergen", "condition_name"})
     later = "T08:00:00" if field == "timestamp" else ""
     middle, last, first = (f"2026-01-{day}{later}" for day in (12, 20, 11)) if table in BY_DAY else ("Beta", "Gamma", "Alpha")
     for value in (middle, last, first):

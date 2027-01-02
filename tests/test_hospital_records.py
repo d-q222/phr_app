@@ -1080,3 +1080,165 @@ def test_a_fhir_file_with_patient_numbers_and_split_names_is_read_for_its_one_pa
         ("Report: Knee X-ray", "2026-01-09"),
         ("Report: Head scan", "2026-01-07"),
     ]
+
+
+def _vital(code, **about):
+    return {
+        "resourceType": "Observation",
+        "category": [{"coding": [{"code": "vital-signs"}]}],
+        "code": coded("Oxygen", code),
+        "effectiveDateTime": "2026-01-05",
+    } | about
+
+
+@pytest.mark.parametrize(
+    ("words", "is_saved"),
+    [
+        ("No known allergies", False),
+        ("No Known Drug Allergies (NKDA)", False),
+        ("NKDA", False),
+        ("No drug allergies", False),
+        ("None", False),
+        ("Denies latex allergy", False),
+        ("No light perception", True),
+        ("Nonoxynol", True),
+        ("Nickel", True),
+    ],
+)
+def test_an_entry_that_says_there_is_none_is_named_and_never_saved(take, words, is_saved):
+    written = summary(
+        section("48765-2", "Allergies", allergy(f'<code displayName="{words}"/>')),
+        section("11450-4", "Problems", problem(words)),
+        section("10160-0", "Medications", medicine(words)),
+    )
+    sent = bundle(
+        {"resourceType": "AllergyIntolerance", "code": {"text": words}},
+        {"resourceType": "Condition", "code": {"text": words}},
+        {"resourceType": "MedicationStatement", "status": "active", "medicationCodeableConcept": {"text": words}},
+    )
+    for content in (written, sent):
+        answer, kept = take(content)
+        named = {"allergies": "allergen", "conditions": "condition_name", "medications": "name"}
+        assert [words in {row[name] for row in kept(table)} for table, name in named.items()] == [is_saved] * 3
+        said = [line for line in answer["skipped"] if "The source says there is no known " in line]
+        assert len(said) == (0 if is_saved else 3)
+
+
+@pytest.mark.parametrize("gone", ['<act><statusCode code="nullified"/>', '<act negationInd="true">'])
+def test_an_entry_taken_back_as_a_whole_is_not_saved(take, gone):
+    taken_back = problem("Asthma").replace("<act>", gone, 1)
+    answer, kept = take(summary(section("11450-4", "Problems", taken_back, problem("Eczema"))))
+    assert [row["condition_name"] for row in kept("conditions")] == ["Eczema"]
+    assert answer["skipped"] == ["1 problem(s) the source says are not there."]
+
+
+def test_a_panel_taken_back_or_a_test_not_done_leaves_no_result(take):
+    ferritin = observation(loinc("x", "Ferritin"), number("5", "ng/mL"))
+    retracted = labs(ferritin).replace('<organizer><statusCode code="completed"/>', '<organizer><statusCode code="nullified"/>')
+    not_done = labs(ferritin.replace("<observation ", '<observation negationInd="true" '))
+    for written, reason in ((retracted, "the source has retracted"), (not_done, "the source says were not done")):
+        answer, kept = take(summary(written))
+        assert (kept("lab_results"), answer["skipped"]) == ([], [f"1 lab result(s) {reason}."])
+
+
+def test_a_limit_or_half_a_measurement_is_never_a_reading(take):
+    pressure = [{"code": coded("", "8480-6"), "valueQuantity": {"value": 128, "unit": "mmHg"}}, {"code": coded("", "8462-4")}]
+    answer, kept = take(bundle(_vital("59408-5", valueQuantity={"value": 70, "comparator": "<", "unit": "%"}), _vital("85354-9", component=pressure)))
+    assert [(row["metric_type"], row["value"]) for row in kept("wearable_records")] == [("Blood Pressure Systolic", 128)]
+    assert [(row["title"], row["note"]) for row in kept("health_entries")] == [("Oxygen", "<70 %")]
+    assert answer["skipped"] == ["1 Observation (Oxygen): One of its numbers was missing or only a limit."]
+
+
+def test_every_part_of_a_dose_is_kept(take):
+    taper = "Take 4 tablets a day for 3 days, then 3 a day for 3 days, then 2 a day for 3 days, then 1 a day for 3 days, then stop. Take with food."
+    long = medicine("Prednisone 10 MG", extra='<text><reference value="#s"/></text>')
+    _, kept = take(summary(section("10160-0", "Medications", long, text=f'<td ID="s">{taper}</td>')))
+    assert [(row["dose"], row["notes"]) for row in kept("medications")] == [(None, f"The source writes: {taper}")]
+
+    def asked(name, *instructions):
+        return {
+            "resourceType": "MedicationRequest",
+            "status": "active",
+            "intent": "order",
+            "medicationCodeableConcept": {"text": name},
+            "dosageInstruction": [*instructions],
+        }
+
+    measured = {"doseAndRate": [{"doseQuantity": {"value": 10, "unit": "units"}}], "timing": {"code": {"text": "twice daily"}}}
+    _, kept = take(bundle(asked("Insulin", {"text": "10 units in the morning"}, {"text": "20 units at night"}), asked("Heparin", measured), asked("Zinc")))
+    assert [row["dose"] for row in kept("medications")][1:] == ["10 units in the morning; 20 units at night", "10 units twice daily", None]
+
+
+def test_results_kept_inside_a_report_are_read_unless_the_report_was_taken_back(take):
+    def report(status):
+        inside = {"resourceType": "Observation", "code": coded("Ferritin"), "valueQuantity": {"value": 5, "code": "ng/mL"}}
+        lab = [{"coding": [{"code": "LAB"}]}]
+        return {"resourceType": "DiagnosticReport", "status": status, "category": lab, "effectiveDateTime": "2026-01-05", "contained": [inside]}
+
+    _, kept = take(bundle(report("entered-in-error"), report("cancelled")))
+    assert kept("lab_results") == []
+    _, kept = take(bundle(report("final")))
+    assert [(row["test_name"], row["result_value"], row["unit"], row["lab_date"]) for row in kept("lab_results")] == [("Ferritin", "5", "ng/mL", "2026-01-05")]
+
+
+def test_no_part_of_a_result_is_lost(take):
+    grown = '<value xsi:type="ST">E. coli</value><value xsi:type="ST">Klebsiella</value>'
+    _, kept = take(summary(labs(observation(loinc("x", "Culture"), grown))))
+    assert [row["result_value"] for row in kept("lab_results")] == ["E. coli; Klebsiella"]
+    parts = [{"code": {"text": "Color"}, "valueInteger": 2}, {"code": {"text": "Pulse"}, "valueQuantity": {"value": 90, "unit": "bpm"}}]
+    _, kept = take(bundle({"resourceType": "Observation", "code": {"text": "Apgar"}, "effectiveDateTime": "2026-01-05", "component": parts}))
+    assert [row["note"] for row in kept("health_entries")] == ["Color: 2. Pulse: 90 bpm."]
+    _, kept = take(bundle(fhir_lab(valueQuantity=None, valueRange={"low": {"value": 0}, "high": {"value": 5, "unit": "/HPF"}})))
+    assert [(row["result_value"], row["unit"]) for row in kept("lab_results")][1:] == [("0 to 5", "/HPF")]
+
+
+def test_one_of_several_ranges_is_never_picked_and_the_gravest_flag_is_kept(take):
+    ranges = [{"text": "Men", "low": {"value": 10}, "high": {"value": 40}}, {"text": "Women", "low": {"value": 30}}, {"high": {"value": 400, "unit": "pg/mL"}}]
+    flags = [{"coding": []}, {"coding": [{"code": "H"}]}, {"coding": [{"code": "HH"}]}]
+    _, kept = take(bundle(fhir_lab(code={"text": "Estradiol"}, referenceRange=ranges, interpretation=flags)))
+    [row] = kept("lab_results")
+    assert (row["reference_low"], row["reference_high"], row["flag"]) == (None, None, "Critical")
+    assert "The lab's range: Men 10 to 40; Women from 30; up to 400 pg/mL." in row["notes"]
+
+
+def test_the_usual_range_is_kept_beside_another_kind(take):
+    ranges = [
+        {"type": {"coding": [{"code": "therapeutic"}]}, "low": {"value": 2}, "high": {"value": 3}},
+        {"type": {"coding": [{"code": "normal"}]}, "low": {"value": 1}, "high": {"value": 5}},
+    ]
+    _, kept = take(bundle(fhir_lab(code={"text": "INR"}, referenceRange=ranges)))
+    assert [(row["reference_low"], row["reference_high"]) for row in kept("lab_results")] == [(1, 5)]
+
+
+def test_a_patient_named_by_web_address_is_not_the_doctor(take):
+    actors = [{"display": "Dr. Example"}, {"reference": "https://hospital.example/Patient/p", "display": "Alice Example"}]
+    booked = {
+        "resourceType": "Appointment",
+        "status": "booked",
+        "description": "MRI",
+        "start": "2026-01-05",
+        "participant": [{"actor": actor} for actor in actors],
+    }
+    _, kept = take(bundle(booked))
+    assert [row["provider"] for row in kept("appointments")] == ["Dr. Example"]
+
+
+def test_an_unfinished_procedure_and_a_section_of_only_words_are_named(take):
+    stopped = {"resourceType": "Procedure", "status": "stopped", "code": {"text": "Colonoscopy"}, "performedDateTime": "2026-01-05"}
+    answer, kept = take(bundle(stopped))
+    assert (kept("health_entries"), answer["skipped"]) == ([], ["1 Procedure (Colonoscopy): The source says this was not finished."])
+    answer, _ = take(summary(section("10183-2", "Discharge medications", text="Warfarin 5 mg daily"), section("1-8", "Empty")))
+    assert answer["skipped"] == ["1 section this app does not keep: Discharge medications."]
+
+
+@pytest.mark.parametrize("word", ["Inactive", "Resolved", "Active"])
+def test_a_problem_the_source_calls_over_says_so(take, word):
+    status = f'<entryRelationship><observation><code code="33999-4"/><value displayName="{word}"/></observation></entryRelationship></observation>'
+    _, kept = take(summary(section("11450-4", "Problems", problem("Asthma").replace("</observation>", status, 1))))
+    assert [row["notes"] for row in kept("conditions")] == [None if word == "Active" else f"The source lists this as {word.lower()}."]
+
+
+def test_a_measurement_on_a_day_that_does_not_exist_is_refused(take):
+    answer, kept = take(bundle(_vital("8867-4", effectiveDateTime="2026-02-30", valueQuantity={"value": 70, "unit": "bpm"})))
+    assert kept("wearable_records") == []
+    assert "Timestamp must be a valid YYYY-MM-DD date." in answer["skipped"][0]

@@ -144,6 +144,11 @@ def lab_flag(codes: Iterable[str | None], said: str | None) -> str | None:
     return next((FLAG_CODES[code] for code in codes if code in FLAG_CODES), None) or FLAG_CODES.get(said or "", said)
 
 
+def worst_flag(flags: Iterable[str | None]) -> str | None:
+    found = list(filter(None, flags))
+    return "Critical" if "Critical" in found else next(iter(found), None)
+
+
 def worst_severity(written: Iterable[str | None]) -> str | None:
     said = " ".join(filter(None, written)).casefold()
     return next((severity for severity, words in SEVERITIES if any(word in said for word in words)), None)

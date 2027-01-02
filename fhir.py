@@ -8,8 +8,8 @@ from pathlib import Path
 
 import db
 import services
-from clinical_codes import TESTS, VACCINES, VITALS, lab_flag, named_test, vital, worst_severity
-from incoming import with_whole_dates
+from clinical_codes import TESTS, VACCINES, VITALS, lab_flag, named_test, vital, worst_flag, worst_severity
+from incoming import says_none, with_whole_dates
 from models import CONDITION_SOURCES
 from validation import (
     normalize_optional_number,
@@ -25,6 +25,7 @@ from validation import (
 )
 
 SUPPORTED_FHIR_VERSIONS = ["R4", "R5"]
+OWN_BUNDLE = "phr-export"
 FHIR_MIME_TYPE = "application/fhir+json"
 DOSE_EXTENSION_URL = "urn:phr:fhir:StructureDefinition:medication-dose"
 FREQUENCY_EXTENSION_URL = "urn:phr:fhir:StructureDefinition:medication-frequency"
@@ -92,7 +93,7 @@ def export_bundle(version: str = "R4", person_id: int | None = None, db_path: Pa
 
     bundle = {
         "resourceType": "Bundle",
-        "id": "phr-export",
+        "id": OWN_BUNDLE,
         "type": "collection",
         "timestamp": datetime.now(UTC).replace(microsecond=0, tzinfo=None).isoformat() + "Z",
         "meta": {"tag": [_coding("urn:phr:fhir-version", version, f"FHIR {version}")]},
@@ -115,11 +116,11 @@ _PERSON_LOSS_DESCRIPTIONS = {
 }
 
 
-def tables_this_bundle_restores(resources: Sequence[dict]) -> set[str]:
+def tables_this_bundle_restores(resources: Sequence[dict], *, keeps_none: bool = False) -> set[str]:
     tables = {"people"} if any(r.get("resourceType") == "Patient" for r in resources) else set()
     for resource in resources:
         if resource.get("resourceType") != "Patient" and not _refused_reason(resource):
-            tables.update(table for table, _ in _checked_records(resource)[0])
+            tables.update(table for table, _ in _checked_records(resource, keeps_none=keeps_none)[0])
     return tables
 
 
@@ -171,11 +172,11 @@ def unrestorable_state(
     return losses
 
 
-def refuse_unrestorable_clear(resources: Sequence[dict], db_path: Path | str | None = None) -> None:
+def refuse_unrestorable_clear(resources: Sequence[dict], db_path: Path | str | None = None, *, keeps_none: bool = False) -> None:
     blocked = unrestorable_state(
         db_path,
         bundle_people=bundle_person_ids(resources),
-        bundle_tables=tables_this_bundle_restores(resources),
+        bundle_tables=tables_this_bundle_restores(resources, keeps_none=keeps_none),
     )
     if not blocked:
         return
@@ -190,9 +191,9 @@ def refuse_unrestorable_clear(resources: Sequence[dict], db_path: Path | str | N
 def import_bundle(payload_text: str, clear_existing: bool = False, db_path: Path | str | None = None) -> dict:
     db_path = db.DB_PATH if db_path is None else db_path
     payload = json.loads(payload_text)
-    resources = resources_in(payload)
+    resources, keeps_none = resources_in(payload), payload.get("id") == OWN_BUNDLE
     if clear_existing:
-        refuse_unrestorable_clear(resources, db_path)
+        refuse_unrestorable_clear(resources, db_path, keeps_none=keeps_none)
     with db.write_transaction(db_path) as connection:
         held = [table for table in db.TABLES if clear_existing and db.list_records(table, db_path=db_path)]
         if clear_existing:
@@ -228,7 +229,7 @@ def import_bundle(payload_text: str, clear_existing: bool = False, db_path: Path
             if person_id is None:
                 skipped.append({"resourceType": resource_type or "Unknown", "id": resource.get("id"), "reason": "No matching Patient resource."})
                 continue
-            records, problem = _checked_records(resource)
+            records, problem = _checked_records(resource, keeps_none=keeps_none)
             if problem:
                 skipped.append({"resourceType": resource_type or "Unknown", "id": resource.get("id"), "reason": problem})
             for table, data in records:
@@ -244,13 +245,15 @@ def problems_of(table: str, data: dict) -> str | None:
     return "; ".join(FHIR_VALIDATORS[table](data | {"flag": None} if table == "lab_results" else data)) or None
 
 
-def _checked_records(resource: dict) -> tuple[list[tuple[str, dict]], str | None]:
+def _checked_records(resource: dict, *, keeps_none: bool = False) -> tuple[list[tuple[str, dict]], str | None]:
     found = [(table, with_whole_dates(table, data)) for table, data in _local_records_from_resource(resource)]
     if not found:
         return [], "Unsupported FHIR resource."
+    if not keeps_none and (none := says_none(*found[0])):
+        return [], none
     problems = [problems_of(table, data) for table, data in found]
     good = [record for record, problem in zip(found, problems, strict=True) if problem is None]
-    return good, next(filter(None, problems), None)
+    return good, next(filter(None, [*problems, _left_out(resource)]), None)
 
 
 class SeveralPatients(ValueError):
@@ -297,10 +300,6 @@ def patients_in(payload: dict) -> set[str]:
 def _not_theirs(resource: dict) -> str | None:
     if resource.get("resourceType") == "Patient":
         return "Profile details are not taken from this file."
-    if resource.get("status") == "entered-in-error":
-        return "The source has retracted this record."
-    if resource.get("resourceType") == "AllergyIntolerance" and re.match(r"no (known|current)\b", str(_human_label(resource.get("code")) or ""), re.IGNORECASE):
-        return "The source says there is no known allergy."
     named = [reference for reference in _patient_references(resource, set()) if reference.get("reference")]
     return "The record is not about a patient." if named and not any(_may_be_patient(reference, set()) for reference in named) else None
 
@@ -690,11 +689,21 @@ def resources_in(payload: dict) -> list[dict]:
             resource = dict(entry["resource"])
             if entry.get("fullUrl"):
                 resource["_fullUrl"] = entry["fullUrl"]
-            resources.append(resource)
+            resources += [resource, *_results_inside(resource)]
         return _with_medicine_names(resources)
     if payload.get("resourceType"):
-        return _with_medicine_names([payload])
+        return _with_medicine_names([payload, *_results_inside(payload)])
     raise ValueError("FHIR import must be a Bundle or a single FHIR resource.")
+
+
+def _results_inside(report: dict) -> list[dict]:
+    if report.get("resourceType") != "DiagnosticReport":
+        return []
+    shared = {key: report[key] for key in ("subject", "effectiveDateTime", "effectivePeriod", "category") if report.get(key)}
+    if report.get("status") in {"entered-in-error", "cancelled"}:
+        shared["status"] = report["status"]
+        return [item | shared for item in report.get("contained") or [] if item.get("resourceType") == "Observation"]
+    return [shared | item for item in report.get("contained") or [] if item.get("resourceType") == "Observation"]
 
 
 def _reference_keys(patient: dict) -> set[str]:
@@ -826,10 +835,13 @@ UNIMPORTABLE_CONDITION_STATUSES = {
 
 _RETRACTED = "The source has retracted this record."
 _NOT_GIVEN = "The source says this was not done."
+_NOT_FINISHED = "The source says this was not finished."
 NOT_DONE = {
-    "entered-in-error": dict.fromkeys(("Observation", "MedicationRequest", "Immunization", "Procedure", "DiagnosticReport", "Encounter"), _RETRACTED),
     "not-done": dict.fromkeys(("Immunization", "Procedure"), _NOT_GIVEN),
     "preparation": {"Procedure": _NOT_GIVEN},
+    "stopped": {"Procedure": _NOT_FINISHED},
+    "in-progress": {"Procedure": _NOT_FINISHED},
+    "on-hold": {"Procedure": _NOT_FINISHED},
     "cancelled": {"Observation": "The source canceled this test.", "DiagnosticReport": "The source canceled this report."},
     "draft": {"MedicationRequest": "This medicine was only drafted."},
 }
@@ -843,7 +855,7 @@ def _refused_reason(resource: dict) -> str | None:
     kind = resource.get("resourceType")
     if kind in NOT_RECORDS:
         return NOT_RECORDS[kind]
-    if reason := NOT_DONE.get(str(resource.get("status") or ""), {}).get(str(kind)):
+    if reason := _RETRACTED if resource.get("status") == "entered-in-error" else NOT_DONE.get(str(resource.get("status") or ""), {}).get(str(kind)):
         return reason
     if resource.get("doNotPerform") is True:
         return "The source says not to do this."
@@ -928,11 +940,10 @@ def _no_longer(resource: dict) -> str | None:
 
 
 def _medication_from_request(resource: dict) -> dict:
-    dosage = (resource.get("dosageInstruction") or [{}])[0]
     asked = resource.get("status")
     status = "Stopped" if asked in {"cancelled", "ended"} else resource.get("status")
     period = {"start": _date_part(resource.get("authoredOn"))}
-    statement = {**resource, "dosage": [{"text": dosage.get("text") or dosage.get("patientInstruction")}], "effectivePeriod": period}
+    statement = {**resource, "dosage": resource.get("dosageInstruction"), "effectivePeriod": period}
     name = _human_label(resource.get("medicationCodeableConcept") or (resource.get("medication") or {}).get("concept"))
     return _medication_from_resource(statement | {"status": status}) | {"name": name}
 
@@ -998,8 +1009,7 @@ def _medication_from_resource(resource: dict) -> dict:
         reason = _human_label(resource["reasonCode"][0])
     elif resource.get("reason"):
         reason = _text_from_codeable_reference(resource["reason"][0])
-    dosage = resource.get("dosage", [{}])[0].get("text") if resource.get("dosage") else None
-    dose = _extension_value(resource, DOSE_EXTENSION_URL) or dosage
+    dose = _extension_value(resource, DOSE_EXTENSION_URL) or "; ".join(filter(None, map(_dose_of, resource.get("dosage") or []))) or None
     frequency = _extension_value(resource, FREQUENCY_EXTENSION_URL)
     return {
         "name": _human_label(medication) or "Unknown medication",
@@ -1013,6 +1023,23 @@ def _medication_from_resource(resource: dict) -> dict:
     }
 
 
+def _dose_of(dosage: dict) -> str | None:
+    amounts = [_amount(given.get("doseQuantity") or {}) for given in dosage.get("doseAndRate") or []]
+    told = " ".join(filter(None, [*amounts, _text_from_codeable((dosage.get("timing") or {}).get("code"))]))
+    return dosage.get("text") or dosage.get("patientInstruction") or told or None
+
+
+def _unit_of(quantity: dict) -> str | None:
+    unit = quantity.get("unit") or quantity.get("code")
+    return unit if unit != "1" else None
+
+
+def _amount(quantity: dict) -> str | None:
+    if quantity.get("value") is None:
+        return None
+    return " ".join(filter(None, (f"{quantity.get('comparator') or ''}{quantity['value']}", _unit_of(quantity))))
+
+
 def _codes_of(concept: dict | None) -> list[str]:
     return [str(coding.get("code")) for coding in (concept or {}).get("coding") or [] if "loinc" in str(coding.get("system")).lower()]
 
@@ -1023,20 +1050,31 @@ def _vital_signs(resource: dict) -> list[tuple[str, dict]]:
     for item in (resource, *(resource.get("component") or [])):
         metric = next((VITALS[code] for code in _codes_of(item.get("code")) if code in VITALS), None)
         quantity = item.get("valueQuantity") or {}
-        if metric and quantity.get("value") is not None:
+        if metric and quantity.get("value") is not None and not quantity.get("comparator"):
             found.append(("wearable_records", vital(metric, quantity["value"], quantity.get("unit") or quantity.get("code"), moment)))
     return found
 
 
-def _observation_from_resource(resource: dict) -> list[tuple[str, dict]]:
+def _left_out(resource: dict) -> str | None:
+    if resource.get("resourceType") != "Observation" or not _vital_signs(resource) or _is_lab(resource):
+        return None
+    parts = [item for item in resource.get("component") or [] if any(code in VITALS for code in _codes_of(item.get("code")))]
+    whole = [(item.get("valueQuantity") or {}) for item in parts]
+    return "One of its numbers was missing or only a limit." if any(item.get("value") is None or item.get("comparator") for item in whole) else None
+
+
+def _is_lab(resource: dict) -> bool:
     category = " ".join(_text_from_codeable(item) or "" for item in resource.get("category", []))
-    category_lower = category.lower()
     codes = {str(coding.get("code")).lower() for item in resource.get("category", []) for coding in item.get("coding") or []}
     known = any(code in TESTS for code in _codes_of(resource.get("code")))
-    own = str(resource.get("id") or "")
-    if "laboratory" in category_lower or "laboratory" in codes or known or own.startswith("lab-"):
+    return "laboratory" in category.lower() or bool(codes & {"laboratory", "lab"}) or known or str(resource.get("id") or "").startswith("lab-")
+
+
+def _observation_from_resource(resource: dict) -> list[tuple[str, dict]]:
+    category = " ".join(_text_from_codeable(item) or "" for item in resource.get("category", []))
+    if _is_lab(resource):
         return [("lab_results", _lab_from_observation(item)) for item in _with_parts(resource)]
-    if "wearable" in category_lower or own.startswith("wearable-"):
+    if "wearable" in category.lower() or str(resource.get("id") or "").startswith("wearable-"):
         return [("wearable_records", _wearable_from_observation(resource))]
     return _vital_signs(resource) or [("health_entries", _health_entry_from_observation(resource))]
 
@@ -1069,24 +1107,35 @@ def _flag_from_fhir(concept: dict) -> str | None:
     return lab_flag(codes, text)
 
 
+def _reference_from(ranges: list[dict]) -> tuple[float | None, float | None, str | None]:
+    usual = [item for item in ranges if not item.get("type") or any(coding.get("code") == "normal" for coding in item["type"].get("coding") or [])]
+    if len(usual) == 1:
+        low, high = ((usual[0].get(side) or {}).get("value") for side in ("low", "high"))
+        if low is not None or high is not None:
+            return low, high, None
+    told = []
+    for item in ranges:
+        least, most = (_amount(item.get(side) or {}) for side in ("low", "high"))
+        limits = f"{least} to {most}" if least and most else f"from {least}" if least else f"up to {most}" if most else ""
+        told.append(" ".join(filter(None, (item.get("text"), limits))))
+    return None, None, f"The lab's range: {'; '.join(filter(None, told))}." if any(told) else None
+
+
 def _lab_from_observation(resource: dict) -> dict:
     quantity = resource.get("valueQuantity") or {}
-    between = next(((resource.get("valueRange") or {})[side] for side in ("low", "high") if (resource.get("valueRange") or {}).get(side)), {})
-    reference = resource.get("referenceRange", [{}])[0] if resource.get("referenceRange") else {}
-    low = reference.get("low", {}).get("value")
-    high = reference.get("high", {}).get("value")
+    between = next(filter(None, (_unit_of((resource.get("valueRange") or {}).get(side) or {}) for side in ("low", "high"))), None)
+    low, high, words = _reference_from(resource.get("referenceRange") or [])
     name, called = named_test(_codes_of(resource.get("code")), _text_from_codeable(resource.get("code")))
-    words = f"The lab's range: {reference['text']}." if reference.get("text") and low is None and high is None else None
     return {
         "test_name": name or "Unknown test",
         "result_value": _written_value(resource),
         "numeric_value": normalize_optional_number(quantity["value"])
         if quantity.get("value") is not None and not quantity.get("comparator")
         else _extension_value(resource, LAB_NUMBER_EXTENSION_URL),
-        "unit": quantity.get("unit") or between.get("unit") or _extension_value(resource, LAB_UNIT_EXTENSION_URL),
+        "unit": _unit_of(quantity) or between or _extension_value(resource, LAB_UNIT_EXTENSION_URL),
         "reference_low": normalize_optional_number(low) if low is not None else None,
         "reference_high": normalize_optional_number(high) if high is not None else None,
-        "flag": _flag_from_fhir(resource["interpretation"][0]) if resource.get("interpretation") else None,
+        "flag": worst_flag(map(_flag_from_fhir, resource.get("interpretation") or [])),
         "lab_date": _date_part(resource.get("effectiveDateTime") or (resource.get("effectivePeriod") or {}).get("start")),
         "notes": _append_note(_append_note(_notes_text(resource.get("note")), called), words),
     }
@@ -1105,15 +1154,18 @@ def _wearable_from_observation(resource: dict) -> dict:
 
 def _measured(resource: dict) -> str | None:
     written = _written_value(resource)
-    unit = (resource.get("valueQuantity") or {}).get("unit")
+    unit = _unit_of(resource.get("valueQuantity") or {})
     return f"{written} {unit}" if written and unit else written
 
 
 def _health_entry_from_observation(resource: dict) -> dict:
-    severity = None
+    severity, parts = None, []
     for component in resource.get("component", []):
-        if "severity" in (_text_from_codeable(component.get("code")) or "").lower():
+        label = _text_from_codeable(component.get("code")) or ""
+        if "severity" in label.lower():
             severity = component.get("valueInteger")
+        elif measured := _measured(component):
+            parts.append(f"{label}: {measured}." if label else f"{measured}.")
     categories = [_text_from_codeable(item) for item in resource.get("category", [])]
     body_system = next((item for item in categories if item and item.strip().lower() != "survey"), None)
     return {
@@ -1123,7 +1175,7 @@ def _health_entry_from_observation(resource: dict) -> dict:
         "body_part": _text_from_codeable(resource.get("bodySite")),
         "severity": severity,
         "note": _append_note(
-            _measured(resource) or _notes_text(resource.get("note")),
+            _append_note(_measured(resource) or _notes_text(resource.get("note")), " ".join(parts)),
             _discarded_code(resource.get("code")),
         ),
     }
@@ -1134,7 +1186,7 @@ def _appointment_from_resource(resource: dict) -> dict:
     provider = None
     for participant in resource.get("participant", []):
         actor = participant.get("actor", {})
-        if not actor.get("reference", "").startswith("Patient/") and actor.get("display"):
+        if actor.get("display") and actor.get("type") != "Patient" and not _PATIENT_REFERENCE.search(actor.get("reference") or ""):
             provider = actor["display"]
     return {
         "appointment_date": _date_part(requested_period.get("start") or resource.get("start")),

@@ -166,7 +166,7 @@ def validate_reminder(data: dict) -> list[str]:
 def validate_wearable(data: dict) -> list[str]:
     errors = require(data.get("metric_type"), "Metric type")
     errors += valid_number(data.get("value"), "Value", required=True)
-    errors += require(data.get("timestamp"), "Timestamp")
+    errors += valid_date(str(data.get("timestamp") or "")[:10], "Timestamp", required=True)
     return errors
 
 

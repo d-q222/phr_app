@@ -4,7 +4,7 @@ import threading
 import time
 from contextlib import closing
 from datetime import date
-from io import StringIO
+from io import BytesIO, StringIO
 
 import pytest
 
@@ -1933,3 +1933,49 @@ def test_the_page_says_which_row_of_a_spreadsheet_was_left_out_and_why(home):
     assert answer.json() == {"counts": {"records": 1}, "skipped": ["Row 3: Lab date must be a valid YYYY-MM-DD date."]}
     assert [row["test_name"] for row in services.list_items("lab_results", alice, db_path=db_path)] == ["LDL"]
     assert services.list_items("lab_results", bob, db_path=db_path) == []
+
+
+@pytest.fixture
+def one_person(tmp_path):
+    db_path = tmp_path / "phr.db"
+    db.init_db(db_path)
+    return services.create_person({"name": "Ana Ruiz"}, db_path=db_path), db_path
+
+
+def test_a_spreadsheet_row_is_named_by_the_line_it_is_on(one_person):
+    written = '\n\ntest_name,result_value,lab_date,notes\nLDL,120,2026-03-01,"two\nlines"\n\n\nHDL,50,bad,\nALT,20,worse,\n'
+    for content in (StringIO(written), BytesIO(b"\xef\xbb\xbf" + written.encode())):
+        answer = imports_exports.import_labs_csv(content, one_person[0], db_path=one_person[1])
+        assert (answer["imported"], [item["row"] for item in answer["skipped"]]) == (1, [8, 9])
+
+
+def test_a_spreadsheet_row_with_no_result_or_no_day_is_refused(one_person):
+    person, db_path = one_person
+    labs = imports_exports.import_labs_csv(StringIO("test_name,result,lab_date\nLDL,120,2026-03-01\n"), person, db_path=db_path)
+    assert labs == {"imported": 0, "skipped": [{"row": 2, "errors": ["There is no result. The column must be called result_value."]}]}
+    only_number = "test_name,numeric_value,lab_date\nLDL,120,2026-03-01\n"
+    assert imports_exports.import_labs_csv(StringIO(only_number), person, db_path=db_path)["imported"] == 1
+    steps = "metric_type,value,unit,timestamp\nSteps,7500,steps,last tuesday\nSteps,7500,steps,2026-03-01 08:00\nSteps,7500,steps,\n"
+    answer = imports_exports.import_wearables_csv(StringIO(steps), person, db_path=db_path)
+    assert (answer["imported"], [item["row"] for item in answer["skipped"]]) == (1, [2, 4])
+
+
+def test_a_restored_file_keeps_ones_own_words_and_drops_what_a_hospital_denies(one_person):
+    person, db_path = one_person
+    services.create_item("allergies", person, {"allergen": "No known allergies"}, db_path=db_path)
+    ours = fhir.export_bundle("R4", db_path=db_path)
+    fhir.import_bundle(ours, clear_existing=True, db_path=db_path)
+    assert [row["allergen"] for row in db.list_records("allergies", db_path=db_path)] == ["No known allergies"]
+    theirs = json.loads(ours) | {"id": "hospital"}
+    canceled = {"resourceType": "Appointment", "status": "entered-in-error", "description": "Surgery", "start": "2027-05-01"}
+    theirs["entry"].append({"resource": canceled})
+    answer = fhir.import_bundle(json.dumps(theirs), db_path=db_path)
+    assert (answer["imported"]["allergies"], answer["imported"]["appointments"]) == (0, 0)
+    assert [item["reason"] for item in answer["skipped"]] == ["The source says there is no known allergy.", "The source has retracted this record."]
+
+
+def test_what_a_restore_leaves_out_is_told_in_words(home):
+    client, *_ = home
+    sent = json.dumps({"resourceType": "Bundle", "entry": [{"resource": {"resourceType": "CarePlan", "id": "c1"}}]})
+    answer = client.post("/api/import/fhir", content=sent)
+    assert answer.json()["skipped"] == ["CarePlan c1: No matching Patient resource."]

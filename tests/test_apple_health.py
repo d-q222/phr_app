@@ -109,7 +109,7 @@ def test_each_metric_becomes_one_reading_a_day(importing):
         ("Oxygen Saturation", day, 97, "%"),
         ("Resting Heart Rate", day, 58, "bpm"),
         ("Steps", day, 7000, "steps"),
-        ("Weight", day, 154.6, "lb"),
+        ("Weight", f"{day}T21:00:00-05:00", 154.6, "lb"),
     ]
     assert (answer["added"], answer["updated"], answer["already_there"], answer["skipped"]) == (6, 0, 0, [])
     assert set(answer["imported"].values()) == {1}
@@ -403,3 +403,18 @@ def test_a_day_with_no_active_minutes_is_a_zero_and_not_an_unreadable_row(import
     run, readings = importing
     assert run(export(quantity("AppleExerciseTime", 0, unit="min")))["skipped"] == []
     assert readings() == [("Active Minutes", "2026-01-31", 0, "min")]
+
+
+def test_a_reading_written_in_another_time_zone_is_the_same_reading(importing):
+    send, readings = importing
+    for zone, at in (("-0500", "08:00:00"), ("-0800", "05:00:00")):
+        send(export(quantity("BloodPressureSystolic", 121, unit="mmHg", at=at, zone=zone)))
+    assert [value for _, _, value, _ in readings()] == [121]
+
+
+def test_an_older_export_never_replaces_a_later_weight(importing):
+    send, readings = importing
+    morning, evening = (quantity("BodyMass", value, unit="kg", at=at) for value, at in ((70, "07:00:00"), (72, "21:00:00")))
+    for content in (export(morning), export(morning, evening), export(morning)):
+        send(content)
+    assert [value for _, _, value, _ in readings()] == [72]

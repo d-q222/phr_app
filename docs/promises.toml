@@ -192,6 +192,26 @@ find = "            if not read:\n"
 replace = "            if False:\n"
 
 [[promise]]
+id = "denied-is-never-saved"
+area = "Bringing records in"
+says = "What the hospital denies, did not finish or took back is named on the screen and never saved as yours. \"No known allergies\" does not become an allergy."
+tests = [
+  "tests/test_hospital_records.py::test_an_entry_that_says_there_is_none_is_named_and_never_saved",
+  "tests/test_hospital_records.py::test_an_entry_taken_back_as_a_whole_is_not_saved",
+  "tests/test_hospital_records.py::test_what_the_source_denies_or_takes_back_is_reported_and_never_saved",
+]
+[[promise.sabotage]]
+what = "\"no known allergies\" is saved as an allergy"
+file = "incoming.py"
+find = "    if table in _KIND and "
+replace = "    if False and "
+[[promise.sabotage]]
+what = "a problem the hospital took back is saved"
+file = "ccda.py"
+find = "yield observation, _is_withdrawn(act) or _is_withdrawn(observation)"
+replace = "yield observation, False"
+
+[[promise]]
 id = "lab-report-never-guesses"
 area = "Bringing records in"
 says = "A pasted lab report is read line by line. A line that could mean two things is shown as not read, and only what you leave ticked is saved."
@@ -200,12 +220,18 @@ tests = [
   "tests/test_lab_report.py::test_nothing_it_reads_was_made_up_or_passed_over",
   "tests/test_lab_report.py::test_reading_saves_nothing_and_names_what_it_could_not_read",
   "tests/test_lab_report.py::test_only_the_chosen_lines_are_saved_and_never_twice",
+  "tests/test_lab_report.py::test_a_limit_keeps_its_sign_and_is_never_an_exact_number",
 ]
 steps = ["a pasted lab report saves only what stays ticked"]
 [[promise.sabotage]]
 what = "two numbers on a line are read as one result"
 file = "lab_report.py"
 find = 'LOOSE_NUMBER.search(found["test_name"]) or '
+replace = ""
+[[promise.sabotage]]
+what = "a result of under 0.01 is saved as exactly 0.01"
+file = "lab_report.py"
+find = 'UNSURE_NAME.search(found["test_name"]) or '
 replace = ""
 [[promise.sabotage]]
 what = "every result is saved, ticked or not"
