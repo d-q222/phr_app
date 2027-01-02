@@ -108,7 +108,7 @@ def import_wearables_csv(file_obj, person_id: int, db_path: Path | str | None = 
     db_path = db.DB_PATH if db_path is None else db_path
     import pandas as pd
 
-    frame = pd.read_csv(file_obj)
+    frame = pd.read_csv(file_obj, dtype=str)
     imported = 0
     skipped = []
     with db.write_transaction(db_path) as connection:

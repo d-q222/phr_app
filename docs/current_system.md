@@ -213,6 +213,7 @@ must not miss, such as a source flag or a stopped medicine. The model sees those
 ./scripts/verify.sh tests/test_access.py   # the linters and the named tests
 ./scripts/check_start.sh                   # start the app as a person would
 npm run --prefix web walkthrough           # use the real app in Chrome; add -- FOLDER to choose where pictures go
+.venv/bin/python -m scripts.explore        # click at random for a minute; --time 5m for longer; build the pages first
 npm run --prefix web api:types             # after an API change
 ./scripts/lock.sh                          # after a package change; --upgrade for newer versions
 ```
@@ -231,10 +232,14 @@ npm run --prefix web api:types             # after an API change
 | `scripts/prove.py` | A promise in `docs/promises.toml` whose tests do not notice when the app is broken on purpose, and changed lines whose small random breaks go unnoticed |
 | `scripts/guard.py` | An existing test, or anything tests share, that was removed, edited or switched off without a reason, and an app change that names no promise. CI runs main's copy of it. `.github/workflows/guard.yml` would also start it from main, where the change cannot edit the workflow, but GitHub blocks `pull_request_target` in public repositories until the owner allows that file in the repository's Actions event policy |
 | `web/walkthrough.mjs` | A page that crashes, overflows a phone, shows someone else's records or a locked profile, a lossy backup, any request to another computer |
+| `tests/test_made_up_records.py` (Hypothesis) | A record nobody thought of that breaks a page, leaks to another person, changes when saved again, is lost from a backup or the emergency card, and a refused file that changes something. The same made-up cases on every change; 400 new ones per test every night |
+| `scripts/explore.py` and `web/explore.ts` (Bombadil) | Random clicking, typing and resizing that reaches a crash, a page wider than the screen, another person's record, broken words, or a page that never finishes loading. Three minutes after every merge, before the demo may deploy, and fifteen every night. Each run must also notice faults planted in a copy of the app and reach enough pages, so a clicker that sees nothing cannot pass |
+
+What the random checks find is fixed together with an ordinary test that repeats it, since the next run may not.
 
 A mistake that got through becomes a check here. Tests use temporary databases; a guard in `conftest.py` fails any
 test that opens the real one. `scripts/deploy_demo.sh` deploys only what is on main and passed on GitHub, to the right
-project, together with its proof page, and then checks it. `.github/workflows/live.yml` checks the live demos every day.
+project, together with its proof page, and then checks it. `.github/workflows/live.yml` checks the live demos and runs the long random checks every day.
 
 `scripts/proof_page.py` writes the proof page from what the other CI jobs left behind. A job that failed, was skipped,
 or left results about another version makes the page say "Do not trust this version yet", and CI fails. The breaks are

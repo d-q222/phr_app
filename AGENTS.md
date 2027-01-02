@@ -262,7 +262,8 @@ change touched; at most 20 in 100 may go unnoticed.
 
 Requirements:
 
-- Add a regression test for every bug fix.
+- Add a regression test for every bug fix. What `scripts/explore.py` or a made-up record finds also gets an ordinary
+  test that repeats it every time.
 - Add service/pure-function tests for new behavior before relying on UI-only testing.
 - Test selected-profile isolation and a second profile for any profile-scoped feature.
 - Test locked-profile behavior for exports, settings, or AI-context changes.

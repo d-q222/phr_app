@@ -7,6 +7,7 @@ from hashlib import md5
 from pathlib import Path
 
 import pytest
+from hypothesis import settings
 from sqlalchemy import Engine, create_engine
 from sqlalchemy.schema import CreateSchema, DropSchema
 
@@ -15,6 +16,10 @@ import db
 REAL_DATA_DIR = db.DATA_DIR.resolve()
 
 POSTGRES_URL = os.getenv("PHR_TEST_POSTGRES_URL", "")
+
+settings.register_profile("every-change", derandomize=True, max_examples=25, deadline=None, database=None)
+settings.register_profile("every-night", max_examples=400, deadline=None, database=None)
+settings.load_profile("every-change")
 
 
 def _is_real_data_path(database: object) -> bool:

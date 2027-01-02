@@ -3,7 +3,7 @@ import { api, send, type HealthRecord, type Person, type RecordType, type Schema
 import { changeWords, happeningsNear, readingAt, testsOf, type Test } from "../charts/data";
 import { FEWEST_TO_SLIDE, ResultChart } from "../charts/ResultChart";
 import { Flag, isCritical } from "../flags";
-import { countOf, dayInWords, dayNumber, dayOf, grouped, isFlagged, rangeOf, today } from "../format";
+import { countOf, dayInWords, dayNumber, dayOf, grouped, isFlagged, rangeOf, resultOf, today } from "../format";
 import { voiceOf } from "../people";
 import { goTo, hrefFor, useRoute } from "../route";
 import { Explain } from "./Explain";
@@ -131,7 +131,7 @@ function TestDetail({ person, test, data, editor }: { person: Person; test: Test
   const chosenDay = new Date(time).toISOString().slice(0, 10);
   const isBetween = reading && dayOf(reading.date) !== chosenDay;
   const topic = data.measures.find((measure) => measure.name.toLowerCase() === test.name.toLowerCase());
-  const rows = test.rows.map((row) => ({ ...row, text: `${row.result_value || (row.numeric_value ?? row.value ?? "")} ${row.unit ?? ""}`.trim(), range: rangeOf(row) }));
+  const rows = test.rows.map((row) => ({ ...row, text: resultOf({ numeric_value: row.value ?? null, ...row }), range: rangeOf(row) }));
   return (
     <article className="test">
       <header>

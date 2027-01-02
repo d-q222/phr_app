@@ -18,6 +18,9 @@ The app is finished as a local, free prototype, with a 3D body and the next visi
 - "Stay healthy" gives official advice on movement, food, sleep and checkups for the person's age (`healthy_living.py`).
 - `docs/promises.toml` lists what the app promises. CI breaks the app on purpose to test each one and writes a proof page,
   live at `/proof.html`. AGENTS.md §10.1 has the commit lines a change needs.
+- Random checks run on their own: made-up records on every change, random clicking after every merge and every night
+  (`docs/current_system.md` §11). To repeat a clicking failure, download `explore` from the run and use
+  `npx bombadil browser inspect`.
 - Every mistake met so far is a check in `scripts/verify.sh` or CI. `docs/current_system.md` §11 lists them.
 
 ## Next

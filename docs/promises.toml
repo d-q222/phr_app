@@ -108,7 +108,10 @@ replace = "            connection.connection.commit()\n            if backup"
 id = "backup-comes-back-whole"
 area = "Keeping records"
 says = "A backup holds everything and brings back the same records."
-tests = ["tests/test_api_review.py::test_a_backup_brings_back_every_record_of_every_kind"]
+tests = [
+  "tests/test_api_review.py::test_a_backup_brings_back_every_record_of_every_kind",
+  "tests/test_made_up_records.py::test_any_backup_the_app_writes_restores_the_same_records",
+]
 steps = ["a backup holds everything and restores to the same records", "a restart keeps the records and the lock"]
 [[promise.sabotage]]
 what = "every backup leaves out allergies"
@@ -260,6 +263,7 @@ tests = [
   "tests/test_emergency_card.py::test_a_medicine_that_may_still_be_taken_is_on_the_card",
   "tests/test_emergency_card.py::test_a_severe_note_is_not_pushed_off_by_newer_small_ones",
   "tests/test_emergency_card.py::test_severe_allergies_come_first_and_mild_ones_last",
+  "tests/test_made_up_records.py::test_the_emergency_card_never_drops_what_matters",
 ]
 [[promise.sabotage]]
 what = "a critical result leaves the card once a newer one is normal"
@@ -383,6 +387,26 @@ what = "one person's questions are printed for another"
 file = "doctor_summary.py"
 find = 'visit_services.open_questions(person_id, db_path)'
 replace = 'visit_services.open_questions(1, db_path)'
+
+[[promise]]
+id = "any-words-fit"
+area = "Using it"
+says = "However long or odd a record is, every page still opens, fits the screen and stays with its own person."
+tests = [
+  "tests/test_made_up_records.py::test_no_made_up_record_breaks_a_page_or_shows_up_for_someone_else",
+  "tests/test_made_up_records.py::test_every_page_opens_with_records_on_the_first_or_last_day_there_is",
+]
+steps = ["long words stay on the screen"]
+[[promise.sabotage]]
+what = "a list of records is not limited to one person"
+file = "db.py"
+find = "        query = query.where(source.c.person_id == person_id)"
+replace = "        pass"
+[[promise.sabotage]]
+what = "a page counts back from a date as old as dates go"
+file = "concerns.py"
+find = "    ages = [(days[-1] - day).days for day in days]"
+replace = "    ages = [(days[-1] - day).days for day in days if day > days[-1] - timedelta(days=90)]"
 
 [[promise]]
 id = "result-as-written"
