@@ -23,6 +23,8 @@ The app is finished as a local, free prototype, with a 3D body and the next visi
 - Random checks run on their own: made-up records on every change, random clicking after every merge and every night
   (`docs/current_system.md` §11). To repeat a clicking failure, download `explore` from the run and use
   `npx bombadil browser inspect`.
+- On 2027-01-02 thousands of small random breaks were tried across the whole app. Unnoticed breaks fell from
+  27 to about 12 in 100 (server) and from half to about 18 in 100 (web pages). `MAY_MISS_ANYWHERE` is now 25.
 - Every mistake met so far is a check in `scripts/verify.sh` or CI. `docs/current_system.md` §11 lists them.
 
 ## Next
@@ -45,7 +47,14 @@ The app is finished as a local, free prototype, with a 3D body and the next visi
 - To let the model say something new, add its shape to `_grammar_of` with a test for what it could wrongly allow, then
   record the demo again with `python -m scripts.record_demo_answers demo_data/recorded_ai.json`.
 
+- The AI check (`ai_safety.py`) let about 31 kinds of misleading sentence through until 2027-01-02. All are blocked and tested,
+  but each of three searches found new ones. Expect more, and search again after changing `_grammar_of`.
+- A fix to a file reader can lose what the old one kept. Import the same file with the old and the new version and compare.
+
 ## Not done
+- Two visits on one day with the same title and provider become one on import, and the page says so. A birth date in the
+  far future is accepted.
+- No test notices a break in the 3D drawing of the body (`web/src/body/scene.ts`).
 - An adversarial security review of the server. Tests cover locks, profile isolation, other sites, headers and file
   permissions, but nobody has attacked it on purpose.
 - No try-out with a real patient, a screen reader, Safari or Firefox.
